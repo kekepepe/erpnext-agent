@@ -1,0 +1,494 @@
+{
+  "batch": 1,
+  "started_at": "2026-12-01T18:23:03.570555+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 1",
+    "exit_code": 0,
+    "duration_seconds": 157.35
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.9.6",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "image": "erpnext-phase0-zh:erp-expansion-b1-cf0dc74807c0",
+    "site": "frontend",
+    "base_url": "http://127.0.0.1:61256",
+    "volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "docker_engine": "29.5.2",
+    "docker_compose": "Docker Compose version v5.1.3",
+    "node": "v22.23.1",
+    "shutdown_command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml stop",
+    "shutdown_env": {
+      "ERP_EXPANSION_IMAGE_TAG": "erp-expansion-b1-cf0dc74807c0"
+    },
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ],
+    "validation_python": "Python 3.11.15"
+  },
+  "baseline": {
+    "expected_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "features": [
+      "W6 native purchase receipt and delivery note drafts",
+      "Native roles, warehouse scope and approvals, plus W6 job-view presets",
+      "1A pricing advisory and 2A source linkage",
+      "Native stock, trade and accounting reports"
+    ],
+    "excluded_worktree_changes": [
+      "Main worktree reconciliation statement conversion and language switch changes",
+      "Existing sites, including port 8080, existing volumes and business data"
+    ],
+    "external_dependencies": {
+      "Q4": "Role matrix and headcount for W4 UAT",
+      "Q6": "Finance calculation definitions and approval for 2B",
+      "Q7": "English source-order samples for N-3/N-5",
+      "M1": "Real migration inputs and reconciliation",
+      "A1": "Release readiness and real UAT"
+    },
+    "actual_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d"
+  },
+  "coverage_limits": [
+    "Batch 1 has no new dashboard, metric, ecommerce or external integration flows",
+    "Desktop and mobile visual checks are outside this baseline gate"
+  ],
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "baseline-diff",
+      "command": "git diff --name-only 55fc1dda50e525c14b3274b2fbaceaf84485868d --",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "baseline-untracked-apps",
+      "command": "git ls-files --others --exclude-standard -- apps",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "docker-daemon",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.48
+    },
+    {
+      "name": "compose-version",
+      "command": "docker compose version",
+      "exit_code": 0,
+      "duration_seconds": 0.04
+    },
+    {
+      "name": "node-version",
+      "command": "node --version",
+      "exit_code": 0,
+      "duration_seconds": 0.07
+    },
+    {
+      "name": "compose-config",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml config --quiet",
+      "exit_code": 0,
+      "duration_seconds": 0.07
+    },
+    {
+      "name": "new-project",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml ps -aq",
+      "exit_code": 0,
+      "duration_seconds": 0.07
+    },
+    {
+      "name": "new-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "build",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml build backend",
+      "exit_code": 0,
+      "duration_seconds": 15.31
+    },
+    {
+      "name": "compose-up",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml --parallel 1 up -d --no-build --pull missing",
+      "exit_code": 0,
+      "duration_seconds": 3.98
+    },
+    {
+      "name": "compose-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.04
+    },
+    {
+      "name": "compose-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.13
+    },
+    {
+      "name": "create-site",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml wait create-site",
+      "exit_code": 0,
+      "cases": "Fresh native site exited successfully",
+      "duration_seconds": 27.84
+    },
+    {
+      "name": "native-site",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml exec -T backend bench --site frontend list-apps --format json",
+      "exit_code": 0,
+      "duration_seconds": 0.66
+    },
+    {
+      "name": "install-localization",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml exec -T backend bench --site frontend install-app erpnext_zh",
+      "exit_code": 0,
+      "duration_seconds": 2.01
+    },
+    {
+      "name": "install-approval",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml exec -T backend bench --site frontend install-app hardware_erp",
+      "exit_code": 0,
+      "duration_seconds": 3.89
+    },
+    {
+      "name": "migrate",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml exec -T backend bench --site frontend migrate",
+      "exit_code": 0,
+      "duration_seconds": 6.25
+    },
+    {
+      "name": "native-fixtures",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml exec -T backend bench --site frontend execute erpnext.setup.setup_wizard.operations.install_fixtures.install --kwargs '{\"country\":\"China\"}'",
+      "exit_code": 0,
+      "duration_seconds": 2.3
+    },
+    {
+      "name": "clear-cache",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml exec -T backend bench --site frontend clear-cache",
+      "exit_code": 0,
+      "duration_seconds": 0.7
+    },
+    {
+      "name": "phase0-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "cases": "All nine long-running services, completed create-site, v16 apps and HTTP ping",
+      "duration_seconds": 1.33
+    },
+    {
+      "name": "validation-venv",
+      "command": "python3.11 -m venv <private-run-dir>/venv",
+      "exit_code": 0,
+      "duration_seconds": 1.54
+    },
+    {
+      "name": "python-version",
+      "command": "<private-run-dir>/venv/bin/python --version",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "python-requirements",
+      "command": "<private-run-dir>/venv/bin/python -m pip install -r phase0/localization/requirements.txt",
+      "exit_code": 0,
+      "duration_seconds": 2.23
+    },
+    {
+      "name": "python-compile",
+      "command": "<private-run-dir>/venv/bin/python -m compileall -q apps scripts",
+      "exit_code": 0,
+      "duration_seconds": 0.07
+    },
+    {
+      "name": "python-unit",
+      "command": "<private-run-dir>/venv/bin/python -m unittest discover -s scripts -p 'test_*.py'",
+      "exit_code": 0,
+      "duration_seconds": 0.17,
+      "cases": 61
+    },
+    {
+      "name": "node-unit",
+      "command": "node --test scripts/test_phase0_form_display.js",
+      "exit_code": 0,
+      "duration_seconds": 0.18,
+      "cases": 1
+    },
+    {
+      "name": "release-config",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-configure-release.py --apply",
+      "exit_code": 0,
+      "cases": "R1 company and release fixtures",
+      "duration_seconds": 4.46
+    },
+    {
+      "name": "localization",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-localize.py --apply",
+      "exit_code": 0,
+      "cases": "Chinese Phase 0 presentation fixtures",
+      "duration_seconds": 12.63
+    },
+    {
+      "name": "seed",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-seed.py",
+      "exit_code": 0,
+      "cases": "P0 synthetic masters and opening stock",
+      "duration_seconds": 2.31
+    },
+    {
+      "name": "purchase",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-purchase.py",
+      "exit_code": 0,
+      "cases": "Purchase, partial receipt, payable, payments and return",
+      "duration_seconds": 2.05
+    },
+    {
+      "name": "stock",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-stock.py",
+      "exit_code": 0,
+      "cases": "Opening stock, issue, transfer, adjustment and negative-stock rejection",
+      "duration_seconds": 0.71
+    },
+    {
+      "name": "sales",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-sales.py",
+      "exit_code": 0,
+      "cases": "Quotation, sales, partial delivery, receivable, payments and return",
+      "duration_seconds": 2.01
+    },
+    {
+      "name": "phase0-access",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-access.py",
+      "exit_code": 0,
+      "cases": "Native roles, approval, cancellation and audit fixtures",
+      "duration_seconds": 4.0
+    },
+    {
+      "name": "release-access-config",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-configure-access.py --apply",
+      "exit_code": 0,
+      "cases": "R1 minimum roles, permissions and workflows",
+      "duration_seconds": 34.89
+    },
+    {
+      "name": "release-report-config",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-configure-reports.py --apply",
+      "exit_code": 0,
+      "cases": "Native report roles and entries",
+      "duration_seconds": 1.14
+    },
+    {
+      "name": "native-reporting",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-reporting.py",
+      "exit_code": 0,
+      "cases": {
+        "reports": [
+          "stock_balance",
+          "stock_ledger",
+          "purchase_analytics",
+          "sales_analytics",
+          "accounts_receivable",
+          "accounts_payable",
+          "general_ledger"
+        ],
+        "endpoint": "/api/method/frappe.desk.query_report.run",
+        "checks": "Native row, balance, return, cancellation and bilingual print assertions"
+      },
+      "duration_seconds": 1.35
+    },
+    {
+      "name": "native-report-access",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-output.py --reports-only",
+      "exit_code": 0,
+      "cases": "Authorized R1 roles and cross-company denial or empty results",
+      "duration_seconds": 3.41,
+      "results": [
+        {
+          "report": "Stock Balance",
+          "actor": "stock_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Stock Ledger",
+          "actor": "stock_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Purchase Analytics",
+          "actor": "purchase_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Sales Analytics",
+          "actor": "sales_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Accounts Receivable",
+          "actor": "finance_reviewer",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Accounts Payable",
+          "actor": "finance_reviewer",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "General Ledger",
+          "actor": "finance_reviewer",
+          "rows": 3,
+          "cross_company": "EMPTY"
+        }
+      ]
+    },
+    {
+      "name": "release-drafts",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-release.py --create-drafts",
+      "exit_code": 0,
+      "cases": "R1 native draft fixtures",
+      "duration_seconds": 0.78
+    },
+    {
+      "name": "release-access",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-release-access.py --exercise",
+      "exit_code": 0,
+      "cases": "Native R1 workflow, permissions and audit matrix",
+      "duration_seconds": 11.12,
+      "counts": {
+        "cases": 24,
+        "checks": 173
+      }
+    },
+    {
+      "name": "w6",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-w6-adapter.py",
+      "exit_code": 0,
+      "cases": {
+        "count": 10,
+        "entry": "/w6-entry",
+        "api_prefix": "/api/business/v1",
+        "checks": [
+          "Guest and CSRF rejection",
+          "Native role and warehouse scope",
+          "Purchase Receipt and Delivery Note draft roundtrip",
+          "Concurrent replay and revisions",
+          "Zero stock and GL postings",
+          "Record isolation and server-side job-view presets"
+        ]
+      },
+      "duration_seconds": 2.04
+    },
+    {
+      "name": "source-linkage",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-source-linkage.py",
+      "exit_code": 0,
+      "cases": "2A source and remaining quantity regression",
+      "duration_seconds": 3.12
+    },
+    {
+      "name": "pricing-advisory",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-pricing-advisory.py",
+      "exit_code": 0,
+      "cases": "1A pricing advisory regression",
+      "duration_seconds": 1.8
+    },
+    {
+      "name": "git-diff",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    }
+  ],
+  "finished_at": "2026-12-01T18:25:40.996028+00:00",
+  "execution_notes": {
+    "initial_daemon_recovery": [
+      {
+        "command": "docker info --format '{{.ServerVersion}}'",
+        "exit_code": 1,
+        "result": "Local Docker Desktop socket initially unavailable"
+      },
+      {
+        "command": "open -gj -a Docker",
+        "exit_code": 0,
+        "result": "Started Docker Desktop in background"
+      }
+    ],
+    "earlier_gate_runs": [
+      {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 1",
+        "exit_code": 1,
+        "duration_seconds": 33.72,
+        "compose_project": "erp_expansion_b1_a33e6ab9762b",
+        "cause": "Native app list response was keyed by site",
+        "resolution": "Validate the frontend app list",
+        "project_state": "stopped, volumes retained"
+      },
+      {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 1",
+        "exit_code": 1,
+        "duration_seconds": 1.96,
+        "compose_project": "erp_expansion_b1_d95c0b55fc22",
+        "cause": "Docker daemon concurrently copied shared sites assets into a new volume",
+        "resolution": "Serialize Compose initial container creation",
+        "project_state": "stopped, volumes retained"
+      },
+      {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 1",
+        "exit_code": 1,
+        "duration_seconds": 145.57,
+        "compose_project": "erp_expansion_b1_a5c71ce1371a",
+        "cause": "Fixed delivery date preceded generated Sales Order transaction date",
+        "resolution": "Use run-relative synthetic dates in source-linkage and pricing regressions",
+        "project_state": "stopped, volumes retained"
+      }
+    ],
+    "standalone_regressions": [
+      {
+        "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-source-linkage.py",
+        "base_url": "http://127.0.0.1:57149",
+        "exit_code": 0,
+        "cases": 7
+      },
+      {
+        "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-pricing-advisory.py",
+        "base_url": "http://127.0.0.1:57149",
+        "exit_code": 1,
+        "result": "Hard-coded quote date predated Item Price validity on the new site"
+      },
+      {
+        "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-pricing-advisory.py",
+        "base_url": "http://127.0.0.1:57149",
+        "exit_code": 0,
+        "cases": 3
+      }
+    ]
+  },
+  "files": [
+    ".gitignore",
+    "phase0/expansion/compose.batch-1.yaml",
+    "scripts/phase0-check.sh",
+    "scripts/phase0-validate-output.py",
+    "scripts/phase0-validate-pricing-advisory.py",
+    "scripts/phase0-validate-source-linkage.py",
+    "scripts/validate-expansion-batch.py",
+    "phase0/evidence/erp-expansion/batch-1.json"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "on_date": "2026-12-02",
+  "channel_id": "synthetic-b2b",
+  "sku": "SYN-SCREW-BOX",
+  "party_rates": ["21.125", "29.375"],
+  "accepted_standard_fallback": "32.5",
+  "alternate_tier": {"price_list": "预设售价2", "stock_unit_rate": "0.575"},
+  "accepted_catalog_evidence": "phase0/evidence/erp-expansion/batch-10.json"
+}

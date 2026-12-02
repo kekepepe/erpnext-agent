@@ -1,0 +1,17 @@
+# Always use with a new, dedicated Compose project name.
+x-expansion-image: &expansion-image
+  image: erpnext-phase0-zh:${ERP_EXPANSION_IMAGE_TAG:?Batch 1 image tag is required}
+
+services:
+  backend: *expansion-image
+  configurator: *expansion-image
+  create-site: *expansion-image
+  frontend:
+    <<: *expansion-image
+    ports: !override
+      - target: 8080
+        host_ip: 127.0.0.1
+  queue-long: *expansion-image
+  queue-short: *expansion-image
+  scheduler: *expansion-image
+  websocket: *expansion-image

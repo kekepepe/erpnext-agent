@@ -43,3 +43,5 @@ for _doctype in _trade_documents:
 doc_events["Item"] = {"after_insert": "hardware_erp.trade_fields.create_initial_prices"}
 
 doc_events["Data Import"] = {"before_validate": "hardware_erp.data_import.keep_draft"}
+
+doc_events["Stock Ledger Entry"] = {"after_insert": "hardware_erp.expansion_realtime_native.on_ledger_insert"}

@@ -1,0 +1,359 @@
+{
+  "schema_version": 1,
+  "contract_version": "1.0.0",
+  "timezone": "Asia/Shanghai",
+  "period": {
+    "format": "YYYY-MM-DD",
+    "end": "inclusive local date / exclusive next local midnight",
+    "cutoff": "inclusive offset-aware instant, never later than capture",
+    "snapshot_date": "must equal local cutoff date"
+  },
+  "entrypoints": {
+    "native_report": "/api/method/frappe.desk.query_report.run",
+    "native_document": "/api/resource/{doctype}/{name}",
+    "w6": "/api/business/v1"
+  },
+  "freshness": {
+    "poll_seconds": 30,
+    "stale_after_seconds": 60,
+    "synthetic_event_to_panel_p95_seconds": 5,
+    "native_snapshot": "source report date and generation time"
+  },
+  "states": {
+    "ok": "有效快照，可能是精确零",
+    "empty": "已授权且源已确认无匹配记录",
+    "no_permission": "请求拒绝，不披露数据",
+    "delayed": "沿用已授权快照并标明时间",
+    "source_unavailable": "源读取失败且无可用快照",
+    "pending_confirmation": "确认口径或时效前值为空"
+  },
+  "roles": {
+    "management": [
+      "management",
+      "sales",
+      "purchase",
+      "warehouse"
+    ],
+    "sales": [
+      "sales"
+    ],
+    "purchase": [
+      "purchase"
+    ],
+    "warehouse": [
+      "warehouse"
+    ],
+    "finance": [
+      "finance"
+    ],
+    "channel_operator": [
+      "commerce"
+    ]
+  },
+  "policies": {
+    "authorization": "native_and_preset_before_aggregation",
+    "default": "deny",
+    "operations": [
+      "summary",
+      "drill",
+      "export"
+    ],
+    "scope_dimensions": [
+      "company",
+      "warehouse",
+      "customer",
+      "supplier",
+      "channel"
+    ],
+    "scope_modes": [
+      "allow_list",
+      "native_all",
+      "deny"
+    ],
+    "field_dependencies": {
+      "remaining": [
+        "qty",
+        "fulfilled"
+      ],
+      "order_fulfillment": [
+        "qty",
+        "fulfilled"
+      ],
+      "open": [
+        "qty",
+        "fulfilled"
+      ],
+      "due_bucket": [
+        "due_date"
+      ],
+      "eligible": [
+        "due_date"
+      ],
+      "on_time": [
+        "due_date",
+        "completion_date",
+        "qty",
+        "fulfilled"
+      ],
+      "lead_days": [
+        "business_date",
+        "completion_date"
+      ],
+      "due_at_cutoff": [
+        "due_date"
+      ]
+    },
+    "recheck_on_every_operation": true,
+    "identical_snapshot_and_filters": true,
+    "unauthorized_numbers": "suppress_entire_metric_if_required_field_denied",
+    "units": "exact_decimal_string_no_cross_unit_total",
+    "currencies": "exact_decimal_string_no_cross_currency_total",
+    "pending_reasons": {
+      "q6": "Q6_FINANCE_APPROVAL_REQUIRED",
+      "missing_availability": "AVAILABILITY_UNCONFIRMED"
+    }
+  },
+  "decimal_fields": [
+    "qty",
+    "net_amount",
+    "remaining",
+    "collected",
+    "on_time",
+    "eligible",
+    "lead_days",
+    "on_hand",
+    "inbound",
+    "committed",
+    "valuation_rate",
+    "stock_value",
+    "outstanding",
+    "difference",
+    "available"
+  ],
+  "sources": {
+    "sales_order": {
+      "kind": "native_document",
+      "native": [
+        "Sales Order"
+      ],
+      "dimensions": [
+        "company",
+        "warehouse",
+        "customer"
+      ],
+      "grain": "transaction date and state as known at cutoff, per order line",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "purchase_order": {
+      "kind": "native_document",
+      "native": [
+        "Purchase Order"
+      ],
+      "dimensions": [
+        "company",
+        "warehouse",
+        "supplier"
+      ],
+      "grain": "transaction date and state as known at cutoff, per order line",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "delivery": {
+      "kind": "native_document",
+      "native": [
+        "Delivery Note"
+      ],
+      "dimensions": [
+        "company",
+        "warehouse",
+        "customer"
+      ],
+      "grain": "posting date and time, per delivery line including linked returns",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "receipt": {
+      "kind": "native_document",
+      "native": [
+        "Purchase Receipt"
+      ],
+      "dimensions": [
+        "company",
+        "warehouse",
+        "supplier"
+      ],
+      "grain": "posting date and time, per receipt line including linked returns",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "stock_snapshot": {
+      "kind": "native_report",
+      "native": [
+        "Stock Balance"
+      ],
+      "dimensions": [
+        "company",
+        "warehouse"
+      ],
+      "grain": "reconciled cutoff snapshot per item and warehouse",
+      "refresh": "native_report_snapshot"
+    },
+    "stock_ledger": {
+      "kind": "native_report",
+      "native": [
+        "Stock Ledger"
+      ],
+      "dimensions": [
+        "company",
+        "warehouse"
+      ],
+      "grain": "signed posted movement per voucher line and warehouse",
+      "refresh": "native_report_snapshot"
+    },
+    "accounts_receivable": {
+      "kind": "native_report",
+      "native": [
+        "Accounts Receivable"
+      ],
+      "dimensions": [
+        "company",
+        "customer"
+      ],
+      "grain": "native payable-schedule or voucher line as at report date",
+      "refresh": "native_report_snapshot"
+    },
+    "accounts_payable": {
+      "kind": "native_report",
+      "native": [
+        "Accounts Payable"
+      ],
+      "dimensions": [
+        "company",
+        "supplier"
+      ],
+      "grain": "native payable-schedule or voucher line as at report date",
+      "refresh": "native_report_snapshot"
+    },
+    "payment": {
+      "kind": "native_report",
+      "native": [
+        "General Ledger"
+      ],
+      "dimensions": [
+        "company",
+        "customer"
+      ],
+      "grain": "native posting/settlement snapshot for confirmed customer receipts",
+      "refresh": "native_report_snapshot"
+    },
+    "exception": {
+      "kind": "projection_planned",
+      "native": [],
+      "dimensions": [
+        "company",
+        "warehouse"
+      ],
+      "grain": "authorization-scoped operational exception per stable ID",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "reconciliation": {
+      "kind": "projection_planned",
+      "native": [
+        "Accounts Receivable",
+        "Accounts Payable",
+        "General Ledger"
+      ],
+      "dimensions": [
+        "company",
+        "channel",
+        "customer"
+      ],
+      "grain": "native reference and simulated channel settlement per comparable currency",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "commerce_order": {
+      "kind": "projection_planned",
+      "native": [],
+      "dimensions": [
+        "company",
+        "channel",
+        "customer",
+        "warehouse"
+      ],
+      "grain": "latest known revision per channel and external order, with warehouse-scoped lines",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "commerce_availability": {
+      "kind": "projection_planned",
+      "native": [
+        "Stock Balance"
+      ],
+      "dimensions": [
+        "company",
+        "channel",
+        "warehouse"
+      ],
+      "grain": "snapshot per SKU and authorized warehouse with explicit validity",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "commerce_sync": {
+      "kind": "projection_planned",
+      "native": [],
+      "dimensions": [
+        "company",
+        "channel"
+      ],
+      "grain": "one row per processing operation ID with state and source timestamps",
+      "refresh": "committed_event_then_snapshot"
+    },
+    "q6": {
+      "kind": "blocked",
+      "native": [],
+      "dimensions": [
+        "company"
+      ],
+      "grain": "finance-approved source definition required",
+      "refresh": "blocked"
+    }
+  },
+  "metrics": [
+    {"id": "management.sales_drafts", "purpose": "销售草稿", "owner_role": "management", "source": "sales_order", "logic_version": 1, "time_mode": "cutoff", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"state": ["draft"]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "management.sales_orders", "purpose": "已提交销售订单趋势", "owner_role": "management", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": ["business_date"], "where": {"state": ["submitted", "closed"]}, "fields": [], "drill_export": "authorized_snapshot", "native_comparison": "Sales Analytics"},
+    {"id": "management.delivered", "purpose": "已出库数量趋势", "owner_role": "management", "source": "delivery", "logic_version": 1, "time_mode": "period", "measure": {"op": "sum", "field": "qty", "unit": "stock_uom"}, "group_by": ["business_date", "uom"], "where": {"state": ["submitted"], "is_return": [false]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "management.exceptions", "purpose": "异常待办", "owner_role": "management", "source": "exception", "logic_version": 1, "time_mode": "cutoff", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {"state": ["open"]}, "fields": ["reason"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.funnel_orders", "purpose": "同批订单漏斗基数", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"state": ["submitted", "closed"]}, "fields": ["business_date", "customer", "item", "qty", "fulfilled", "remaining", "uom", "order_fulfillment"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.funnel_any_delivery", "purpose": "同批订单已有出库", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"state": ["submitted", "closed"], "order_fulfillment": ["partial", "complete"]}, "fields": ["business_date", "customer", "item", "qty", "fulfilled", "remaining", "uom", "order_fulfillment"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.funnel_full_delivery", "purpose": "同批订单全部出库", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"state": ["submitted", "closed"], "order_fulfillment": ["complete"]}, "fields": ["business_date", "customer", "item", "qty", "fulfilled", "remaining", "uom", "order_fulfillment"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.cancelled", "purpose": "取消订单数", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"state": ["cancelled"]}, "fields": ["business_date", "customer", "item", "qty", "uom", "net_amount", "currency"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.returns", "purpose": "销售退货数量", "owner_role": "sales", "source": "delivery", "logic_version": 1, "time_mode": "period", "measure": {"op": "sum", "field": "qty", "unit": "stock_uom"}, "group_by": ["business_date", "uom"], "where": {"state": ["submitted"], "is_return": [true]}, "fields": ["customer", "return_against"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.by_customer", "purpose": "客户成交金额排行", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "sum", "field": "net_amount", "unit": "document_currency"}, "group_by": ["customer", "currency"], "where": {"state": ["submitted", "closed"]}, "fields": ["order_id", "business_date", "item", "qty", "uom"], "drill_export": "authorized_snapshot", "native_comparison": "Sales Analytics"},
+    {"id": "sales.by_item", "purpose": "商品成交数量排行", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "period", "measure": {"op": "sum", "field": "qty", "unit": "stock_uom"}, "group_by": ["item", "uom"], "where": {"state": ["submitted", "closed"]}, "fields": ["order_id", "business_date", "customer", "net_amount", "currency"], "drill_export": "authorized_snapshot", "native_comparison": "Sales Analytics"},
+    {"id": "sales.open_quantity", "purpose": "待交及部分发货数量", "owner_role": "sales", "source": "sales_order", "logic_version": 1, "time_mode": "cutoff", "measure": {"op": "sum", "field": "remaining", "unit": "stock_uom"}, "group_by": ["order_fulfillment", "uom"], "where": {"state": ["submitted"], "open": [true]}, "fields": ["order_id", "business_date", "customer", "item", "qty", "fulfilled"], "drill_export": "authorized_snapshot"},
+    {"id": "sales.collections", "purpose": "客户已收金额", "owner_role": "sales", "source": "payment", "logic_version": 1, "time_mode": "period", "measure": {"op": "sum", "field": "collected", "unit": "report_currency"}, "group_by": ["currency"], "where": {"state": ["posted"]}, "fields": ["business_date", "customer"], "drill_export": "authorized_snapshot"},
+    {"id": "purchase.pending", "purpose": "未交数量与逾期分桶", "owner_role": "purchase", "source": "purchase_order", "logic_version": 1, "time_mode": "cutoff", "measure": {"op": "sum", "field": "remaining", "unit": "stock_uom"}, "group_by": ["due_bucket", "uom"], "where": {"state": ["submitted"], "open": [true]}, "fields": ["order_id", "business_date", "supplier", "item", "due_date", "qty", "fulfilled"], "drill_export": "authorized_snapshot", "native_comparison": "Purchase Analytics"},
+    {"id": "purchase.on_time", "purpose": "到期采购行准时完成率", "owner_role": "purchase", "source": "purchase_order", "logic_version": 1, "time_mode": "due_period", "measure": {"op": "ratio", "field": "on_time", "unit": "ratio", "denominator": "eligible"}, "group_by": ["due_date"], "where": {"state": ["submitted", "closed"]}, "fields": ["order_id", "business_date", "supplier", "item", "qty", "fulfilled", "remaining"], "drill_export": "authorized_snapshot"},
+    {"id": "purchase.lead_time", "purpose": "供应商已完成行交期天数", "owner_role": "purchase", "source": "purchase_order", "logic_version": 1, "time_mode": "completion_period", "measure": {"op": "average", "field": "lead_days", "unit": "days"}, "group_by": ["supplier"], "where": {"state": ["submitted", "closed"]}, "fields": ["order_id", "business_date", "due_date", "completion_date", "item", "qty", "uom"], "drill_export": "authorized_snapshot"},
+    {"id": "purchase.returns", "purpose": "采购退货数量", "owner_role": "purchase", "source": "receipt", "logic_version": 1, "time_mode": "period", "measure": {"op": "sum", "field": "qty", "unit": "stock_uom"}, "group_by": ["business_date", "uom"], "where": {"state": ["submitted"], "is_return": [true]}, "fields": ["supplier", "return_against"], "drill_export": "authorized_snapshot"},
+    {"id": "purchase.exceptions", "purpose": "采购逾期残量明细", "owner_role": "purchase", "source": "purchase_order", "logic_version": 1, "time_mode": "cutoff", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {"state": ["submitted"], "open": [true], "due_bucket": ["overdue", "unknown"]}, "fields": ["order_id", "business_date", "supplier", "item", "due_bucket", "due_date", "qty", "fulfilled", "remaining", "uom"], "drill_export": "authorized_snapshot"},
+    {"id": "warehouse.on_hand", "purpose": "各仓账面库存", "owner_role": "warehouse", "source": "stock_snapshot", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "on_hand", "unit": "stock_uom"}, "group_by": ["warehouse", "uom"], "where": {}, "fields": ["item", "stock_state", "inbound", "committed", "valuation_rate", "stock_value", "currency"], "drill_export": "authorized_snapshot", "native_comparison": "Stock Balance"},
+    {"id": "warehouse.inbound", "purpose": "各仓待收数量", "owner_role": "warehouse", "source": "stock_snapshot", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "inbound", "unit": "stock_uom"}, "group_by": ["warehouse", "uom"], "where": {}, "fields": ["item", "on_hand", "committed", "stock_state"], "drill_export": "authorized_snapshot"},
+    {"id": "warehouse.committed", "purpose": "各仓已承诺待发数量", "owner_role": "warehouse", "source": "stock_snapshot", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "committed", "unit": "stock_uom"}, "group_by": ["warehouse", "uom"], "where": {}, "fields": ["item", "on_hand", "inbound", "stock_state"], "drill_export": "authorized_snapshot"},
+    {"id": "warehouse.low_stock", "purpose": "低库存与缺货清单", "owner_role": "warehouse", "source": "stock_snapshot", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {"stock_state": ["low", "out"]}, "fields": ["warehouse", "item", "uom", "on_hand", "inbound", "committed", "stock_state"], "drill_export": "authorized_snapshot"},
+    {"id": "warehouse.age", "purpose": "库存库龄与呆滞清单", "owner_role": "warehouse", "source": "stock_snapshot", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {}, "fields": ["warehouse", "item", "uom", "on_hand", "age_bucket", "stale", "age_reason"], "drill_export": "authorized_snapshot"},
+    {"id": "warehouse.movements", "purpose": "库存流水", "owner_role": "warehouse", "source": "stock_ledger", "logic_version": 1, "time_mode": "period", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {}, "fields": ["item", "uom", "qty", "warehouse", "business_date", "voucher_type", "voucher_no"], "drill_export": "authorized_snapshot", "native_comparison": "Stock Ledger"},
+    {"id": "finance.ar_age", "purpose": "未结账龄", "owner_role": "finance", "source": "accounts_receivable", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "outstanding", "unit": "report_currency"}, "group_by": ["age_bucket", "currency"], "where": {}, "fields": ["customer", "due_date", "business_date"], "drill_export": "authorized_snapshot", "native_comparison": "Accounts Receivable"},
+    {"id": "finance.ar_due", "purpose": "到期未结", "owner_role": "finance", "source": "accounts_receivable", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "outstanding", "unit": "report_currency"}, "group_by": ["due_date", "currency"], "where": {"due_at_cutoff": [true]}, "fields": ["customer", "age_bucket", "business_date"], "drill_export": "authorized_snapshot", "native_comparison": "Accounts Receivable"},
+    {"id": "finance.ap_age", "purpose": "未结账龄", "owner_role": "finance", "source": "accounts_payable", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "outstanding", "unit": "report_currency"}, "group_by": ["age_bucket", "currency"], "where": {}, "fields": ["supplier", "due_date", "business_date"], "drill_export": "authorized_snapshot", "native_comparison": "Accounts Payable"},
+    {"id": "finance.ap_due", "purpose": "到期未结", "owner_role": "finance", "source": "accounts_payable", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "outstanding", "unit": "report_currency"}, "group_by": ["due_date", "currency"], "where": {"due_at_cutoff": [true]}, "fields": ["supplier", "age_bucket", "business_date"], "drill_export": "authorized_snapshot", "native_comparison": "Accounts Payable"},
+    {"id": "finance.discrepancies", "purpose": "渠道结算对账差异", "owner_role": "finance", "source": "reconciliation", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {}, "fields": ["business_date", "channel", "customer", "currency", "difference", "reconciliation_state"], "drill_export": "authorized_snapshot"},
+    {"id": "finance.gross_margin", "purpose": "毛利", "owner_role": "finance", "source": "q6", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "pending", "unit": "count"}, "group_by": [], "where": {}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "finance.freight_cost", "purpose": "运费入成本", "owner_role": "finance", "source": "q6", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "pending", "unit": "count"}, "group_by": [], "where": {}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "finance.budget", "purpose": "经营预算", "owner_role": "finance", "source": "q6", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "pending", "unit": "count"}, "group_by": [], "where": {}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "finance.tax", "purpose": "税务报表", "owner_role": "finance", "source": "q6", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "pending", "unit": "count"}, "group_by": [], "where": {}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.pending_acceptance", "purpose": "待接单数", "owner_role": "channel_operator", "source": "commerce_order", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"order_state": ["pending_review"]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.pending_dispatch", "purpose": "已确认且待发货订单数", "owner_role": "channel_operator", "source": "commerce_order", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "count", "field": "order_id", "unit": "count"}, "group_by": [], "where": {"order_state": ["confirmed"], "fulfillment": ["pending", "partial"]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.fulfillment", "purpose": "渠道履约进度", "owner_role": "channel_operator", "source": "commerce_order", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {}, "fields": ["order_state", "payment_state", "fulfillment", "after_sale_state"], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.available", "purpose": "渠道可售数量", "owner_role": "channel_operator", "source": "commerce_availability", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "sum", "field": "available", "unit": "sales_uom"}, "group_by": ["channel", "warehouse", "sku", "uom"], "where": {"availability": ["fresh"]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.availability_changes", "purpose": "渠道可售变动", "owner_role": "channel_operator", "source": "commerce_availability", "logic_version": 1, "time_mode": "period", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {}, "fields": ["sku", "uom", "available", "availability"], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.sync_backlog", "purpose": "渠道同步积压", "owner_role": "channel_operator", "source": "commerce_sync", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "count", "field": "operation_id", "unit": "count"}, "group_by": [], "where": {"state": ["queued", "retry"]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.sync_failures", "purpose": "同步失败趋势", "owner_role": "channel_operator", "source": "commerce_sync", "logic_version": 1, "time_mode": "period", "measure": {"op": "count", "field": "operation_id", "unit": "count"}, "group_by": ["business_date"], "where": {"state": ["failed"]}, "fields": [], "drill_export": "authorized_snapshot"},
+    {"id": "commerce.alerts", "purpose": "渠道同步告警", "owner_role": "channel_operator", "source": "commerce_sync", "logic_version": 1, "time_mode": "snapshot", "measure": {"op": "rows", "unit": "rows"}, "group_by": [], "where": {"state": ["retry", "failed"]}, "fields": ["reason"], "drill_export": "authorized_snapshot"}
+  ]
+}

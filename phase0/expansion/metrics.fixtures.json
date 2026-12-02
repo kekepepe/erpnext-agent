@@ -1,0 +1,638 @@
+{
+  "schema_version": 1,
+  "snapshot": {
+    "id": "SYN-OCT-03",
+    "from_date": "2026-10-02",
+    "to_date": "2026-10-03",
+    "cutoff_at": "2026-10-03T23:59:59+08:00",
+    "captured_at": "2026-10-04T00:00:30+08:00"
+  },
+  "actors": {
+    "management": {
+      "role": "management",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "sales": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "purchase": {
+      "role": "purchase",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "warehouse": {
+      "role": "warehouse",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "finance": {
+      "role": "finance",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "channel_operator": {
+      "role": "channel_operator",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "guest": {
+      "role": "guest",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "sales_without_price": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [
+        "net_amount"
+      ],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "sales_without_fulfilled": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [
+        "fulfilled"
+      ],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "sales_without_export": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill"
+      ]
+    },
+    "sales_revoked": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "sales_expanded": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A",
+          "WH-B"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "sales_no_warehouse_claim": {
+      "role": "sales",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": null,
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "management_redacted": {
+      "role": "management",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [
+        "reason"
+      ],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "warehouse_without_cost": {
+      "role": "warehouse",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [
+        "valuation_rate",
+        "stock_value"
+      ],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "warehouse_expanded": {
+      "role": "warehouse",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A",
+          "WH-B"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    },
+    "finance_without_export": {
+      "role": "finance",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [],
+      "actions": [
+        "summary",
+        "drill"
+      ]
+    },
+    "finance_without_outstanding": {
+      "role": "finance",
+      "scope": {
+        "company": [
+          "C1"
+        ],
+        "warehouse": [
+          "WH-A"
+        ],
+        "customer": [
+          "CU-A"
+        ],
+        "supplier": [
+          "SU-A"
+        ],
+        "channel": [
+          "B2B"
+        ]
+      },
+      "denied_fields": [
+        "outstanding"
+      ],
+      "actions": [
+        "summary",
+        "drill",
+        "export"
+      ]
+    }
+  },
+  "facts": {
+    "sales_order": [
+      {"id": "SL-1", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-02", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-1", "qty": "10", "fulfilled": "4", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "12.30", "currency": "CNY"},
+      {"id": "SL-2", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-2", "qty": "2", "fulfilled": "2", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "0.10", "currency": "CNY"},
+      {"id": "SL-3", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-2", "qty": "1", "fulfilled": "1", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "0.20", "currency": "CNY"},
+      {"id": "SL-4", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-3", "qty": "10", "fulfilled": "0", "state": "cancelled", "uom": "EA", "item": "S-BOLT", "net_amount": "90", "currency": "CNY"},
+      {"id": "SL-5", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-4", "qty": "10", "fulfilled": "0", "state": "draft", "uom": "EA", "item": "S-BOLT", "net_amount": "50", "currency": "CNY"},
+      {"id": "SL-6", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-5", "qty": "1", "fulfilled": "0", "state": "submitted", "uom": "KG", "item": "S-CHAIN", "net_amount": "2.55", "currency": "USD"},
+      {"id": "SL-7", "company": "C1", "warehouse": "WH-B", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-2", "qty": "10", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "100", "currency": "CNY"},
+      {"id": "SL-8", "company": "C1", "warehouse": "WH-A", "customer": "CU-B", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-7", "qty": "10", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "500", "currency": "CNY"},
+      {"id": "SL-9", "company": "C2", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-8", "qty": "10", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "600", "currency": "CNY"},
+      {"id": "SL-10", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T16:00:00Z", "order_id": "SO-9", "qty": "10", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "700", "currency": "CNY"},
+      {"id": "SL-11", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-01", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "SO-10", "qty": "10", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "net_amount": "800", "currency": "CNY"}
+    ],
+    "purchase_order": [
+      {"id": "PL-1", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-01", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-1", "qty": "10", "fulfilled": "4", "state": "submitted", "uom": "EA", "item": "S-BOLT", "due_date": "2026-10-02"},
+      {"id": "PL-2", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-01", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-2", "qty": "2", "fulfilled": "2", "state": "submitted", "uom": "EA", "item": "S-BOLT", "due_date": "2026-10-03", "completion_date": "2026-10-02"},
+      {"id": "PL-3", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-01", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-3", "qty": "2", "fulfilled": "2", "state": "submitted", "uom": "EA", "item": "S-BOLT", "due_date": "2026-10-02", "completion_date": "2026-10-03"},
+      {"id": "PL-4", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-4", "qty": "10", "fulfilled": "0", "state": "cancelled", "uom": "EA", "item": "S-BOLT", "due_date": "2026-10-03"},
+      {"id": "PL-5", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-5", "qty": "3", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "due_date": "2026-10-05"},
+      {"id": "PL-6", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-6", "qty": "1", "fulfilled": "0", "state": "submitted", "uom": "EA", "item": "S-BOLT", "due_date": null},
+      {"id": "PL-7", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-01", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "PO-7", "qty": "1", "fulfilled": "1", "state": "submitted", "uom": "EA", "item": "S-BOLT", "due_date": "2026-10-02", "completion_date": "2026-10-02"}
+    ],
+    "delivery": [
+      {"id": "DL-1", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "qty": "4", "uom": "EA", "state": "submitted", "is_return": false},
+      {"id": "DL-2", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "qty": "-1", "uom": "EA", "state": "submitted", "is_return": true, "return_against": "DL-1"},
+      {"id": "DL-3", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "qty": "9", "uom": "EA", "state": "draft", "is_return": false},
+      {"id": "DL-4", "company": "C1", "warehouse": "WH-A", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "qty": "9", "uom": "EA", "state": "cancelled", "is_return": false}
+    ],
+    "receipt": [
+      {"id": "RL-1", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "qty": "4", "uom": "EA", "state": "submitted", "is_return": false},
+      {"id": "RL-2", "company": "C1", "warehouse": "WH-A", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "qty": "-1", "uom": "EA", "state": "submitted", "is_return": true, "return_against": "RL-1"}
+    ],
+    "payment": [
+      {"id": "PAY-1", "company": "C1", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "collected": "5.00", "state": "posted"},
+      {"id": "PAY-2", "company": "C1", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "collected": "90", "state": "cancelled"}
+    ],
+    "exception": [
+      {"id": "EX-1", "company": "C1", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "state": "open", "reason": "partial_delivery"},
+      {"id": "EX-2", "company": "C1", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "state": "resolved", "reason": "partial_delivery"}
+    ],
+    "stock_snapshot": [
+      {"id": "ST-1", "company": "C1", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "item": "S-BOLT", "uom": "EA", "on_hand": "12", "inbound": "6", "committed": "4", "valuation_rate": "5.50", "stock_value": "66.00", "currency": "CNY", "stock_state": "ok", "age_bucket": null, "stale": null, "age_reason": "AGE_SOURCE_UNCONFIRMED"},
+      {"id": "ST-2", "company": "C1", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "item": "S-CHAIN", "uom": "KG", "on_hand": "0", "inbound": "0", "committed": "0", "valuation_rate": "18.00", "stock_value": "0.00", "currency": "CNY", "stock_state": "out", "age_bucket": null, "stale": null, "age_reason": "NO_STOCK"},
+      {"id": "ST-3", "company": "C1", "warehouse": "WH-B", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "item": "S-BOLT", "uom": "EA", "on_hand": "99", "inbound": "0", "committed": "0", "valuation_rate": "5.50", "stock_value": "544.50", "currency": "CNY", "stock_state": "ok", "age_bucket": null, "stale": null, "age_reason": "AGE_SOURCE_UNCONFIRMED"}
+    ],
+    "stock_ledger": [
+      {"id": "SLG-1", "company": "C1", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "item": "S-BOLT", "uom": "EA", "qty": "-4", "voucher_type": "Delivery Note", "voucher_no": "SYN-DN-1"},
+      {"id": "SLG-2", "company": "C1", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "item": "S-BOLT", "uom": "EA", "qty": "1", "voucher_type": "Delivery Note", "voucher_no": "SYN-DN-RETURN-1"}
+    ],
+    "accounts_receivable": [
+      {"id": "AR-1", "company": "C1", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "outstanding": "12.10", "age_bucket": "1-30", "due_date": "2026-10-02"},
+      {"id": "AR-2", "company": "C1", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "outstanding": "0.20", "age_bucket": "1-30", "due_date": "2026-10-02"},
+      {"id": "AR-3", "company": "C1", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "USD", "outstanding": "1.30", "age_bucket": "1-30", "due_date": "2026-10-02"},
+      {"id": "AR-4", "company": "C1", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "outstanding": "2.00", "age_bucket": "current", "due_date": "2026-10-03"}
+    ],
+    "accounts_payable": [
+      {"id": "AP-1", "company": "C1", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "outstanding": "6.75", "age_bucket": "current", "due_date": "2026-10-05"},
+      {"id": "AP-2", "company": "C1", "supplier": "SU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "outstanding": "-0.30", "age_bucket": "31-60", "due_date": "2026-08-23"}
+    ],
+    "reconciliation": [
+      {"id": "REC-1", "company": "C1", "channel": "B2B", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "CNY", "difference": "0.10", "reconciliation_state": "amount_mismatch"},
+      {"id": "REC-2", "company": "C1", "channel": "B2B", "customer": "CU-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "currency": "USD", "difference": null, "reconciliation_state": "missing_link"}
+    ],
+    "commerce_order": [
+      {"id": "CO-1", "company": "C1", "channel": "B2B", "customer": "CU-A", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "B2B:8", "order_state": "confirmed", "payment_state": "unpaid", "fulfillment": "partial", "after_sale_state": "requested"},
+      {"id": "CO-2", "company": "C1", "channel": "B2B", "customer": "CU-A", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "order_id": "B2B:9", "order_state": "pending_review", "payment_state": "unpaid", "fulfillment": "pending", "after_sale_state": "none"}
+    ],
+    "commerce_availability": [
+      {"id": "AV-1", "company": "C1", "channel": "B2B", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "sku": "S-BOLT-BOX", "available": "1", "uom": "BOX", "availability": "fresh"},
+      {"id": "AV-2", "company": "C1", "channel": "B2B", "warehouse": "WH-A", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "sku": "S-CHAIN", "available": null, "uom": "KG", "availability": "expired"}
+    ],
+    "commerce_sync": [
+      {"id": "SYNC-1", "company": "C1", "channel": "B2B", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "operation_id": "O-1", "state": "retry", "reason": "erp_unavailable"},
+      {"id": "SYNC-2", "company": "C1", "channel": "B2B", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "operation_id": "O-2", "state": "failed", "reason": "missing_mapping"},
+      {"id": "SYNC-3", "company": "C1", "channel": "B2B", "business_date": "2026-10-03", "known_at": "2026-10-03T10:00:00+08:00", "operation_id": "O-3", "state": "done", "reason": null}
+    ]
+  },
+  "cases": [
+    {"id": "draft-is-separate", "metric": "management.sales_drafts", "actor": "management", "query": {}, "expected": {"status": "ok", "value": "1", "row_ids": ["SL-5"]}},
+    {"id": "submitted-order-trend", "metric": "management.sales_orders", "actor": "management", "query": {}, "expected": {"status": "ok", "value": {"2026-10-02": "1", "2026-10-03": "2"}, "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "gross-delivery-skips-return-and-inactive", "metric": "management.delivered", "actor": "management", "query": {}, "expected": {"status": "ok", "value": {"2026-10-03|EA": "4"}, "row_ids": ["DL-1"]}},
+    {"id": "open-management-exceptions", "metric": "management.exceptions", "actor": "management", "query": {}, "expected": {"status": "ok", "value": null, "row_ids": ["EX-1"]}},
+    {"id": "deduplicate-and-scope-cohort", "metric": "sales.funnel_orders", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": "3", "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "partial-and-full-funnel", "metric": "sales.funnel_any_delivery", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": "2", "row_ids": ["SL-1", "SL-2", "SL-3"]}},
+    {"id": "full-funnel-from-authorized-lines", "metric": "sales.funnel_full_delivery", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": "1", "row_ids": ["SL-2", "SL-3"]}},
+    {"id": "cancel-count-separated", "metric": "sales.cancelled", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": "1", "row_ids": ["SL-4"]}},
+    {"id": "show-return-as-positive", "metric": "sales.returns", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": {"2026-10-03|EA": "1"}, "row_ids": ["DL-2"]}},
+    {"id": "precise-per-currency", "metric": "sales.by_customer", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": {"CU-A|CNY": "12.60", "CU-A|USD": "2.55"}, "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "stock-uom-separated", "metric": "sales.by_item", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": {"S-BOLT|EA": "13", "S-CHAIN|KG": "1"}, "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "open-includes-prior-period", "metric": "sales.open_quantity", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": {"partial|EA": "6", "pending|EA": "10", "pending|KG": "1"}, "row_ids": ["SL-1", "SL-11", "SL-6"]}},
+    {"id": "payments-come-from-ledger", "metric": "sales.collections", "actor": "sales", "query": {}, "expected": {"status": "ok", "value": {"CNY": "5.00"}, "row_ids": ["PAY-1"]}},
+    {"id": "remaining-due-buckets", "metric": "purchase.pending", "actor": "purchase", "query": {}, "expected": {"status": "ok", "value": {"future|EA": "3", "overdue|EA": "6", "unknown|EA": "1"}, "row_ids": ["PL-1", "PL-5", "PL-6"]}},
+    {"id": "due-date-cohort-and-partial-not-complete", "metric": "purchase.on_time", "actor": "purchase", "query": {}, "expected": {"status": "ok", "value": {"2026-10-02": "0.333333", "2026-10-03": "1"}, "row_ids": ["PL-1", "PL-2", "PL-3", "PL-7"]}},
+    {"id": "lead-time-from-completed-lines", "metric": "purchase.lead_time", "actor": "purchase", "query": {}, "expected": {"status": "ok", "value": {"SU-A": "1.333333"}, "row_ids": ["PL-2", "PL-3", "PL-7"]}},
+    {"id": "purchase-return-separate", "metric": "purchase.returns", "actor": "purchase", "query": {}, "expected": {"status": "ok", "value": {"2026-10-03|EA": "1"}, "row_ids": ["RL-2"]}},
+    {"id": "overdue-and-unknown-exception", "metric": "purchase.exceptions", "actor": "purchase", "query": {}, "expected": {"status": "ok", "value": null, "row_ids": ["PL-1", "PL-6"]}},
+    {"id": "inventory-zero-and-warehouse-scope", "metric": "warehouse.on_hand", "actor": "warehouse", "query": {}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "physical-vs-inbound", "metric": "warehouse.inbound", "actor": "warehouse", "query": {}, "expected": {"status": "ok", "value": {"WH-A|EA": "6", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "physical-vs-committed", "metric": "warehouse.committed", "actor": "warehouse", "query": {}, "expected": {"status": "ok", "value": {"WH-A|EA": "4", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "zero-stock-is-a-row", "metric": "warehouse.low_stock", "actor": "warehouse", "query": {}, "expected": {"status": "ok", "value": null, "row_ids": ["ST-2"]}},
+    {"id": "unknown-age-keeps-explicit-reason", "metric": "warehouse.age", "actor": "warehouse", "query": {"expected_fields": {"ST-1": {"age_bucket": null, "age_reason": "AGE_SOURCE_UNCONFIRMED"}}}, "expected": {"status": "ok", "value": null, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "signed-ledger-includes-return", "metric": "warehouse.movements", "actor": "warehouse", "query": {}, "expected": {"status": "ok", "value": null, "row_ids": ["SLG-1", "SLG-2"]}},
+    {"id": "ar-native-snapshot", "metric": "finance.ar_age", "actor": "finance", "query": {}, "expected": {"status": "ok", "value": {"1-30|CNY": "12.30", "1-30|USD": "1.30", "current|CNY": "2.00"}, "row_ids": ["AR-1", "AR-2", "AR-3", "AR-4"]}},
+    {"id": "ar-due-includes-cutoff-day", "metric": "finance.ar_due", "actor": "finance", "query": {}, "expected": {"status": "ok", "value": {"2026-10-02|CNY": "12.30", "2026-10-02|USD": "1.30", "2026-10-03|CNY": "2.00"}, "row_ids": ["AR-1", "AR-2", "AR-3", "AR-4"]}},
+    {"id": "ap-credit-preserves-sign", "metric": "finance.ap_age", "actor": "finance", "query": {}, "expected": {"status": "ok", "value": {"31-60|CNY": "-0.30", "current|CNY": "6.75"}, "row_ids": ["AP-1", "AP-2"]}},
+    {"id": "ap-future-not-due", "metric": "finance.ap_due", "actor": "finance", "query": {}, "expected": {"status": "ok", "value": {"2026-08-23|CNY": "-0.30"}, "row_ids": ["AP-2"]}},
+    {"id": "unlinked-difference-is-null", "metric": "finance.discrepancies", "actor": "finance", "query": {"expected_fields": {"REC-2": {"difference": null, "reconciliation_state": "missing_link"}}}, "expected": {"status": "ok", "value": null, "row_ids": ["REC-1", "REC-2"]}},
+    {"id": "q6-gross_margin", "metric": "finance.gross_margin", "actor": "finance", "query": {"expected_reason": "Q6_FINANCE_APPROVAL_REQUIRED"}, "expected": {"status": "pending_confirmation", "value": null, "row_ids": []}},
+    {"id": "q6-freight_cost", "metric": "finance.freight_cost", "actor": "finance", "query": {"expected_reason": "Q6_FINANCE_APPROVAL_REQUIRED"}, "expected": {"status": "pending_confirmation", "value": null, "row_ids": []}},
+    {"id": "q6-budget", "metric": "finance.budget", "actor": "finance", "query": {"expected_reason": "Q6_FINANCE_APPROVAL_REQUIRED"}, "expected": {"status": "pending_confirmation", "value": null, "row_ids": []}},
+    {"id": "q6-tax", "metric": "finance.tax", "actor": "finance", "query": {"expected_reason": "Q6_FINANCE_APPROVAL_REQUIRED"}, "expected": {"status": "pending_confirmation", "value": null, "row_ids": []}},
+    {"id": "channel-review-count", "metric": "commerce.pending_acceptance", "actor": "channel_operator", "query": {}, "expected": {"status": "ok", "value": "1", "row_ids": ["CO-2"]}},
+    {"id": "channel-partial-pending-dispatch", "metric": "commerce.pending_dispatch", "actor": "channel_operator", "query": {}, "expected": {"status": "ok", "value": "1", "row_ids": ["CO-1"]}},
+    {"id": "unpaid-partial-with-after-sale", "metric": "commerce.fulfillment", "actor": "channel_operator", "query": {"expected_fields": {"CO-1": {"payment_state": "unpaid", "fulfillment": "partial", "after_sale_state": "requested"}}}, "expected": {"status": "ok", "value": null, "row_ids": ["CO-1", "CO-2"]}},
+    {"id": "expired-stock-excluded", "metric": "commerce.available", "actor": "channel_operator", "query": {}, "expected": {"status": "ok", "value": {"B2B|WH-A|S-BOLT-BOX|BOX": "1"}, "row_ids": ["AV-1"]}},
+    {"id": "expired-reports-unknown", "metric": "commerce.availability_changes", "actor": "channel_operator", "query": {"expected_fields": {"AV-2": {"available": null, "availability": "expired"}}}, "expected": {"status": "ok", "value": null, "row_ids": ["AV-1", "AV-2"]}},
+    {"id": "channel-backlog", "metric": "commerce.sync_backlog", "actor": "channel_operator", "query": {}, "expected": {"status": "ok", "value": "1", "row_ids": ["SYNC-1"]}},
+    {"id": "channel-failure-trend", "metric": "commerce.sync_failures", "actor": "channel_operator", "query": {}, "expected": {"status": "ok", "value": {"2026-10-03": "1"}, "row_ids": ["SYNC-2"]}},
+    {"id": "channel-alerts", "metric": "commerce.alerts", "actor": "channel_operator", "query": {}, "expected": {"status": "ok", "value": null, "row_ids": ["SYNC-1", "SYNC-2"]}},
+    {"id": "authorized-empty", "metric": "sales.funnel_orders", "actor": "sales", "query": {"filters": {"item": "S-ABSENT"}}, "expected": {"status": "empty", "value": null, "row_ids": []}},
+    {"id": "guest-denied", "metric": "sales.funnel_orders", "actor": "guest", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "role-denied", "metric": "finance.ar_age", "actor": "warehouse", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "field-denied-before-aggregation", "metric": "sales.by_customer", "actor": "sales_without_price", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "derived-field-protects-source-quantity", "metric": "sales.open_quantity", "actor": "sales_without_fulfilled", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "cross-company-request", "metric": "sales.funnel_orders", "actor": "sales", "query": {"filters": {"company": "C2"}}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "cross-warehouse-request", "metric": "warehouse.on_hand", "actor": "warehouse", "query": {"filters": {"warehouse": "WH-B"}}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "cross-customer-request", "metric": "sales.funnel_orders", "actor": "sales", "query": {"filters": {"customer": "CU-B"}}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "cross-supplier-request", "metric": "purchase.pending", "actor": "purchase", "query": {"filters": {"supplier": "SU-B"}}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "cross-channel-request", "metric": "commerce.pending_acceptance", "actor": "channel_operator", "query": {"filters": {"channel": "OTHER"}}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "channel-customer-isolation", "metric": "commerce.fulfillment", "actor": "channel_operator", "query": {"filters": {"customer": "CU-B"}}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "explicit-export-right", "metric": "sales.funnel_orders", "actor": "sales_without_export", "query": {"operation": "export"}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "revoke-after-snapshot", "metric": "sales.funnel_orders", "actor": "sales_revoked", "query": {"operation": "drill", "snapshot_actor": "sales"}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "partially-revoked-export-snapshot", "metric": "sales.funnel_orders", "actor": "sales", "query": {"operation": "export", "snapshot_actor": "sales_expanded"}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "stock-value-drill", "metric": "warehouse.on_hand", "actor": "warehouse", "query": {"operation": "drill", "expected_fields": {"ST-1": {"warehouse": "WH-A", "on_hand": "12"}}}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "stock-value-export", "metric": "warehouse.on_hand", "actor": "warehouse", "query": {"operation": "export", "expected_fields": {"ST-1": {"warehouse": "WH-A", "on_hand": "12"}}}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "missing-dimension-scope-denies", "metric": "sales.funnel_orders", "actor": "sales_no_warehouse_claim", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "drill-shares-cohort", "metric": "sales.funnel_orders", "actor": "sales", "query": {"operation": "drill"}, "expected": {"status": "ok", "value": "3", "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "export-shares-cohort", "metric": "sales.funnel_orders", "actor": "sales", "query": {"operation": "export"}, "expected": {"status": "ok", "value": "3", "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "auth-checked-before-q6", "metric": "finance.gross_margin", "actor": "sales", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "authorized-last-confirmed", "metric": "sales.funnel_orders", "actor": "sales", "query": {"health": "delayed"}, "expected": {"status": "delayed", "value": "3", "row_ids": ["SL-1", "SL-2", "SL-3", "SL-6"]}},
+    {"id": "source-down-without-snapshot", "metric": "sales.funnel_orders", "actor": "sales", "query": {"health": "source_unavailable"}, "expected": {"status": "source_unavailable", "value": null, "row_ids": []}},
+    {"id": "expired-channel-stock-only", "metric": "commerce.available", "actor": "channel_operator", "query": {"filters": {"sku": "S-CHAIN"}, "expected_reason": "AVAILABILITY_UNCONFIRMED"}, "expected": {"status": "pending_confirmation", "value": null, "row_ids": []}},
+    {"id": "locked-row-field-suppressed", "metric": "management.exceptions", "actor": "management_redacted", "query": {"absent_fields": {"EX-1": ["reason"]}}, "expected": {"status": "ok", "value": null, "row_ids": ["EX-1"]}},
+    {"id": "warehouse-cost-authorized", "metric": "warehouse.on_hand", "actor": "warehouse", "query": {"operation": "drill", "expected_fields": {"ST-1": {"valuation_rate": "5.50", "stock_value": "66.00", "currency": "CNY"}}}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "warehouse-cost-field-redacted", "metric": "warehouse.on_hand", "actor": "warehouse_without_cost", "query": {"operation": "drill", "absent_fields": {"ST-1": ["valuation_rate", "stock_value"], "ST-2": ["valuation_rate", "stock_value"]}}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "warehouse-cost-export-redacted", "metric": "warehouse.on_hand", "actor": "warehouse_without_cost", "query": {"operation": "export", "absent_fields": {"ST-1": ["valuation_rate", "stock_value"], "ST-2": ["valuation_rate", "stock_value"]}}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0"}, "row_ids": ["ST-1", "ST-2"]}},
+    {"id": "warehouse-expanded-multi-wh", "metric": "warehouse.on_hand", "actor": "warehouse_expanded", "query": {}, "expected": {"status": "ok", "value": {"WH-A|EA": "12", "WH-A|KG": "0", "WH-B|EA": "99"}, "row_ids": ["ST-1", "ST-2", "ST-3"]}},
+    {"id": "finance-without-export-denied", "metric": "finance.ar_age", "actor": "finance_without_export", "query": {"operation": "export"}, "expected": {"status": "no_permission", "value": null, "row_ids": []}},
+    {"id": "finance-field-denied-before-aggregation", "metric": "finance.ar_age", "actor": "finance_without_outstanding", "query": {}, "expected": {"status": "no_permission", "value": null, "row_ids": []}}
+  ]
+}

@@ -1,0 +1,1016 @@
+{
+  "batch": 15,
+  "started_at": "2026-12-01T22:22:07.245395+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 15",
+    "exit_code": 0,
+    "duration_seconds": 44.3
+  },
+  "baseline": {
+    "expected_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "prerequisites": [
+      "phase0/evidence/erp-expansion/batch-1.json",
+      "phase0/evidence/erp-expansion/batch-14.json",
+      "IMPLEMENTATION_PLAN.md",
+      "docs/DECISIONS.md",
+      "docs/COMMERCE_API.md"
+    ],
+    "actual_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d"
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.13.12",
+    "node": "v22.23.1",
+    "validation_python": "Python 3.13.12",
+    "sqlite": "3.51.2",
+    "docker_engine": "29.5.2",
+    "docker_compose": "Docker Compose version v5.1.3",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "image": "erpnext-phase0-zh:erp-expansion-b1-cf0dc74807c0",
+    "site": "frontend",
+    "base_url": "http://127.0.0.1:53910",
+    "reused_volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ],
+    "backend_container": "erp_expansion_b1_cf0dc74807c0-backend-1",
+    "browser": "Chrome/158.0.8127.91"
+  },
+  "entrypoints": {
+    "b2b_route": "/b2b-order",
+    "backoffice_route": "/desk/hardware-workbench?view=commerce",
+    "contract": "docs/COMMERCE_API.md",
+    "api": [
+      "GET /api/business/v1/commerce/channels/synthetic-b2b/order-session",
+      "GET /api/business/v1/commerce/channels/synthetic-b2b/catalog",
+      "GET /api/business/v1/commerce/channels/synthetic-b2b/catalog/{sku}?quantity=N",
+      "POST /api/business/v1/commerce/channels/synthetic-b2b/orders",
+      "GET /api/business/v1/commerce/orders",
+      "GET /api/business/v1/commerce/orders/{id}"
+    ]
+  },
+  "files": [
+    "apps/erpnext_zh/erpnext_zh/www/b2b_order.py",
+    "apps/erpnext_zh/erpnext_zh/www/b2b-order.html",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/commerce_client.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/b2b_portal.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/b2b_portal.css",
+    "phase0/expansion/compose.batch-15.yaml",
+    "docs/COMMERCE_API.md",
+    "scripts/test_expansion_b2b_portal.js",
+    "scripts/test_expansion_b2b_route.py",
+    "scripts/validate-expansion-batch15-browser.js",
+    "scripts/validate-expansion-batch.py",
+    "phase0/evidence/erp-expansion/batch-15.json",
+    "BATCH_STATUS.json"
+  ],
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.013
+    },
+    {
+      "name": "node-version",
+      "command": "node --version",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "js-syntax-commerce_client",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/commerce_client.js",
+      "exit_code": 0,
+      "duration_seconds": 0.024
+    },
+    {
+      "name": "js-syntax-b2b_portal",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/b2b_portal.js",
+      "exit_code": 0,
+      "duration_seconds": 0.024
+    },
+    {
+      "name": "js-syntax-validate-expansion-batch15-browser",
+      "command": "node --check scripts/validate-expansion-batch15-browser.js",
+      "exit_code": 0,
+      "duration_seconds": 0.024
+    },
+    {
+      "name": "node-unit",
+      "command": "node --test scripts/test_phase0_form_display.js scripts/test_expansion_dashboard.js scripts/test_expansion_commerce_ui.js scripts/test_expansion_b2b_portal.js",
+      "exit_code": 0,
+      "duration_seconds": 0.079,
+      "case_count": 28
+    },
+    {
+      "name": "venv",
+      "command": "python3 -m venv <private-run-dir>/venv",
+      "exit_code": 0,
+      "duration_seconds": 1.034
+    },
+    {
+      "name": "python-version",
+      "command": "<private-run-dir>/venv/bin/python --version",
+      "exit_code": 0,
+      "duration_seconds": 0.006
+    },
+    {
+      "name": "sqlite-version",
+      "command": "<private-run-dir>/venv/bin/python -c 'import sqlite3; print(sqlite3.sqlite_version)'",
+      "exit_code": 0,
+      "duration_seconds": 0.024
+    },
+    {
+      "name": "python-requirements",
+      "command": "<private-run-dir>/venv/bin/python -m pip install -r phase0/localization/requirements.txt",
+      "exit_code": 0,
+      "duration_seconds": 2.371
+    },
+    {
+      "name": "python-compile",
+      "command": "<private-run-dir>/venv/bin/python -m compileall -q apps scripts",
+      "exit_code": 0,
+      "duration_seconds": 0.049
+    },
+    {
+      "name": "b2b-route-unit",
+      "command": "<private-run-dir>/venv/bin/python -m unittest discover -s scripts -p test_expansion_b2b_route.py -v",
+      "exit_code": 0,
+      "duration_seconds": 0.09,
+      "case_count": 4,
+      "cases": [
+        "test_authorized_customer_gets_200_and_zero_internal_identifiers",
+        "test_disabled_flag_returns_404_without_leaking_data",
+        "test_guest_redirects_to_login",
+        "test_system_user_or_unbound_website_user_receives_403_denied"
+      ]
+    },
+    {
+      "name": "python-unit",
+      "command": "<private-run-dir>/venv/bin/python -m unittest discover -s scripts -p 'test_*.py' -v",
+      "exit_code": 0,
+      "duration_seconds": 0.373,
+      "case_count": 95
+    },
+    {
+      "name": "docker-engine",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.502
+    },
+    {
+      "name": "docker-compose",
+      "command": "docker compose version",
+      "exit_code": 0,
+      "duration_seconds": 0.047
+    },
+    {
+      "name": "existing-site-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.021
+    },
+    {
+      "name": "ensure-frontend-running",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml up -d --no-deps --no-build frontend",
+      "exit_code": 0,
+      "duration_seconds": 0.18
+    },
+    {
+      "name": "existing-site-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.075
+    },
+    {
+      "name": "load-b2b-portal-overlay",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml up -d --no-deps --no-build --force-recreate backend queue-long queue-short",
+      "exit_code": 0,
+      "duration_seconds": 2.138
+    },
+    {
+      "name": "clear-cache",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml exec -T backend bench --site frontend clear-cache",
+      "exit_code": 0,
+      "duration_seconds": 1.126
+    },
+    {
+      "name": "reload-frontend-upstream",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml exec -T frontend nginx -s reload",
+      "exit_code": 0,
+      "duration_seconds": 0.142
+    },
+    {
+      "name": "wait-for-ping",
+      "command": "curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors --max-time 5 http://127.0.0.1:53910/api/method/ping",
+      "exit_code": 0,
+      "duration_seconds": 0.081
+    },
+    {
+      "name": "ensure-desk-setup-complete",
+      "command": "<private-run-dir>/venv/bin/python -c 'import os, sys; sys.path.insert(0, '\"'\"'scripts'\"'\"'); from phase0_api import ERPNextAPI; api = ERPNextAPI(os.environ['\"'\"'PHASE0_BASE_URL'\"'\"']); api.login('\"'\"'Administrator'\"'\"', '\"'\"'<fixture-password>'\"'\"'); api.update('\"'\"'System Settings'\"'\"', '\"'\"'System Settings'\"'\"', {'\"'\"'setup_complete'\"'\"': 1}); ia = api.get_doc('\"'\"'Installed Applications'\"'\"', '\"'\"'Installed Applications'\"'\"'); rows = [dict(r, is_setup_complete=1) for r in ia.get('\"'\"'installed_applications'\"'\"', [])]; api.update('\"'\"'Installed Applications'\"'\"', '\"'\"'Installed Applications'\"'\"', {'\"'\"'installed_applications'\"'\"': rows})'",
+      "exit_code": 0,
+      "duration_seconds": 1.212
+    },
+    {
+      "name": "existing-site-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "duration_seconds": 1.087
+    },
+    {
+      "name": "commerce-migration",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml exec -T backend bench --site frontend execute hardware_erp.commerce.native.migrate",
+      "exit_code": 0,
+      "duration_seconds": 0.474,
+      "results": {
+        "schema_version": 5,
+        "applied": []
+      }
+    },
+    {
+      "name": "commerce-seed",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml exec -T backend bench --site frontend execute hardware_erp.commerce.native.seed_synthetic",
+      "exit_code": 0,
+      "duration_seconds": 0.478,
+      "results": {
+        "channel": 0,
+        "channel_warehouse": 0,
+        "sku_mapping": 0,
+        "channel_order": 0,
+        "order_line": 0,
+        "catalog_policy": 0,
+        "catalog_customer_warehouse": 0,
+        "sync_cursor": 0
+      }
+    },
+    {
+      "name": "native-backend-container",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml -f phase0/expansion/compose.batch-7.yaml -f phase0/expansion/compose.batch-8.yaml -f phase0/expansion/compose.batch-9.yaml -f phase0/expansion/compose.batch-15.yaml ps --format '{{.Name}}' backend",
+      "exit_code": 0,
+      "duration_seconds": 0.132
+    },
+    {
+      "name": "native-workbench-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-workbench.py",
+      "exit_code": 0,
+      "duration_seconds": 7.023,
+      "results": [
+        "PASS guest rejected",
+        "PASS purchase: 9 entries, 3 authorized recent documents",
+        "PASS purchase_manager: 14 entries, 8 authorized recent documents",
+        "PASS sales: 9 entries, 3 authorized recent documents",
+        "PASS sales_manager: 14 entries, 7 authorized recent documents",
+        "PASS stock: 18 entries, 12 authorized recent documents",
+        "PASS stock_manager: 21 entries, 12 authorized recent documents",
+        "PASS finance: 21 entries, 12 authorized recent documents",
+        "PASS finance_reviewer: 28 entries, 12 authorized recent documents",
+        "PASS owner: 25 entries, 12 authorized recent documents"
+      ]
+    },
+    {
+      "name": "w6-native-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-w6-adapter.py",
+      "exit_code": 0,
+      "duration_seconds": 2.393,
+      "results": [
+        "PASS 1: guest rejected with 401",
+        "PASS 2: missing CSRF rejected (400)",
+        "PASS 3: native role permissions enforced (sales 403, stock_manager read-only)",
+        "PASS 4-7: PR & DN create/read/update, concurrent replay, conflict, stale revision, zero SLE/GL, 404 isolation",
+        "PASS 8: out-of-scope warehouse rejected with 403 and hidden from options",
+        "PASS 9: /w6-entry hosted page renders with CSRF token",
+        "PASS 10: DEC-020 job-view preset config drives both entry-options and server-side 403 lock",
+        "ALL W6 ADAPTER CHECKS PASSED on http://127.0.0.1:53910"
+      ]
+    },
+    {
+      "name": "commerce-native-http-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-commerce.py",
+      "exit_code": 0,
+      "duration_seconds": 3.545,
+      "results": {
+        "cases": [
+          "guest, cross-origin and missing CSRF rejected",
+          "purchase has no read scope; sales cannot review",
+          "versioned routes, two channels and stable scoped pagination",
+          "warehouse DTO removes commercial fields and channel administration",
+          "native company/warehouse grant changes rechecked against existing sessions",
+          "two native website sessions isolated by customer and channel; unmapped session denied",
+          "existing fixture revision protected, review replay stable, stale version and payload rejected",
+          "review advances only order state; native transaction and ledger counts unchanged"
+        ],
+        "native_count_deltas": {
+          "Sales Order": 0,
+          "Delivery Note": 0,
+          "Payment Entry": 0,
+          "Stock Ledger Entry": 0,
+          "GL Entry": 0
+        },
+        "differences": []
+      }
+    },
+    {
+      "name": "catalog-native-http-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-catalog.py",
+      "exit_code": 0,
+      "duration_seconds": 1.371,
+      "results": {
+        "case_count": 7,
+        "cases": [
+          "staff mapping list, permission, native pack validation, channel-scoped uniqueness and create replay",
+          "buyer-specific published price, disabled scope overrides, and cost/native-field isolation",
+          "expired customer price falls back to the channel tier at the exact stock-to-pack conversion",
+          "authorized Bin read, exact pack floor and buffer, timestamps, cross-warehouse isolation and MOQ",
+          "same session loses access after warehouse permission changes",
+          "SKU withdrawal, channel disable/enable, stale replay conflict and immediate restoration",
+          "native sales, delivery, payment, stock and accounting record counts unchanged"
+        ],
+        "snapshots": {
+          "buyer_a": {
+            "status": "available",
+            "max_quantity": "11",
+            "source": "ERPNext Bin",
+            "observed_at": "2026-12-01T22:22:33.029598+00:00",
+            "expires_at": "2026-12-01T22:23:33.029598+00:00",
+            "source_updated_at": "2026-12-01T21:53:02.700741+00:00"
+          },
+          "buyer_b": {
+            "status": "unknown",
+            "max_quantity": null,
+            "source": "ERPNext Bin",
+            "observed_at": null,
+            "expires_at": null,
+            "source_updated_at": null
+          },
+          "insufficient": {
+            "status": "out_of_stock",
+            "max_quantity": "11",
+            "source": "ERPNext Bin",
+            "observed_at": "2026-12-01T22:22:33.074828+00:00",
+            "expires_at": "2026-12-01T22:23:33.074828+00:00",
+            "source_updated_at": "2026-12-01T21:53:02.700741+00:00"
+          },
+          "expected_main_max": "11",
+          "withdrawn": {
+            "status": "not_for_sale",
+            "source": "ERPNext Bin",
+            "max_quantity": null,
+            "observed_at": null,
+            "source_updated_at": null,
+            "expires_at": null
+          }
+        },
+        "price_comparison": {
+          "customer_a": {
+            "source": "party_price",
+            "unit_price": "21.125",
+            "currency": "CNY",
+            "uom": "Box",
+            "valid_from": "2026-12-02",
+            "valid_upto": null
+          },
+          "customer_b": {
+            "source": "party_price",
+            "unit_price": "29.375",
+            "currency": "CNY",
+            "uom": "Box",
+            "valid_from": "2026-12-02",
+            "valid_upto": null
+          },
+          "expired_customer_a_fallback": {
+            "source": "tier_price",
+            "unit_price": "32.5",
+            "currency": "CNY",
+            "uom": "Box",
+            "valid_from": "2026-12-02",
+            "valid_upto": null
+          }
+        },
+        "native_count_deltas": {
+          "Sales Order": 0,
+          "Delivery Note": 0,
+          "Payment Entry": 0,
+          "Stock Ledger Entry": 0,
+          "GL Entry": 0
+        },
+        "differences": []
+      }
+    },
+    {
+      "name": "intake-native-http-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-intake.py",
+      "exit_code": 0,
+      "duration_seconds": 1.325,
+      "results": {
+        "case_count": 8,
+        "cases": [
+          "signed mock receipt and retry with the same or a new key",
+          "anonymous, wrong role, unsigned, tampered, expired and future mock requests rejected",
+          "B2B CSRF, schema, duplicate fields, currency, exact price and both customer scopes",
+          "B2B duplicate deliveries return the same receipt",
+          "same-session warehouse revocation before replay and deduplicated conflict audit",
+          "native repricing yields a new revision while preserving original receipt and quote",
+          "partial and amount discrepancies persist for manual review",
+          "no native sales, delivery, payment, stock ledger or general ledger records created"
+        ],
+        "observed": {
+          "partial_issue_codes": [
+            "line_amount_mismatch",
+            "packaging_mismatch",
+            "partial_match",
+            "price_mismatch",
+            "total_amount_mismatch",
+            "unknown_sku"
+          ],
+          "revision_quote_delta": {
+            "earlier": "32.5",
+            "revised": "35.125",
+            "currency": "CNY"
+          }
+        },
+        "native_count_deltas": {
+          "Sales Order": 0,
+          "Delivery Note": 0,
+          "Payment Entry": 0,
+          "Stock Ledger Entry": 0,
+          "GL Entry": 0
+        },
+        "differences": []
+      }
+    },
+    {
+      "name": "b2b-portal-browser-e2e",
+      "command": "node scripts/validate-expansion-batch15-browser.js --native-url http://127.0.0.1:53910 --python <private-run-dir>/venv/bin/python --screenshots-dir <private-run-dir>/screenshots",
+      "exit_code": 0,
+      "duration_seconds": 6.906,
+      "results": {
+        "browser": "Chrome/158.0.8127.91",
+        "cases": [
+          "guest-redirect-to-login",
+          "system-user-and-unbound-website-user-403-denied",
+          "customer-a-catalog-server-price-and-zero-internal-leak",
+          "packaging-and-moq-validation-client-and-server",
+          "cart-and-shipping-address-validation",
+          "valid-order-submit-and-idempotent-duplicate-submission",
+          "out-of-stock-order-routed-to-pending-confirmation",
+          "customer-b-isolation-independent-price-stock-and-orders",
+          "backoffice-commerce-admin-shows-valid-and-oos-b2b-orders",
+          "customer-a-sees-confirmed-progress-and-bilingual-toggle",
+          "mobile-390x844-interactive-zero-overflow",
+          "live-permission-revocation-clears-customer-data"
+        ],
+        "route_checks": {
+          "guest_redirect": "http://127.0.0.1:53910/login?redirect-to=/b2b-order",
+          "system_user_403": {
+            "pageStatus": 403,
+            "apiStatus": 403,
+            "accessState": "denied",
+            "skuCards": 0,
+            "tables": 0,
+            "hasAdminLink": true
+          },
+          "unbound_website_user_403": {
+            "pageStatus": 403,
+            "accessState": "denied",
+            "skuCards": 0,
+            "tables": 0
+          }
+        },
+        "customer_a": {
+          "catalog": {
+            "lang": "zh",
+            "title": "合成 B2B 客户下单入口",
+            "price": "21.125",
+            "avail": "available",
+            "maxQty": "11",
+            "leaks": [],
+            "overflow": 0
+          },
+          "packaging_validation": {
+            "decimalBlocked": {
+              "error": "包装数量须为正整数（如 2），不支持小数或零。",
+              "disabled": true
+            },
+            "moqBlocked": {
+              "error": "数量低于起订量，请至少订购 2 Box",
+              "disabled": true
+            }
+          },
+          "cart_and_address": {
+            "cartLoaded": {
+              "total": "42.25 CNY",
+              "lineAmount": "42.25 CNY"
+            },
+            "addrErrors": [
+              "address_line",
+              "city",
+              "country_code",
+              "recipient"
+            ],
+            "addrPreview": "待提交收货信息核对摘要合成 B2B 收货人 A · CN / 合成城市 · 合成工业园 15 号"
+          },
+          "valid_order": {
+            "orderId": "3284bc1c52be4b4aa4184764c4b80b4e",
+            "extNo": "B2B-20261201-IWOCPDB2DU",
+            "issuesCount": 0,
+            "duplicate_verified": {
+              "orderId": "3284bc1c52be4b4aa4184764c4b80b4e",
+              "bannerText": "重复提交已由服务端幂等去重：返回同一订单回执，未创建重复订单（累计提交次数：2）"
+            },
+            "order_rows_for_ext_no": 1
+          },
+          "out_of_stock_order": {
+            "requested_qty": "12",
+            "oosWarn": {
+              "avail": "out_of_stock",
+              "warnText": "请求数量超出当前可售上限，提交后将带缺货标记进入后台人工待确认。",
+              "addLabel": "加入购物车（缺货转待确认）"
+            },
+            "orderId": "7cf9f98dcd5140a1ae0547bab9728617",
+            "extNo": "B2B-20261201-IX0BIPKYU3",
+            "issuesCount": 1,
+            "issuesText": "待确认异常项: 第 1 行：库存不足（out_of_stock）",
+            "detail": {
+              "orderState": "待复核",
+              "issuesText": "该订单含待确认异常项，正在等待内部人员复核处理： 第 1 行：库存不足（out_of_stock）"
+            }
+          },
+          "live_revocation": {
+            "accessState": "revoked",
+            "skuCards": 0,
+            "tables": 0,
+            "banner": "会话授权已变更或收回，页面数据已清空服务端拒绝了当前会话的目录或订单请求，页面缓存的报价、购物车与订单信息已立即清除。CATALOG_NOT_FOUND — 渠道或商品不存在或超出授权范围。前往登录"
+          }
+        },
+        "customer_b": {
+          "catalog": {
+            "price": "29.375",
+            "avail": "unknown"
+          },
+          "visible_order_count": 1,
+          "cross_order_get_status": 404
+        },
+        "backoffice": {
+          "valid_order": {
+            "orderId": "3284bc1c52be4b4aa4184764c4b80b4e",
+            "hasCustomer": true,
+            "hasAddress": true,
+            "hasAmount": true,
+            "canConfirm": true
+          },
+          "confirm_feedback": "订单已人工确认。×",
+          "oos_order": {
+            "orderId": "7cf9f98dcd5140a1ae0547bab9728617",
+            "hasOutOfStockIssue": true,
+            "confirmDisabled": true,
+            "hasAddress": true
+          }
+        },
+        "bilingual": {
+          "zhConfirmed": "已确认",
+          "enState": {
+            "lang": "en",
+            "title": "Synthetic B2B Ordering Portal",
+            "orderState": "Confirmed",
+            "preservesSku": true,
+            "preservesExtNo": true
+          }
+        },
+        "viewports": {
+          "desktop": "1280x720",
+          "mobile": "390x844"
+        },
+        "screenshots": [
+          "<private-run-dir>/screenshots/b15-customer-a-catalog-desktop-1280x720.png",
+          "<private-run-dir>/screenshots/b15-customer-a-oos-receipt-desktop-1280x720.png",
+          "<private-run-dir>/screenshots/b15-backoffice-valid-b2b-order-1280x720.png",
+          "<private-run-dir>/screenshots/b15-customer-a-orders-mobile-390x844.png"
+        ],
+        "native_boundary_deltas": {
+          "Sales Order": 0,
+          "Delivery Note": 0,
+          "Payment Entry": 0,
+          "Sales Invoice": 0,
+          "Shipment": 0,
+          "Email Queue": 0,
+          "Stock Ledger Entry": 0,
+          "GL Entry": 0,
+          "Payment Ledger Entry": 0
+        },
+        "page_errors": [],
+        "console_errors": [],
+        "mobile": {
+          "catalog": {
+            "overflow": 0
+          },
+          "cart": {
+            "overflow": 0
+          },
+          "orders": {
+            "overflow": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "commerce-admin-browser-regression",
+      "command": "node scripts/validate-expansion-batch14-browser.js --native-url http://127.0.0.1:53910 --python <private-run-dir>/venv/bin/python --backend-container erp_expansion_b1_cf0dc74807c0-backend-1 --screenshots-dir <private-run-dir>/screenshots",
+      "exit_code": 0,
+      "duration_seconds": 9.768,
+      "results": {
+        "browser": "Chrome/158.0.8127.91",
+        "cases": [
+          "main-nav-commerce-entry-and-default-zh-chrome",
+          "order-filtering-by-channel-and-external-order-no",
+          "order-confirmation-and-status-feedback",
+          "native-sales-order-draft-creation-and-real-desk-link",
+          "channels-view-and-publication-toggle",
+          "sku-mappings-view-and-edit",
+          "fulfillment-refresh-and-aftersales-review",
+          "reconciliation-differences-view",
+          "exceptions-view-and-retry-sync-cursor",
+          "audit-view-covers-all-commerce-actions",
+          "bilingual-zh-default-and-en-toggle",
+          "mobile-390x844-interactive-zero-overflow",
+          "sales-user-readonly-ui-and-403-write-guard",
+          "warehouse-role-isolation-realtime-and-live-revocation",
+          "unauthorized-purchase-and-finance-nav-hidden-and-403-denied"
+        ],
+        "roles_checked": {
+          "sales_manager": {
+            "nav_visible": true,
+            "tabs": [
+              "orders",
+              "channels",
+              "mappings",
+              "fulfillment",
+              "reconciliation",
+              "exceptions",
+              "audit"
+            ],
+            "desktop_overflow": 0
+          },
+          "sales_readonly": {
+            "nav_visible": true,
+            "tabs": 7,
+            "retry_post_status": 403
+          },
+          "warehouse": {
+            "nav_visible": true,
+            "tabs": [
+              "orders",
+              "fulfillment"
+            ],
+            "leaks_commercial": false,
+            "realtime_connected": true,
+            "staff_endpoints": {
+              "/channels": 403,
+              "/reconciliation": 403,
+              "/exceptions": 403,
+              "/audit": 403
+            },
+            "revocation_reclaimed": {
+              "connectionState": "revoked",
+              "freshnessState": "cleared",
+              "remainingTables": 0,
+              "bannerText": "授权已取消或变更，受权数据已收回服务端拒绝了当前会话的电商或实时请求，已立即清除页面缓存的订单、渠道、对账与审计数据。COMMERCE_FORBIDDEN"
+            }
+          },
+          "purchase": {
+            "nav_visible": false,
+            "direct_url_denied": true,
+            "tables": 0
+          },
+          "finance": {
+            "nav_visible": false,
+            "direct_url_denied": true,
+            "tables": 0
+          }
+        },
+        "workflows": {
+          "order_filter": {
+            "count": 1,
+            "orderId": "71f6c4f550a44e499e69cb7660764a34",
+            "canConfirm": true
+          },
+          "order_confirm": {
+            "feedback": "订单已人工确认。×",
+            "feedbackType": "ok"
+          },
+          "native_draft_link": {
+            "route": [
+              "Form",
+              "Sales Order",
+              "COM-SO-6f5493f2b3292e82030acf7d2ccfc5f25a49baaf942fe33278186b4322f1262d"
+            ],
+            "docname": "COM-SO-6f5493f2b3292e82030acf7d2ccfc5f25a49baaf942fe33278186b4322f1262d",
+            "docstatus": 0,
+            "po_no": "B14-UI-51470b43a0"
+          },
+          "channels_toggle": {
+            "channel": "synthetic-external",
+            "disabled_and_restored": true
+          },
+          "sku_mappings_edit": {
+            "sku": "SYN-SCREW-BOX",
+            "updated_and_restored": true
+          },
+          "fulfillment_and_aftersales": {
+            "refreshed": true,
+            "aftersales_states": [
+              "requested",
+              "approved"
+            ]
+          },
+          "reconciliation": {
+            "order_id": "71f6c4f550a44e499e69cb7660764a34",
+            "payment_amount_mismatch_visible": true
+          },
+          "exception_retry": {
+            "retried_code": "SYNTHETIC_SYNC_TIMEOUT",
+            "cursor_idle": true
+          },
+          "audit": {
+            "totalRows": 50,
+            "categories": [
+              "exception_retry",
+              "aftersales",
+              "fulfillment",
+              "catalog",
+              "sales_draft",
+              "order_review",
+              "failure"
+            ]
+          },
+          "mobile_390x844": {
+            "drawer_nav": true,
+            "orders_overflow": 0,
+            "exceptions_overflow": 0
+          }
+        },
+        "bilingual": {
+          "zh_default_title": "内部电商管理",
+          "en_title": "Internal Commerce Management",
+          "en_tabs": [
+            "Orders",
+            "Channels",
+            "SKU Mappings",
+            "Fulfillment & Aftersales",
+            "Reconciliation",
+            "Exceptions",
+            "Audit"
+          ]
+        },
+        "viewports": {
+          "desktop": "1280x720",
+          "mobile": "390x844"
+        },
+        "screenshots": [
+          "<private-run-dir>/screenshots/b14-reviewer-orders-desktop-1280x720.png",
+          "<private-run-dir>/screenshots/b14-reviewer-audit-desktop-1280x720.png",
+          "<private-run-dir>/screenshots/b14-reviewer-mobile-390x844.png",
+          "<private-run-dir>/screenshots/b14-warehouse-role-desktop-1280x720.png"
+        ],
+        "native_boundary_deltas": {
+          "Payment Entry": 0,
+          "Sales Invoice": 0,
+          "Shipment": 0,
+          "Email Queue": 0,
+          "Stock Ledger Entry": 0,
+          "GL Entry": 0,
+          "Payment Ledger Entry": 0
+        },
+        "page_errors": [],
+        "console_errors": []
+      }
+    },
+    {
+      "name": "worktree-diff-check",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.041
+    },
+    {
+      "name": "temporary-source-index",
+      "command": "git read-tree HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.023
+    },
+    {
+      "name": "temporary-index-scope",
+      "command": "git add -- apps/erpnext_zh/erpnext_zh/www/b2b_order.py apps/erpnext_zh/erpnext_zh/www/b2b-order.html apps/erpnext_zh/erpnext_zh/public/expansion/commerce_client.js apps/erpnext_zh/erpnext_zh/public/expansion/b2b_portal.js apps/erpnext_zh/erpnext_zh/public/expansion/b2b_portal.css phase0/expansion/compose.batch-15.yaml docs/COMMERCE_API.md scripts/test_expansion_b2b_portal.js scripts/test_expansion_b2b_route.py scripts/validate-expansion-batch15-browser.js scripts/validate-expansion-batch.py",
+      "exit_code": 0,
+      "duration_seconds": 0.04
+    },
+    {
+      "name": "source-whitespace-check",
+      "command": "git diff --cached --check",
+      "exit_code": 0,
+      "duration_seconds": 0.021
+    },
+    {
+      "name": "inspect-source-diff",
+      "command": "git diff --cached --stat",
+      "exit_code": 0,
+      "duration_seconds": 0.021
+    }
+  ],
+  "differences": [],
+  "coverage_limits": [
+    "Real payment gateways, external shipping carriers, and production B2B storefronts are excluded from this synthetic preview.",
+    "Synthetic B2B customer accounts, party prices, and shipping addresses are created temporarily on the isolated site and removed during cleanup.",
+    "Native Sales Order draft creation, approval, fulfillment posting, and accounting remain exclusively under ERPNext staff workflows."
+  ],
+  "browser_e2e": {
+    "browser": "Chrome/158.0.8127.91",
+    "cases": [
+      "guest-redirect-to-login",
+      "system-user-and-unbound-website-user-403-denied",
+      "customer-a-catalog-server-price-and-zero-internal-leak",
+      "packaging-and-moq-validation-client-and-server",
+      "cart-and-shipping-address-validation",
+      "valid-order-submit-and-idempotent-duplicate-submission",
+      "out-of-stock-order-routed-to-pending-confirmation",
+      "customer-b-isolation-independent-price-stock-and-orders",
+      "backoffice-commerce-admin-shows-valid-and-oos-b2b-orders",
+      "customer-a-sees-confirmed-progress-and-bilingual-toggle",
+      "mobile-390x844-interactive-zero-overflow",
+      "live-permission-revocation-clears-customer-data"
+    ],
+    "route_checks": {
+      "guest_redirect": "http://127.0.0.1:53910/login?redirect-to=/b2b-order",
+      "system_user_403": {
+        "pageStatus": 403,
+        "apiStatus": 403,
+        "accessState": "denied",
+        "skuCards": 0,
+        "tables": 0,
+        "hasAdminLink": true
+      },
+      "unbound_website_user_403": {
+        "pageStatus": 403,
+        "accessState": "denied",
+        "skuCards": 0,
+        "tables": 0
+      }
+    },
+    "customer_a": {
+      "catalog": {
+        "lang": "zh",
+        "title": "合成 B2B 客户下单入口",
+        "price": "21.125",
+        "avail": "available",
+        "maxQty": "11",
+        "leaks": [],
+        "overflow": 0
+      },
+      "packaging_validation": {
+        "decimalBlocked": {
+          "error": "包装数量须为正整数（如 2），不支持小数或零。",
+          "disabled": true
+        },
+        "moqBlocked": {
+          "error": "数量低于起订量，请至少订购 2 Box",
+          "disabled": true
+        }
+      },
+      "cart_and_address": {
+        "cartLoaded": {
+          "total": "42.25 CNY",
+          "lineAmount": "42.25 CNY"
+        },
+        "addrErrors": [
+          "address_line",
+          "city",
+          "country_code",
+          "recipient"
+        ],
+        "addrPreview": "待提交收货信息核对摘要合成 B2B 收货人 A · CN / 合成城市 · 合成工业园 15 号"
+      },
+      "valid_order": {
+        "orderId": "3284bc1c52be4b4aa4184764c4b80b4e",
+        "extNo": "B2B-20261201-IWOCPDB2DU",
+        "issuesCount": 0,
+        "duplicate_verified": {
+          "orderId": "3284bc1c52be4b4aa4184764c4b80b4e",
+          "bannerText": "重复提交已由服务端幂等去重：返回同一订单回执，未创建重复订单（累计提交次数：2）"
+        },
+        "order_rows_for_ext_no": 1
+      },
+      "out_of_stock_order": {
+        "requested_qty": "12",
+        "oosWarn": {
+          "avail": "out_of_stock",
+          "warnText": "请求数量超出当前可售上限，提交后将带缺货标记进入后台人工待确认。",
+          "addLabel": "加入购物车（缺货转待确认）"
+        },
+        "orderId": "7cf9f98dcd5140a1ae0547bab9728617",
+        "extNo": "B2B-20261201-IX0BIPKYU3",
+        "issuesCount": 1,
+        "issuesText": "待确认异常项: 第 1 行：库存不足（out_of_stock）",
+        "detail": {
+          "orderState": "待复核",
+          "issuesText": "该订单含待确认异常项，正在等待内部人员复核处理： 第 1 行：库存不足（out_of_stock）"
+        }
+      },
+      "live_revocation": {
+        "accessState": "revoked",
+        "skuCards": 0,
+        "tables": 0,
+        "banner": "会话授权已变更或收回，页面数据已清空服务端拒绝了当前会话的目录或订单请求，页面缓存的报价、购物车与订单信息已立即清除。CATALOG_NOT_FOUND — 渠道或商品不存在或超出授权范围。前往登录"
+      }
+    },
+    "customer_b": {
+      "catalog": {
+        "price": "29.375",
+        "avail": "unknown"
+      },
+      "visible_order_count": 1,
+      "cross_order_get_status": 404
+    },
+    "backoffice": {
+      "valid_order": {
+        "orderId": "3284bc1c52be4b4aa4184764c4b80b4e",
+        "hasCustomer": true,
+        "hasAddress": true,
+        "hasAmount": true,
+        "canConfirm": true
+      },
+      "confirm_feedback": "订单已人工确认。×",
+      "oos_order": {
+        "orderId": "7cf9f98dcd5140a1ae0547bab9728617",
+        "hasOutOfStockIssue": true,
+        "confirmDisabled": true,
+        "hasAddress": true
+      }
+    },
+    "bilingual": {
+      "zhConfirmed": "已确认",
+      "enState": {
+        "lang": "en",
+        "title": "Synthetic B2B Ordering Portal",
+        "orderState": "Confirmed",
+        "preservesSku": true,
+        "preservesExtNo": true
+      }
+    },
+    "viewports": {
+      "desktop": "1280x720",
+      "mobile": "390x844"
+    },
+    "screenshots": [
+      "<private-run-dir>/screenshots/b15-customer-a-catalog-desktop-1280x720.png",
+      "<private-run-dir>/screenshots/b15-customer-a-oos-receipt-desktop-1280x720.png",
+      "<private-run-dir>/screenshots/b15-backoffice-valid-b2b-order-1280x720.png",
+      "<private-run-dir>/screenshots/b15-customer-a-orders-mobile-390x844.png"
+    ],
+    "native_boundary_deltas": {
+      "Sales Order": 0,
+      "Delivery Note": 0,
+      "Payment Entry": 0,
+      "Sales Invoice": 0,
+      "Shipment": 0,
+      "Email Queue": 0,
+      "Stock Ledger Entry": 0,
+      "GL Entry": 0,
+      "Payment Ledger Entry": 0
+    },
+    "page_errors": [],
+    "console_errors": [],
+    "mobile": {
+      "catalog": {
+        "overflow": 0
+      },
+      "cart": {
+        "overflow": 0
+      },
+      "orders": {
+        "overflow": 0
+      }
+    }
+  },
+  "scoped_diff_stat_from_head": [
+    ".../erpnext_zh/public/expansion/b2b_portal.css     |  722 +++++",
+    " .../erpnext_zh/public/expansion/b2b_portal.js      | 2117 ++++++++++++++",
+    " .../erpnext_zh/public/expansion/commerce_client.js |  186 ++",
+    " apps/erpnext_zh/erpnext_zh/www/b2b-order.html      |   23 +",
+    " apps/erpnext_zh/erpnext_zh/www/b2b_order.py        |  113 +",
+    " docs/COMMERCE_API.md                               |  163 ++",
+    " phase0/expansion/compose.batch-15.yaml             |    6 +",
+    " scripts/test_expansion_b2b_portal.js               |  194 ++",
+    " scripts/test_expansion_b2b_route.py                |  117 +",
+    " scripts/validate-expansion-batch.py                | 2934 ++++++++++++++++++++",
+    " scripts/validate-expansion-batch15-browser.js      |  942 +++++++",
+    " 11 files changed, 7517 insertions(+)"
+  ],
+  "finished_at": "2026-12-01T22:22:51.544966+00:00"
+}

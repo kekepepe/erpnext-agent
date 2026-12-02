@@ -1,0 +1,360 @@
+{
+  "batch": 16,
+  "started_at": "2026-12-02T00:24:00.829329+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 16",
+    "exit_code": 0,
+    "duration_seconds": 5.32
+  },
+  "baseline": {
+    "expected_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "previous_evidence": "phase0/evidence/erp-expansion/batch-15.json",
+    "actual_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d"
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.9.6",
+    "pythonpath": "apps/hardware_erp:apps/erpnext_zh",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "site": "frontend",
+    "docker_engine": "29.5.2",
+    "base_url": "http://127.0.0.1:64275",
+    "prior_base_url": "http://127.0.0.1:53910",
+    "reused_volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ],
+    "validation_python": "Python 3.13.12"
+  },
+  "entrypoints": {
+    "comparison": "python3 scripts/compare-expansion-rules.py",
+    "rule_module": "apps/hardware_erp/hardware_erp/commerce/rule_experiment.py",
+    "fixture": "phase0/expansion/rule-experiment.fixtures.json",
+    "differences": "phase0/evidence/erp-expansion/batch-16-rule-differences.json"
+  },
+  "files": [
+    "apps/hardware_erp/hardware_erp/commerce/rule_experiment.py",
+    "phase0/expansion/rule-experiment.fixtures.json",
+    "scripts/compare-expansion-rules.py",
+    "scripts/validate-expansion-batch.py",
+    "phase0/evidence/erp-expansion/batch-16-rule-differences.json",
+    "phase0/evidence/erp-expansion/batch-16.json",
+    "BATCH_STATUS.json"
+  ],
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "docker-engine",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.127
+    },
+    {
+      "name": "existing-site-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.08
+    },
+    {
+      "name": "existing-isolated-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.019
+    },
+    {
+      "name": "existing-site-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "cases": "Completed site creation, existing services and native v16 ping",
+      "command_environment": {
+        "COMPOSE_PROJECT_NAME": "erp_expansion_b1_cf0dc74807c0",
+        "COMPOSE_DISABLE_ENV_FILE": "1",
+        "PHASE0_CHECK_PORT": "64275"
+      },
+      "duration_seconds": 0.789
+    },
+    {
+      "name": "offline-rule-comparison",
+      "command": "python3 scripts/compare-expansion-rules.py --output phase0/evidence/erp-expansion/batch-16-rule-differences.json",
+      "exit_code": 0,
+      "cases": "Current intake SKU, published quote and 1A advisory versus the offline engine",
+      "duration_seconds": 0.191,
+      "results": {
+        "cases": 17,
+        "expected_differences": 11,
+        "unexpected_differences": 0,
+        "failed_cases": []
+      }
+    },
+    {
+      "name": "regression-venv",
+      "command": "python3.13 -m venv <private-run-dir>/venv",
+      "exit_code": 0,
+      "duration_seconds": 1.228
+    },
+    {
+      "name": "validation-python",
+      "command": "<private-run-dir>/venv/bin/python --version",
+      "exit_code": 0,
+      "duration_seconds": 0.006
+    },
+    {
+      "name": "python-requirements",
+      "command": "<private-run-dir>/venv/bin/python -m pip install -r phase0/localization/requirements.txt",
+      "exit_code": 0,
+      "duration_seconds": 2.253
+    },
+    {
+      "name": "offline-rule-replay",
+      "command": "<private-run-dir>/venv/bin/python scripts/compare-expansion-rules.py --output <private-run-dir>/rule-comparison-replay.json",
+      "exit_code": 0,
+      "cases": "Re-evaluate the same fixture inputs",
+      "duration_seconds": 0.149
+    },
+    {
+      "name": "offline-determinism",
+      "command": "cmp phase0/evidence/erp-expansion/batch-16-rule-differences.json <private-run-dir>/rule-comparison-replay.json",
+      "exit_code": 0,
+      "cases": "Byte-identical outputs from two independent interpreter runs",
+      "duration_seconds": 0.007
+    },
+    {
+      "name": "python-regression",
+      "command": "<private-run-dir>/venv/bin/python -m unittest discover -s scripts -p 'test_*.py'",
+      "exit_code": 0,
+      "duration_seconds": 0.381,
+      "cases": 95
+    },
+    {
+      "name": "worktree-whitespace",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.025
+    },
+    {
+      "name": "temporary-source-index",
+      "command": "git read-tree HEAD",
+      "exit_code": 0,
+      "command_environment": {
+        "GIT_INDEX_FILE": "<private-run-dir>/index"
+      },
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "index-batch-files",
+      "command": "git add -- apps/hardware_erp/hardware_erp/commerce/rule_experiment.py phase0/expansion/rule-experiment.fixtures.json scripts/compare-expansion-rules.py scripts/validate-expansion-batch.py",
+      "exit_code": 0,
+      "command_environment": {
+        "GIT_INDEX_FILE": "<private-run-dir>/index"
+      },
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "source-whitespace",
+      "command": "git diff --cached --check",
+      "exit_code": 0,
+      "command_environment": {
+        "GIT_INDEX_FILE": "<private-run-dir>/index"
+      },
+      "duration_seconds": 0.012,
+      "scope": [
+        "apps/hardware_erp/hardware_erp/commerce/rule_experiment.py",
+        "phase0/expansion/rule-experiment.fixtures.json",
+        "scripts/compare-expansion-rules.py",
+        "scripts/validate-expansion-batch.py"
+      ]
+    },
+    {
+      "name": "git-status",
+      "command": "git status --short",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    }
+  ],
+  "coverage_limits": [
+    "The comparison runs the checked-out paths against read-only fixture adapters. It does not run Frappe permissions, upstream pricing-rule internals, native history, or ERP persistence.",
+    "The existing isolated site is checked read-only. No rebuild, migration or reseed is required.",
+    "Inventory, taxes, procurement, English order matching, approvals and posting are outside the experiment."
+  ],
+  "rule_version": "channel-sku-quote/1.0.0",
+  "input_sha256": {
+    "phase0/expansion/commerce.fixtures.json": "fccdf39489ccceaab79140fb30eab2b3568879fdf5ff09573d75fa874b53f9bb",
+    "phase0/synthetic-data.json": "f657abee7eb3389723bdcab242279aa13b5ee614b6a2b0ccf52e853631fe5ca1",
+    "phase0/expansion/rule-experiment.fixtures.json": "0f6a10ca3abb3ccd0362179ef25ddafc41a053ca6cf89c7c7724959a75043a73",
+    "phase0/evidence/erp-expansion/batch-10.json": "c6aded333f07936714b53491502e4dc7bf20c594114fe4af868f7365aa087e22"
+  },
+  "comparison_boundary": {
+    "erp_connections": 0,
+    "erp_writes": 0,
+    "persistent_database_connections": 0,
+    "fixture_io": "Read-only Frappe and ERPNext dependencies; SELECT-only in-memory SKU fixture during evaluation",
+    "enforcement": "Audit guard denies sockets, subprocesses and persistent database connections during comparison"
+  },
+  "cases": [
+    "customer_a_before_tier",
+    "customer_b_before_tier",
+    "alternate_selected_tier",
+    "expiry_falls_back_to_stock_tier",
+    "inclusive_validity_and_future_price",
+    "prefer_exact_sales_uom_inside_tier",
+    "party_stock_uom_precedes_exact_tier",
+    "no_price_rule",
+    "same_priority_prices_hold",
+    "advisory_rule_excluded_from_channel_quote",
+    "disabled_channel",
+    "missing_sku",
+    "incorrect_pack_factor",
+    "below_minimum",
+    "same_priority_sku_rules_hold",
+    "higher_priority_mapping_wins_over_lower_and_expired",
+    "same_sku_in_other_channel"
+  ],
+  "differences": [
+    {
+      "case": "alternate_selected_tier",
+      "field": "advisory_quote",
+      "current": null,
+      "experiment": [
+        "tier_price",
+        "28.75"
+      ],
+      "classification": "expected",
+      "reason": "The 1A advisory requires the requested UOM or an unset UOM on Item Price. Channel quotes convert the configured stock UOM into one sales pack."
+    },
+    {
+      "case": "expiry_falls_back_to_stock_tier",
+      "field": "advisory_quote",
+      "current": null,
+      "experiment": [
+        "tier_price",
+        "32.5"
+      ],
+      "classification": "expected",
+      "reason": "The 1A advisory requires the requested UOM or an unset UOM on Item Price. Channel quotes convert the configured stock UOM into one sales pack."
+    },
+    {
+      "case": "party_stock_uom_precedes_exact_tier",
+      "field": "advisory_quote",
+      "current": [
+        "tier_price",
+        "31"
+      ],
+      "experiment": [
+        "party_price",
+        "30"
+      ],
+      "classification": "expected",
+      "reason": "The 1A advisory requires the requested UOM or an unset UOM on Item Price. Channel quotes convert the configured stock UOM into one sales pack."
+    },
+    {
+      "case": "same_priority_prices_hold",
+      "field": "advisory_quote",
+      "current": [
+        "party_price",
+        "22"
+      ],
+      "experiment": null,
+      "classification": "expected",
+      "reason": "1A takes the most recently modified matching row. Both channel publication and the experiment hold the quote when active prices tie at the best priority."
+    },
+    {
+      "case": "advisory_rule_excluded_from_channel_quote",
+      "field": "advisory_quote",
+      "current": [
+        "pricing_rule",
+        "19"
+      ],
+      "experiment": [
+        "party_price",
+        "21.125"
+      ],
+      "classification": "expected",
+      "reason": "1A prefers an applied ERPNext Pricing Rule. Channel candidates are limited to Item Price rows on the configured publication price list."
+    },
+    {
+      "case": "incorrect_pack_factor",
+      "field": "published_quote",
+      "current": [
+        "party_price",
+        "21.125"
+      ],
+      "experiment": null,
+      "classification": "expected",
+      "reason": "The catalog still quotes its configured Box. The experiment suppresses the quote for a request whose packaging fails the SKU match."
+    },
+    {
+      "case": "below_minimum",
+      "field": "published_quote",
+      "current": [
+        "party_price",
+        "21.125"
+      ],
+      "experiment": null,
+      "classification": "expected",
+      "reason": "The current catalog still displays the price below the minimum and marks the quantity ineligible. The experiment withholds the quote at that quantity."
+    },
+    {
+      "case": "below_minimum",
+      "field": "advisory_quote",
+      "current": [
+        "party_price",
+        "21.125"
+      ],
+      "experiment": null,
+      "classification": "expected",
+      "reason": "1A is a transaction price suggestion and has no channel minimum-order guard."
+    },
+    {
+      "case": "same_priority_sku_rules_hold",
+      "field": "mapping",
+      "current": {
+        "item_id": "P0-CO-SCREW",
+        "sales_uom": "Box",
+        "stock_uom": "Piece",
+        "units_per_pack": "50",
+        "stock_quantity": "100"
+      },
+      "experiment": null,
+      "classification": "expected",
+      "reason": "The current channel/SKU key admits one canonical mapping. The experiment holds both eligible same-priority rules for review."
+    },
+    {
+      "case": "same_priority_sku_rules_hold",
+      "field": "published_quote",
+      "current": [
+        "party_price",
+        "21.125"
+      ],
+      "experiment": null,
+      "classification": "expected",
+      "reason": "The current catalog can price the canonical mapping. The experiment has no unique mapping to price."
+    },
+    {
+      "case": "same_priority_sku_rules_hold",
+      "field": "advisory_quote",
+      "current": [
+        "party_price",
+        "21.125"
+      ],
+      "experiment": null,
+      "classification": "expected",
+      "reason": "1A suggests a price for the canonical item; the experiment has no unique SKU mapping to price."
+    }
+  ],
+  "report_sha256": "7ec9a425385c1559ef8e70b42464d1b4f96cf03f18c63d54ef0c6f27edcfe002",
+  "worktree_status_checked": true,
+  "finished_at": "2026-12-02T00:24:06.148502+00:00"
+}

@@ -1,0 +1,1000 @@
+{
+  "batch": 18,
+  "started_at": "2026-12-02T00:53:42.807703+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 18",
+    "exit_code": 0,
+    "duration_seconds": 36.329
+  },
+  "baseline": {
+    "sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "branch": "feat/erp-expansion",
+    "main_worktree_review": {
+      "local_main_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+      "local_origin_main_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+      "independently_archived_statement_or_global_language_changes_found": false,
+      "unchanged_status_tracked_diff_and_untracked_file_digests": true,
+      "tracked_overlap_dry_run": {
+        "command": "git apply --check <private-run-dir>/main-tracked.patch",
+        "exit_code": 1,
+        "meaning": "Separate main-worktree changes require integration; outside the candidate gate.",
+        "paths": [
+          "apps/erpnext_zh/erpnext_zh/hooks.py",
+          "apps/erpnext_zh/erpnext_zh/public/js/workbench.js",
+          "apps/erpnext_zh/erpnext_zh/workbench.py",
+          "apps/hardware_erp/hardware_erp/business_api.py",
+          "apps/hardware_erp/hardware_erp/hooks.py",
+          "docs/AI_HANDOFF.md"
+        ]
+      }
+    }
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.9.6",
+    "validation_python": "Python 3.13.12",
+    "node": "v22.23.1",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "site": "frontend",
+    "image": "erpnext-phase0-zh:erp-expansion-b1-cf0dc74807c0",
+    "docker_engine": "29.5.2",
+    "compose_version": "Docker Compose version v5.1.3",
+    "volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "base_url": "http://127.0.0.1:59172",
+    "prior_base_url": "http://127.0.0.1:53756",
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ],
+    "startup_recovery": "Restarted Docker Desktop, reapplied both same-origin settings for the existing loopback port, and reused the original volumes."
+  },
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "branch",
+      "command": "git branch --show-current",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "git-parent",
+      "command": "git rev-parse '55fc1dda50e525c14b3274b2fbaceaf84485868d^'",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "python-venv",
+      "command": "python3.13 -m venv '<private-run-dir>/venv'",
+      "exit_code": 0,
+      "duration_seconds": 1.043
+    },
+    {
+      "name": "python-version",
+      "command": "'<private-run-dir>/venv/bin/python' --version",
+      "exit_code": 0,
+      "duration_seconds": 0.006
+    },
+    {
+      "name": "node-version",
+      "command": "node --version",
+      "exit_code": 0,
+      "duration_seconds": 0.012
+    },
+    {
+      "name": "python-requirements",
+      "command": "'<private-run-dir>/venv/bin/python' -m pip install -r phase0/localization/requirements.txt",
+      "exit_code": 0,
+      "duration_seconds": 2.376
+    },
+    {
+      "name": "python-compile",
+      "command": "'<private-run-dir>/venv/bin/python' -m compileall -q apps scripts",
+      "exit_code": 0,
+      "duration_seconds": 0.049
+    },
+    {
+      "name": "python-tests",
+      "command": "'<private-run-dir>/venv/bin/python' -m unittest discover -s scripts -p 'test_*.py'",
+      "exit_code": 0,
+      "duration_seconds": 0.374,
+      "cases": 95
+    },
+    {
+      "name": "node-tests",
+      "command": "node --test scripts/test_expansion_b2b_portal.js scripts/test_expansion_commerce_ui.js scripts/test_expansion_dashboard.js scripts/test_phase0_form_display.js",
+      "exit_code": 0,
+      "duration_seconds": 0.083,
+      "cases": 28
+    },
+    {
+      "name": "docker-engine",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.524
+    },
+    {
+      "name": "compose-version",
+      "command": "docker compose version",
+      "exit_code": 0,
+      "duration_seconds": 0.046
+    },
+    {
+      "name": "source-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.024
+    },
+    {
+      "name": "source-project-root",
+      "command": "docker inspect -f '{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}' erp_expansion_b1_cf0dc74807c0-backend-1",
+      "exit_code": 0,
+      "duration_seconds": 0.044
+    },
+    {
+      "name": "source-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.082
+    },
+    {
+      "name": "current-origin-1",
+      "command": "docker exec erp_expansion_b1_cf0dc74807c0-backend-1 printenv ERP_EXPANSION_REALTIME_ORIGIN",
+      "exit_code": 0,
+      "duration_seconds": 0.072
+    },
+    {
+      "name": "current-origin-2",
+      "command": "docker exec erp_expansion_b1_cf0dc74807c0-backend-1 printenv ERP_EXPANSION_COMMERCE_ORIGIN",
+      "exit_code": 0,
+      "duration_seconds": 0.081
+    },
+    {
+      "name": "reload-frontend-upstream",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml exec -T frontend nginx -s reload",
+      "exit_code": 0,
+      "duration_seconds": 0.133
+    },
+    {
+      "name": "clear-source-site-cache",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml exec -T backend bench --site frontend clear-cache",
+      "exit_code": 0,
+      "duration_seconds": 0.762
+    },
+    {
+      "name": "wait-native-ping",
+      "command": "curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:59172/api/method/ping",
+      "exit_code": 0,
+      "duration_seconds": 0.087
+    },
+    {
+      "name": "site-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "duration_seconds": 0.786
+    },
+    {
+      "name": "w6",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/phase0-validate-w6-adapter.py",
+      "exit_code": 0,
+      "cases": 10,
+      "duration_seconds": 3.014
+    },
+    {
+      "name": "native-reporting-and-bilingual-print",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/phase0-validate-reporting.py",
+      "exit_code": 0,
+      "cases": "Native stock, trade, AR/AP and GL facts, cancellation and zh/en print previews",
+      "duration_seconds": 0.85,
+      "results": {
+        "interfaces": {
+          "Accounts Payable#1": {
+            "columns": [
+              "age",
+              "bill_date",
+              "bill_no",
+              "cost_center",
+              "credit_note",
+              "currency",
+              "due_date",
+              "invoiced",
+              "outstanding",
+              "paid",
+              "party",
+              "party_account",
+              "party_type",
+              "posting_date",
+              "project",
+              "range0",
+              "range1",
+              "range2",
+              "range3",
+              "range4",
+              "range5",
+              "supplier_group",
+              "voucher_no",
+              "voucher_type"
+            ],
+            "filters": {
+              "ageing_based_on": "Due Date",
+              "company": "Phase Zero Hardware Trading Demo",
+              "range1": 30,
+              "range2": 60,
+              "range3": 90,
+              "range4": 120,
+              "report_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 2
+          },
+          "Accounts Receivable#1": {
+            "columns": [
+              "age",
+              "cost_center",
+              "credit_note",
+              "currency",
+              "customer_group",
+              "customer_primary_contact",
+              "due_date",
+              "invoiced",
+              "outstanding",
+              "paid",
+              "party",
+              "party_account",
+              "party_type",
+              "po_no",
+              "posting_date",
+              "project",
+              "range0",
+              "range1",
+              "range2",
+              "range3",
+              "range4",
+              "range5",
+              "territory",
+              "voucher_no",
+              "voucher_type"
+            ],
+            "filters": {
+              "ageing_based_on": "Due Date",
+              "company": "Phase Zero Hardware Trading Demo",
+              "range1": 30,
+              "range2": 60,
+              "range3": 90,
+              "range4": 120,
+              "report_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "General Ledger#1": {
+            "columns": [
+              "account",
+              "against",
+              "against_voucher",
+              "against_voucher_type",
+              "balance",
+              "bill_no",
+              "credit",
+              "debit",
+              "gl_entry",
+              "party",
+              "party_type",
+              "posting_date",
+              "voucher_no",
+              "voucher_subtype",
+              "voucher_type"
+            ],
+            "filters": {
+              "categorize_by": "Categorize by Voucher (Consolidated)",
+              "company": "Phase Zero Hardware Trading Demo",
+              "from_date": "2026-01-01",
+              "to_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 47
+          },
+          "Purchase Analytics#1": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "doc_type": "Purchase Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Supplier",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Purchase Analytics#2": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "stock_uom",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "doc_type": "Purchase Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Item",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Sales Analytics#1": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "curves": "select",
+              "doc_type": "Sales Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Customer",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Sales Analytics#2": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "stock_uom",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "curves": "select",
+              "doc_type": "Sales Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Item",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Stock Balance#1": {
+            "columns": [
+              "bal_qty",
+              "bal_val",
+              "company",
+              "in_qty",
+              "in_val",
+              "item_code",
+              "item_group",
+              "item_name",
+              "opening_qty",
+              "opening_val",
+              "out_qty",
+              "out_val",
+              "reserved_stock",
+              "stock_uom",
+              "val_rate",
+              "warehouse"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "from_date": "2026-01-01",
+              "to_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 20
+          },
+          "Stock Ledger#1": {
+            "columns": [
+              "batch_no",
+              "brand",
+              "company",
+              "date",
+              "description",
+              "in_out_rate",
+              "in_qty",
+              "incoming_rate",
+              "item_code",
+              "item_group",
+              "item_name",
+              "out_qty",
+              "project",
+              "qty_after_transaction",
+              "serial_and_batch_bundle",
+              "serial_no",
+              "stock_uom",
+              "stock_value",
+              "stock_value_difference",
+              "valuation_rate",
+              "voucher_no",
+              "voucher_type",
+              "warehouse"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "from_date": "2026-01-01",
+              "to_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 32
+          }
+        },
+        "print_previews": {
+          "ACC-SINV-2026-00002:en": {
+            "bytes": 14644,
+            "doctype": "Sales Invoice",
+            "labels": [
+              "Sales Invoice",
+              "Customer Name",
+              "Grand Total"
+            ],
+            "sha256": "1c14b3aca15c689f5fad63d7bad35915e6897f79e718e62be7d2e811968320e2"
+          },
+          "ACC-SINV-2026-00002:zh": {
+            "bytes": 14676,
+            "doctype": "Sales Invoice",
+            "labels": [
+              "销售发票",
+              "客户名称",
+              "总计"
+            ],
+            "sha256": "2e0da317df3a9a76417f702e5a9ae51e99f79c68f6fe57205a8026a091410449"
+          },
+          "PUR-ORD-2026-00001:en": {
+            "bytes": 13216,
+            "doctype": "Purchase Order",
+            "labels": [
+              "Purchase Order",
+              "Supplier Name",
+              "Grand Total"
+            ],
+            "sha256": "9d5b6a856433e75f794873ab7e29445798b0a9385951445c39ca8e13bfce04f5"
+          },
+          "PUR-ORD-2026-00001:zh": {
+            "bytes": 13277,
+            "doctype": "Purchase Order",
+            "labels": [
+              "采购订单",
+              "供应商名称",
+              "总计"
+            ],
+            "sha256": "80d0132be824f7a821a51b917d9884ac5f4079e61212b67252dae806f0ab73b2"
+          }
+        }
+      }
+    },
+    {
+      "name": "native-report-access",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/phase0-validate-output.py --reports-only",
+      "exit_code": 0,
+      "cases": "Seven R1 native reports and cross-company deny-or-empty checks",
+      "duration_seconds": 3.128,
+      "results": [
+        {
+          "report": "Stock Balance",
+          "actor": "stock_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Stock Ledger",
+          "actor": "stock_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Purchase Analytics",
+          "actor": "purchase_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Sales Analytics",
+          "actor": "sales_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Accounts Receivable",
+          "actor": "finance_reviewer",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Accounts Payable",
+          "actor": "finance_reviewer",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "General Ledger",
+          "actor": "finance_reviewer",
+          "rows": 3,
+          "cross_company": "EMPTY"
+        }
+      ]
+    },
+    {
+      "name": "expansion-native-reports",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/validate-expansion-reports.py native",
+      "exit_code": 0,
+      "cases": [
+        "native-anonymous",
+        "native-role",
+        "native-page-drill-export",
+        "native-summary",
+        "native-cache-user",
+        "native-fixed-signed-transfer",
+        "native-standard-report-parity",
+        "native-revoked-summary",
+        "native-revoked-drill",
+        "native-revoked-export",
+        "native-cross-warehouse",
+        "native-filter-before-page",
+        "native-restored-permissions"
+      ],
+      "duration_seconds": 1.322,
+      "differences": []
+    },
+    {
+      "name": "native-language-and-access",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/phase0-validate-access.py",
+      "exit_code": 0,
+      "cases": "Simplified Chinese site and five role sessions, allow/deny, approval, cancellation and audit",
+      "duration_seconds": 3.334,
+      "results": {
+        "site_language": "zh",
+        "resolved_session_languages": {
+          "approver": "zh",
+          "finance": "zh",
+          "purchase": "zh",
+          "sales": "zh",
+          "stock": "zh"
+        },
+        "workflows": [
+          "P0 Purchase Order Approval",
+          "P0 Sales Order Approval",
+          "P0 Payment Entry Approval"
+        ]
+      }
+    },
+    {
+      "name": "native-workbench-access",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/phase0-validate-workbench.py",
+      "exit_code": 0,
+      "cases": "Guest denied and nine job-role views scoped to authorized records",
+      "duration_seconds": 5.157,
+      "results": [
+        "PASS guest rejected",
+        "PASS purchase: 9 entries, 3 authorized recent documents",
+        "PASS purchase_manager: 14 entries, 8 authorized recent documents",
+        "PASS sales: 9 entries, 3 authorized recent documents",
+        "PASS sales_manager: 14 entries, 7 authorized recent documents",
+        "PASS stock: 18 entries, 12 authorized recent documents",
+        "PASS stock_manager: 21 entries, 12 authorized recent documents",
+        "PASS finance: 21 entries, 12 authorized recent documents",
+        "PASS finance_reviewer: 28 entries, 12 authorized recent documents",
+        "PASS owner: 25 entries, 12 authorized recent documents"
+      ]
+    },
+    {
+      "name": "native-realtime",
+      "command": "'<private-run-dir>/venv/bin/python' scripts/validate-expansion-realtime.py native",
+      "exit_code": 0,
+      "cases": [
+        "native-anonymous",
+        "native-role",
+        "native-foreign-origin",
+        "native-other-loopback-origin",
+        "native-cross-site-metadata",
+        "native-cross-company",
+        "native-cursor-session-bound",
+        "native-rollback-no-event-or-data",
+        "native-savepoint-no-event-or-data",
+        "native-commit-notify-fresh-snapshot",
+        "native-live-warehouse-revocation",
+        "native-cancel-notify-zero-net-movement"
+      ],
+      "duration_seconds": 5.541,
+      "differences": []
+    },
+    {
+      "name": "b2b-browser-language-permissions",
+      "command": "node scripts/validate-expansion-batch15-browser.js --native-url http://127.0.0.1:59172 --python '<private-run-dir>/venv/bin/python' --screenshots-dir '<private-run-dir>/screenshots'",
+      "exit_code": 0,
+      "duration_seconds": 7.257,
+      "cases": [
+        "guest-redirect-to-login",
+        "system-user-and-unbound-website-user-403-denied",
+        "customer-a-catalog-server-price-and-zero-internal-leak",
+        "packaging-and-moq-validation-client-and-server",
+        "cart-and-shipping-address-validation",
+        "valid-order-submit-and-idempotent-duplicate-submission",
+        "out-of-stock-order-routed-to-pending-confirmation",
+        "customer-b-isolation-independent-price-stock-and-orders",
+        "backoffice-commerce-admin-shows-valid-and-oos-b2b-orders",
+        "customer-a-sees-confirmed-progress-and-bilingual-toggle",
+        "mobile-390x844-interactive-zero-overflow",
+        "live-permission-revocation-clears-customer-data"
+      ],
+      "results": {
+        "browser": "Chrome/158.0.8127.91",
+        "bilingual": {
+          "zhConfirmed": "已确认",
+          "enState": {
+            "lang": "en",
+            "title": "Synthetic B2B Ordering Portal",
+            "orderState": "Confirmed",
+            "preservesSku": true,
+            "preservesExtNo": true
+          }
+        },
+        "viewports": {
+          "desktop": "1280x720",
+          "mobile": "390x844"
+        },
+        "native_boundary_deltas": {
+          "Sales Order": 0,
+          "Delivery Note": 0,
+          "Payment Entry": 0,
+          "Sales Invoice": 0,
+          "Shipment": 0,
+          "Email Queue": 0,
+          "Stock Ledger Entry": 0,
+          "GL Entry": 0,
+          "Payment Ledger Entry": 0
+        }
+      }
+    },
+    {
+      "name": "worktree-whitespace",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.039
+    },
+    {
+      "name": "index-whitespace",
+      "command": "git diff --cached --check",
+      "exit_code": 0,
+      "duration_seconds": 0.051
+    },
+    {
+      "name": "runbook-shell-syntax",
+      "command": "sh -n < runbook code block",
+      "exit_code": 0,
+      "cases": 3
+    },
+    {
+      "name": "browser-test-syntax",
+      "command": "node --check scripts/validate-expansion-batch15-browser.js",
+      "exit_code": 0
+    }
+  ],
+  "unexecuted": {
+    "separate_main_worktree_changes": "Statement-to-table and site-wide language changes outside candidate scope",
+    "earlier_batch_gates": "Batch 1–17 closed evidence reused. This gate does not bootstrap or restore a site.",
+    "remote_push": "Coordinator action after local handoff",
+    "new_bare_site": "Used existing Batch 1 environment",
+    "restore_and_cutback": "Verified in Batch 17 and reused its evidence",
+    "full_pdf_rerender": "This gate reran bilingual HTML print previews. Existing PDF evidence applies to the earlier Phase 0 validation."
+  },
+  "unacceptable_without_real_inputs": [
+    "Q4 real roles/headcount and W4 UAT",
+    "Q6 finance rules and sign-off",
+    "Q7 confirmed English source/target and sanitized samples",
+    "First-release scope, real channel, inventory reservations, payments and logistics",
+    "M1 real migration, A1 operations and immutable production release approval"
+  ],
+  "entrypoints": {
+    "dashboard_and_commerce": "/desk/hardware-workbench",
+    "b2b": "/b2b-order",
+    "w6": "/w6-entry",
+    "reports": "/api/business/v1/reports/query",
+    "realtime": "/api/business/v1/realtime/subscriptions",
+    "commerce": "/api/business/v1/commerce",
+    "offline_rules": "scripts/compare-expansion-rules.py",
+    "candidate": "docs/EXPANSION_PREVIEW_CANDIDATE.md",
+    "runbook": "docs/EXPANSION_PREVIEW_RUNBOOK.md",
+    "handoff": "docs/AI_HANDOFF.md"
+  },
+  "batch_evidence_index": [
+    {
+      "batch": 1,
+      "path": "phase0/evidence/erp-expansion/batch-1.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 1",
+        "exit_code": 0,
+        "duration_seconds": 157.35
+      },
+      "sha256": "0d56b389f7cda677588ca47f7dcbe35080195d6b68ea3c6435b568c5f42d1299"
+    },
+    {
+      "batch": 2,
+      "path": "phase0/evidence/erp-expansion/batch-2.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 2",
+        "exit_code": 0,
+        "duration_seconds": 5.29
+      },
+      "sha256": "e6fe1e5bc5b3081597a6315ffe0f32484c7ea076b1999fc7699afeeb5e63ced1"
+    },
+    {
+      "batch": 3,
+      "path": "phase0/evidence/erp-expansion/batch-3.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 3",
+        "exit_code": 0,
+        "duration_seconds": 17.01
+      },
+      "sha256": "a35c61ecc7165837261a2fa854b82c492b81ff6c0b5b8283a5e72676de90a61d"
+    },
+    {
+      "batch": 4,
+      "path": "phase0/evidence/erp-expansion/batch-4.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 4",
+        "exit_code": 0,
+        "duration_seconds": 28.23
+      },
+      "sha256": "745b9ab890a57b8f19efa390bc8ec5ca9272698eb9c04c4945cc8b80d53d839b"
+    },
+    {
+      "batch": 5,
+      "path": "phase0/evidence/erp-expansion/batch-5.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 5",
+        "exit_code": 0,
+        "duration_seconds": 29.63
+      },
+      "sha256": "e236f099f39c9eb1f980c318e5e231152eb77356c4df85e985db2f880a830ff3"
+    },
+    {
+      "batch": 6,
+      "path": "phase0/evidence/erp-expansion/batch-6.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 6",
+        "exit_code": 0,
+        "duration_seconds": 32.59
+      },
+      "sha256": "af274471aa2b35d83c3b9413803935e625eb3b27b0df07d963216a4a61a768cd"
+    },
+    {
+      "batch": 7,
+      "path": "phase0/evidence/erp-expansion/batch-7.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 7",
+        "exit_code": 0,
+        "duration_seconds": 22.943
+      },
+      "sha256": "aea6a762a698b56410b7b988beb899a4b6d11b47b8b43d040e9853dcc0cda4aa"
+    },
+    {
+      "batch": 8,
+      "path": "phase0/evidence/erp-expansion/batch-8.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 8",
+        "exit_code": 0,
+        "duration_seconds": 40.86
+      },
+      "sha256": "9e7a3c2755d13b0841eb81388c1197f737e62286cbf19db7eed124a659591e26"
+    },
+    {
+      "batch": 9,
+      "path": "phase0/evidence/erp-expansion/batch-9.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 9",
+        "exit_code": 0,
+        "duration_seconds": 35.829
+      },
+      "sha256": "d127ca6c344673c551fe28cbd22c0e2393c3a9ca37d44fe3752981b692f53249"
+    },
+    {
+      "batch": 10,
+      "path": "phase0/evidence/erp-expansion/batch-10.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 10",
+        "exit_code": 0,
+        "duration_seconds": 39.043
+      },
+      "sha256": "457d13176ed73994d6c0b6d2976a188e1988ba6eeddb9c88869f6b4ea254d369"
+    },
+    {
+      "batch": 11,
+      "path": "phase0/evidence/erp-expansion/batch-11.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 11",
+        "exit_code": 0,
+        "duration_seconds": 42.682
+      },
+      "sha256": "9aba5637a1c9fea3caad9415b1ce974366e0c95745ead9934d18f54447b713a7"
+    },
+    {
+      "batch": 12,
+      "path": "phase0/evidence/erp-expansion/batch-12.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 12",
+        "exit_code": 0,
+        "duration_seconds": 46.407
+      },
+      "sha256": "7b33db11d0587d5dee3c2b165fdfb48298617f0c83e62a6fd9a76d82f3c6a4f9"
+    },
+    {
+      "batch": 13,
+      "path": "phase0/evidence/erp-expansion/batch-13.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 13",
+        "exit_code": 0,
+        "duration_seconds": 52.387
+      },
+      "sha256": "39314313929308ec02b9d9cc90be246b9ef9c43bbb77400e83e1bd5fb88f3574"
+    },
+    {
+      "batch": 14,
+      "path": "phase0/evidence/erp-expansion/batch-14.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 14",
+        "exit_code": 0,
+        "duration_seconds": 54.695
+      },
+      "sha256": "81639d32e12423a3eb05defa484ab660e7a91fbdb477a48eac39c4197879ebac"
+    },
+    {
+      "batch": 15,
+      "path": "phase0/evidence/erp-expansion/batch-15.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 15",
+        "exit_code": 0,
+        "duration_seconds": 44.3
+      },
+      "sha256": "202b3e680a3e8a1a0290a4f889fdffb739ac8ce35590276049b738b5e8d53396"
+    },
+    {
+      "batch": 16,
+      "path": "phase0/evidence/erp-expansion/batch-16.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 16",
+        "exit_code": 0,
+        "duration_seconds": 5.32
+      },
+      "sha256": "79e6fb73acf0d4ddb6a20569dfc4c8493715d2b28dce9e7904764bae167a2d85"
+    },
+    {
+      "batch": 17,
+      "path": "phase0/evidence/erp-expansion/batch-17.json",
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 17",
+        "exit_code": 0,
+        "duration_seconds": 96.42
+      },
+      "sha256": "b8393669b44881e1a0651bcaaabb0d046cb0fdbd059e6bbdee383b5bde0f178e"
+    }
+  ],
+  "historical_browser_checks": {
+    "batch15_b2b": 12,
+    "batch15_internal_commerce": 15
+  },
+  "differences": {
+    "batch17_retained_earlier_synthetic_missing_drafts": 1,
+    "batch17_retained_difference_codes": [
+      "NATIVE_SALES_ORDER_MISSING"
+    ],
+    "batch17_final_restore_field_differences": []
+  },
+  "finished_at": "2026-12-02T00:54:19.096979+00:00",
+  "development_recoveries": [
+    {
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 18",
+        "exit_code": 1,
+        "duration_seconds": 39.043
+      },
+      "reason": "Browser screenshots directory was absent; create it before invoking Chrome.",
+      "diagnostic_codes": [
+        "ENOENT"
+      ]
+    },
+    {
+      "gate": {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 18",
+        "exit_code": 1,
+        "duration_seconds": 43.523
+      },
+      "reason": "Existing buyer history exceeded the 50-row first page; the browser verification now walks all pages."
+    }
+  ],
+  "visual_review": {
+    "checked": [
+      "B2B catalog 1280×720",
+      "B2B orders 390×844"
+    ],
+    "screenshots": "Local only"
+  },
+  "public_scope_review": {
+    "source_allowlist": "Files in Batch 1–17 local ledger declarations plus the approved plan and Batch 18 closeout, excluding the local ledger.",
+    "prior_evidence": "Public copies replace local paths, worker session identifiers and inline fixture password values with placeholders. Gate/check exits and durations preserved.",
+    "excluded": [
+      "BATCH_STATUS.json",
+      "local caches and logs",
+      "screenshots",
+      "backup originals",
+      "credentials",
+      "main-worktree changes"
+    ],
+    "staged_files": 130,
+    "exact_allowlist_match": true,
+    "private_material_scan": "No current ephemeral fixture secret, credential markers, local runner paths, private archives or worker session identifiers in staged blobs.",
+    "staged_whitespace_exit_code": 0
+  }
+}

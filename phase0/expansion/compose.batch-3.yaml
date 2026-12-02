@@ -1,0 +1,12 @@
+# Apply only to the already-provisioned Batch 1 isolated project.
+services:
+  backend:
+    environment:
+      ERP_EXPANSION_REPORTS_DATA: /opt/erp-expansion
+      ERP_EXPANSION_REPORTS_COMPANY: "Phase Zero Hardware Trading Demo"
+      ERP_EXPANSION_REPORTS_WAREHOUSES: '["P0 Main Warehouse - PZH","P0 Secondary Warehouse - PZH"]'
+    volumes:
+      - ../apps/hardware_erp/hardware_erp/business_api.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/business_api.py:ro
+      - ../apps/hardware_erp/hardware_erp/expansion_reports.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_reports.py:ro
+      - ../apps/hardware_erp/hardware_erp/expansion_reports_native.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_reports_native.py:ro
+      - ./expansion/metrics.registry.json:/opt/erp-expansion/metrics.registry.json:ro

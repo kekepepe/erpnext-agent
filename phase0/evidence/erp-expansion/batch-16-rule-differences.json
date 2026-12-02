@@ -1,0 +1,2590 @@
+{
+  "rule_version": "channel-sku-quote/1.0.0",
+  "current_paths": [
+    "commerce.intake.evaluate_lines",
+    "commerce.catalog_native.native_item",
+    "commerce.catalog_native.catalog_quote",
+    "pricing_advisory.resolve_price_advisory"
+  ],
+  "comparison_boundary": {
+    "erp_connections": 0,
+    "erp_writes": 0,
+    "persistent_database_connections": 0,
+    "fixture_io": "Read-only Frappe and ERPNext dependencies; SELECT-only in-memory SKU fixture during evaluation",
+    "enforcement": "Audit guard denies sockets, subprocesses and persistent database connections during comparison"
+  },
+  "cases": [
+    {
+      "case": "customer_a_before_tier",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "21.125",
+            "referenceDoc": "b10-customer-a"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-a",
+            "priority": 201,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "21.125",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Customer price in the sales UOM"
+          },
+          "reason": "Customer price in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "21.125",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "21.125"
+        ],
+        "advisory": [
+          "party_price",
+          "21.125"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "customer_b_before_tier",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Repeat Trade Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "29.375",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "29.375",
+            "referenceDoc": "b10-customer-b"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "29.375",
+              "referenceDoc": "b10-customer-b"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-b",
+            "priority": 201,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "29.375",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Customer price in the sales UOM"
+          },
+          "reason": "Customer price in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-b",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "29.375",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "29.375"
+        ],
+        "advisory": [
+          "party_price",
+          "29.375"
+        ],
+        "ranked_prices": [
+          "b10-customer-b",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "alternate_selected_tier",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "预设售价2",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "tier_price",
+          "unit_price": "28.75",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "预设售价2",
+          "selected": {
+            "source": "none",
+            "sourceLabel": "无匹配价格",
+            "rate": null,
+            "referenceDoc": null
+          },
+          "candidates": [],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "experiment-alternate-tier",
+            "priority": 100,
+            "source": "tier_price",
+            "price_list": "预设售价2",
+            "currency": "CNY",
+            "input_uom": "Piece",
+            "uom": "Box",
+            "unit_price": "28.75",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Channel price list tier converted from the stock UOM"
+          },
+          "reason": "Channel price list tier converted from the stock UOM",
+          "candidates": [
+            {
+              "rule_id": "experiment-alternate-tier",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "预设售价2",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "28.75",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "tier_price",
+          "28.75"
+        ],
+        "advisory": null,
+        "ranked_prices": [
+          "experiment-alternate-tier"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [
+        {
+          "field": "advisory_quote",
+          "current": null,
+          "experiment": [
+            "tier_price",
+            "28.75"
+          ],
+          "classification": "expected",
+          "reason": "The 1A advisory requires the requested UOM or an unset UOM on Item Price. Channel quotes convert the configured stock UOM into one sales pack."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "expiry_falls_back_to_stock_tier",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "tier_price",
+          "unit_price": "32.5",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "none",
+            "sourceLabel": "无匹配价格",
+            "rate": null,
+            "referenceDoc": null
+          },
+          "candidates": [],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "p0-standard-stock",
+            "priority": 100,
+            "source": "tier_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Piece",
+            "uom": "Box",
+            "unit_price": "32.5",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Channel price list tier converted from the stock UOM"
+          },
+          "reason": "Channel price list tier converted from the stock UOM",
+          "candidates": [
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "tier_price",
+          "32.5"
+        ],
+        "advisory": null,
+        "ranked_prices": [
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [
+        {
+          "field": "advisory_quote",
+          "current": null,
+          "experiment": [
+            "tier_price",
+            "32.5"
+          ],
+          "classification": "expected",
+          "reason": "The 1A advisory requires the requested UOM or an unset UOM on Item Price. Channel quotes convert the configured stock UOM into one sales pack."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "inclusive_validity_and_future_price",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": "2026-12-02",
+          "valid_upto": "2026-12-02"
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "21.125",
+            "referenceDoc": "b10-customer-a"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-a",
+            "priority": 201,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "21.125",
+            "valid_from": "2026-12-02",
+            "valid_upto": "2026-12-02",
+            "reason": "Customer price in the sales UOM"
+          },
+          "reason": "Customer price in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "21.125",
+              "valid_from": "2026-12-02",
+              "valid_upto": "2026-12-02",
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "21.125"
+        ],
+        "advisory": [
+          "party_price",
+          "21.125"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "prefer_exact_sales_uom_inside_tier",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "tier_price",
+          "unit_price": "31",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "tier_price",
+            "sourceLabel": "档位价（Standard Selling）",
+            "rate": "31.00",
+            "referenceDoc": "experiment-exact-tier"
+          },
+          "candidates": [
+            {
+              "source": "tier_price",
+              "sourceLabel": "档位价（Standard Selling）",
+              "rate": "31.00",
+              "referenceDoc": "experiment-exact-tier"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "experiment-exact-tier",
+            "priority": 101,
+            "source": "tier_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "31",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Channel price list tier in the sales UOM"
+          },
+          "reason": "Channel price list tier in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "experiment-exact-tier",
+              "priority": 101,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "31",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "tier_price",
+          "31"
+        ],
+        "advisory": [
+          "tier_price",
+          "31"
+        ],
+        "ranked_prices": [
+          "experiment-exact-tier",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "party_stock_uom_precedes_exact_tier",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "30",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "tier_price",
+            "sourceLabel": "档位价（Standard Selling）",
+            "rate": "31.00",
+            "referenceDoc": "experiment-exact-tier"
+          },
+          "candidates": [
+            {
+              "source": "tier_price",
+              "sourceLabel": "档位价（Standard Selling）",
+              "rate": "31.00",
+              "referenceDoc": "experiment-exact-tier"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-a",
+            "priority": 200,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Piece",
+            "uom": "Box",
+            "unit_price": "30",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Customer price converted from the stock UOM"
+          },
+          "reason": "Customer price converted from the stock UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 200,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "30",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price converted from the stock UOM"
+            },
+            {
+              "rule_id": "experiment-exact-tier",
+              "priority": 101,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "31",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier in the sales UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "30"
+        ],
+        "advisory": [
+          "tier_price",
+          "31"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "experiment-exact-tier"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [
+        {
+          "field": "advisory_quote",
+          "current": [
+            "tier_price",
+            "31"
+          ],
+          "experiment": [
+            "party_price",
+            "30"
+          ],
+          "classification": "expected",
+          "reason": "The 1A advisory requires the requested UOM or an unset UOM on Item Price. Channel quotes convert the configured stock UOM into one sales pack."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "no_price_rule",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": null,
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "none",
+            "sourceLabel": "无匹配价格",
+            "rate": null,
+            "referenceDoc": null
+          },
+          "candidates": [],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": [
+          "price_unavailable"
+        ]
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": null,
+          "reason": "no_eligible_price_rule",
+          "candidates": []
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": null,
+        "ranked_prices": [],
+        "mapping_reason": null,
+        "quote_reason": "no_eligible_price_rule"
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "same_priority_prices_hold",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": null,
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "22.00",
+            "referenceDoc": "duplicate"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "22.00",
+              "referenceDoc": "duplicate"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": [
+          "price_unavailable"
+        ]
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": null,
+          "reason": "same_priority_ambiguity",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "21.125",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "duplicate",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "22",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": [
+          "party_price",
+          "22"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "duplicate",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": "same_priority_ambiguity"
+      },
+      "differences": [
+        {
+          "field": "advisory_quote",
+          "current": [
+            "party_price",
+            "22"
+          ],
+          "experiment": null,
+          "classification": "expected",
+          "reason": "1A takes the most recently modified matching row. Both channel publication and the experiment hold the quote when active prices tie at the best priority."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "advisory_rule_excluded_from_channel_quote",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "pricing_rule",
+            "sourceLabel": "价格规则（synthetic-native-rule）",
+            "rate": "19.00",
+            "referenceDoc": "synthetic-native-rule"
+          },
+          "candidates": [
+            {
+              "source": "pricing_rule",
+              "sourceLabel": "价格规则（synthetic-native-rule）",
+              "rate": "19.00",
+              "referenceDoc": "synthetic-native-rule"
+            },
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-a",
+            "priority": 201,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "21.125",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Customer price in the sales UOM"
+          },
+          "reason": "Customer price in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "21.125",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "21.125"
+        ],
+        "advisory": [
+          "pricing_rule",
+          "19"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [
+        {
+          "field": "advisory_quote",
+          "current": [
+            "pricing_rule",
+            "19"
+          ],
+          "experiment": [
+            "party_price",
+            "21.125"
+          ],
+          "classification": "expected",
+          "reason": "1A prefers an applied ERPNext Pricing Rule. Channel candidates are limited to Item Price rows on the configured publication price list."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "disabled_channel",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": null,
+        "published_quote": null,
+        "advisory": null,
+        "intake_issues": [
+          "price_unavailable",
+          "not_for_sale"
+        ]
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": null,
+          "reason": "channel_unavailable",
+          "candidates": [],
+          "rejected": []
+        },
+        "quote": {
+          "selected": null,
+          "reason": "sku_not_resolved",
+          "candidates": []
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": null,
+        "ranked_prices": [],
+        "mapping_reason": "channel_unavailable",
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "missing_sku",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-MISSING",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": null,
+        "published_quote": null,
+        "advisory": null,
+        "intake_issues": [
+          "unknown_sku"
+        ]
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": null,
+          "reason": "no_matching_sku_rule",
+          "candidates": [],
+          "rejected": []
+        },
+        "quote": {
+          "selected": null,
+          "reason": "sku_not_resolved",
+          "candidates": []
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": null,
+        "ranked_prices": [],
+        "mapping_reason": "no_matching_sku_rule",
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "incorrect_pack_factor",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "49",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": null,
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": null,
+        "intake_issues": [
+          "packaging_mismatch"
+        ]
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": null,
+          "reason": "no_matching_sku_rule",
+          "candidates": [],
+          "rejected": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "reason": "packaging_mismatch"
+            }
+          ]
+        },
+        "quote": {
+          "selected": null,
+          "reason": "sku_not_resolved",
+          "candidates": []
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": null,
+        "ranked_prices": [],
+        "mapping_reason": "no_matching_sku_rule",
+        "quote_reason": null
+      },
+      "differences": [
+        {
+          "field": "published_quote",
+          "current": [
+            "party_price",
+            "21.125"
+          ],
+          "experiment": null,
+          "classification": "expected",
+          "reason": "The catalog still quotes its configured Box. The experiment suppresses the quote for a request whose packaging fails the SKU match."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true,
+        "packaging_rejection": true
+      }
+    },
+    {
+      "case": "below_minimum",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "1",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "50"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "21.125",
+            "referenceDoc": "b10-customer-a"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": [
+          "below_minimum"
+        ]
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "50",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "50",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": null,
+          "reason": "below_minimum_quantity",
+          "candidates": []
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": [
+          "party_price",
+          "21.125"
+        ],
+        "ranked_prices": [],
+        "mapping_reason": null,
+        "quote_reason": "below_minimum_quantity"
+      },
+      "differences": [
+        {
+          "field": "published_quote",
+          "current": [
+            "party_price",
+            "21.125"
+          ],
+          "experiment": null,
+          "classification": "expected",
+          "reason": "The current catalog still displays the price below the minimum and marks the quantity ineligible. The experiment withholds the quote at that quantity."
+        },
+        {
+          "field": "advisory_quote",
+          "current": [
+            "party_price",
+            "21.125"
+          ],
+          "experiment": null,
+          "classification": "expected",
+          "reason": "1A is a transaction price suggestion and has no channel minimum-order guard."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    },
+    {
+      "case": "same_priority_sku_rules_hold",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "21.125",
+            "referenceDoc": "b10-customer-a"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": null,
+          "reason": "same_priority_ambiguity",
+          "candidates": [
+            {
+              "rule_id": "challenger-equal",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            },
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": null,
+          "reason": "sku_not_resolved",
+          "candidates": []
+        }
+      },
+      "expected": {
+        "winner": null,
+        "advisory": [
+          "party_price",
+          "21.125"
+        ],
+        "ranked_prices": [],
+        "mapping_reason": "same_priority_ambiguity",
+        "quote_reason": null
+      },
+      "differences": [
+        {
+          "field": "mapping",
+          "current": {
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "stock_quantity": "100"
+          },
+          "experiment": null,
+          "classification": "expected",
+          "reason": "The current channel/SKU key admits one canonical mapping. The experiment holds both eligible same-priority rules for review."
+        },
+        {
+          "field": "published_quote",
+          "current": [
+            "party_price",
+            "21.125"
+          ],
+          "experiment": null,
+          "classification": "expected",
+          "reason": "The current catalog can price the canonical mapping. The experiment has no unique mapping to price."
+        },
+        {
+          "field": "advisory_quote",
+          "current": [
+            "party_price",
+            "21.125"
+          ],
+          "experiment": null,
+          "classification": "expected",
+          "reason": "1A suggests a price for the canonical item; the experiment has no unique SKU mapping to price."
+        }
+      ],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true,
+        "mapping_candidates": true
+      }
+    },
+    {
+      "case": "higher_priority_mapping_wins_over_lower_and_expired",
+      "request": {
+        "channel_id": "synthetic-b2b",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "21.125",
+            "referenceDoc": "b10-customer-a"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-b2b",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-b2b",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            },
+            {
+              "rule_id": "challenger-lower",
+              "priority": 10,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": [
+            {
+              "rule_id": "challenger-expired",
+              "reason": "inactive_sku_rule"
+            }
+          ]
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-a",
+            "priority": 201,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "21.125",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Customer price in the sales UOM"
+          },
+          "reason": "Customer price in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "21.125",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "21.125"
+        ],
+        "advisory": [
+          "party_price",
+          "21.125"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true,
+        "mapping_candidates": true
+      }
+    },
+    {
+      "case": "same_sku_in_other_channel",
+      "request": {
+        "channel_id": "synthetic-external",
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "customer": "P0 Standard Retail Customer",
+        "on_date": "2026-12-02"
+      },
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "current": {
+        "mapping": {
+          "item_id": "P0-CO-SCREW",
+          "sales_uom": "Box",
+          "stock_uom": "Piece",
+          "units_per_pack": "50",
+          "stock_quantity": "100"
+        },
+        "published_quote": {
+          "source": "party_price",
+          "unit_price": "21.125",
+          "currency": "CNY",
+          "uom": "Box",
+          "valid_from": null,
+          "valid_upto": null
+        },
+        "advisory": {
+          "productId": "P0-CO-SCREW",
+          "uom": "Box",
+          "conversionFactor": "5E+1",
+          "currency": "CNY",
+          "priceList": "Standard Selling",
+          "selected": {
+            "source": "party_price",
+            "sourceLabel": "往来专价（Standard Selling）",
+            "rate": "21.125",
+            "referenceDoc": "b10-customer-a"
+          },
+          "candidates": [
+            {
+              "source": "party_price",
+              "sourceLabel": "往来专价（Standard Selling）",
+              "rate": "21.125",
+              "referenceDoc": "b10-customer-a"
+            }
+          ],
+          "priorityOrder": [
+            "pricing_rule",
+            "party_price",
+            "tier_price",
+            "history_price",
+            "item_default"
+          ],
+          "historyWindowDays": 180,
+          "minimumSale": {
+            "belowMinimumSale": false,
+            "minimumSaleRate": null,
+            "stockUomRate": null,
+            "warning": null
+          }
+        },
+        "intake_issues": []
+      },
+      "experiment": {
+        "rule_version": "channel-sku-quote/1.0.0",
+        "mapping": {
+          "selected": {
+            "rule_id": "published:synthetic-external",
+            "priority": 100,
+            "item_id": "P0-CO-SCREW",
+            "sales_uom": "Box",
+            "stock_uom": "Piece",
+            "units_per_pack": "50",
+            "minimum_quantity": "2",
+            "stock_quantity": "100",
+            "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+          },
+          "reason": "Exact channel SKU, variant and stock conversion for the requested packaging",
+          "candidates": [
+            {
+              "rule_id": "published:synthetic-external",
+              "priority": 100,
+              "item_id": "P0-CO-SCREW",
+              "sales_uom": "Box",
+              "stock_uom": "Piece",
+              "units_per_pack": "50",
+              "minimum_quantity": "2",
+              "stock_quantity": "100",
+              "reason": "Exact channel SKU, variant and stock conversion for the requested packaging"
+            }
+          ],
+          "rejected": []
+        },
+        "quote": {
+          "selected": {
+            "rule_id": "b10-customer-a",
+            "priority": 201,
+            "source": "party_price",
+            "price_list": "Standard Selling",
+            "currency": "CNY",
+            "input_uom": "Box",
+            "uom": "Box",
+            "unit_price": "21.125",
+            "valid_from": null,
+            "valid_upto": null,
+            "reason": "Customer price in the sales UOM"
+          },
+          "reason": "Customer price in the sales UOM",
+          "candidates": [
+            {
+              "rule_id": "b10-customer-a",
+              "priority": 201,
+              "source": "party_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Box",
+              "uom": "Box",
+              "unit_price": "21.125",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Customer price in the sales UOM"
+            },
+            {
+              "rule_id": "p0-standard-stock",
+              "priority": 100,
+              "source": "tier_price",
+              "price_list": "Standard Selling",
+              "currency": "CNY",
+              "input_uom": "Piece",
+              "uom": "Box",
+              "unit_price": "32.5",
+              "valid_from": null,
+              "valid_upto": null,
+              "reason": "Channel price list tier converted from the stock UOM"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "winner": [
+          "party_price",
+          "21.125"
+        ],
+        "advisory": [
+          "party_price",
+          "21.125"
+        ],
+        "ranked_prices": [
+          "b10-customer-a",
+          "p0-standard-stock"
+        ],
+        "mapping_reason": null,
+        "quote_reason": null
+      },
+      "differences": [],
+      "assertions": {
+        "fixture_values_unchanged": true,
+        "order_independent": true,
+        "selected_mapping": true,
+        "selected_quote": true,
+        "current_publication": true,
+        "current_advisory": true,
+        "publication_metadata": true,
+        "ranked_prices": true,
+        "mapping_reason": true,
+        "quote_reason": true,
+        "candidate_reasons": true,
+        "expected_difference_set": true
+      }
+    }
+  ],
+  "summary": {
+    "cases": 17,
+    "expected_differences": 11,
+    "unexpected_differences": 0,
+    "failed_cases": []
+  },
+  "inputs": {
+    "phase0/expansion/commerce.fixtures.json": "fccdf39489ccceaab79140fb30eab2b3568879fdf5ff09573d75fa874b53f9bb",
+    "phase0/synthetic-data.json": "f657abee7eb3389723bdcab242279aa13b5ee614b6a2b0ccf52e853631fe5ca1",
+    "phase0/expansion/rule-experiment.fixtures.json": "0f6a10ca3abb3ccd0362179ef25ddafc41a053ca6cf89c7c7724959a75043a73",
+    "phase0/evidence/erp-expansion/batch-10.json": "c6aded333f07936714b53491502e4dc7bf20c594114fe4af868f7365aa087e22"
+  }
+}

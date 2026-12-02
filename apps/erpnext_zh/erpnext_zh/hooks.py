@@ -17,10 +17,19 @@ app_email = "localization@example.invalid"
 app_license = "MIT"
 required_apps = ["erpnext"]
 boot_session = "erpnext_zh.boot.localize_titles"
-app_include_js = [_asset("js/" + name + ".js") for name in ["presentation", "form_display", "workbench", "workbench_data_tools", "workbench_form", "trade_forms"]]
+app_include_js = [
+    _asset("expansion/vendor/frappe-charts/frappe-charts.umd.js"),
+    *[_asset("expansion/" + name + ".js") for name in ["i18n", "report_client", "realtime_client", "charts", "panel_registry", "dashboard", "commerce_client", "commerce_admin"]],
+    *[_asset("js/" + name + ".js") for name in ["presentation", "form_display", "workbench", "workbench_data_tools", "workbench_form", "trade_forms"]],
+]
 jinja = {"methods": ["erpnext_zh.printing.chinese_money", "erpnext_zh.printing.business_title"]}
 
-app_include_css = [_asset("css/workbench.css")]
+app_include_css = [
+    _asset("css/workbench.css"),
+    _asset("expansion/vendor/frappe-charts/frappe-charts.min.css"),
+    _asset("expansion/dashboard.css"),
+    _asset("expansion/commerce.css"),
+]
 
 doctype_list_js = {doctype: "public/js/workbench_list.js" for doctype in [
     "Purchase Order", "Purchase Receipt", "Purchase Invoice", "Sales Order",

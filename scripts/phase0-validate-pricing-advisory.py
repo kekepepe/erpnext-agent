@@ -7,6 +7,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -58,6 +59,11 @@ def main():
     supplier = baseline["supplier"]
     selling_pl = baseline["selling_price_list"]
     buying_pl = baseline["buying_price_list"]
+    today = date.today()
+    quote_date = today.isoformat()
+    after_expiration = (today + timedelta(days=1)).isoformat()
+    history_date = (today - timedelta(days=4)).isoformat()
+    delivery_date = (today + timedelta(days=7)).isoformat()
 
     admin = ERPNextAPI(base)
     admin.login(admin_user, admin_password)
@@ -91,7 +97,7 @@ def main():
             "uom": "Piece",
             "customer": customer,
             "price_list_rate": 90,
-            "valid_from": "2026-01-01",
+            "valid_from": quote_date,
         })
         party_ip_name = party_ip["name"]
         created_item_prices.append(party_ip_name)
@@ -112,8 +118,8 @@ def main():
             "rate": 75,
             "rate_or_discount": "Rate",
             "for_price_list": selling_pl,
-            "valid_from": "2026-01-01",
-            "valid_upto": "2026-12-31",
+            "valid_from": quote_date,
+            "valid_upto": quote_date,
         })
         created_rules.append(rule_doc["name"])
 
@@ -123,7 +129,7 @@ def main():
             "companyId": company,
             "partnerId": customer,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "9",
             "uom": "Piece",
             "priceList": selling_pl,
@@ -140,7 +146,7 @@ def main():
             "companyId": company,
             "partnerId": customer,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "10",
             "uom": "Piece",
             "priceList": selling_pl,
@@ -156,7 +162,7 @@ def main():
             "companyId": company,
             "partnerId": customer,
             "productId": item_code,
-            "postingDate": "2027-01-01",
+            "postingDate": after_expiration,
             "quantity": "10",
             "uom": "Piece",
             "priceList": selling_pl,
@@ -168,7 +174,7 @@ def main():
             "kind": "sales",
             "companyId": company,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "1",
             "uom": "Piece",
             "priceList": selling_pl,
@@ -181,7 +187,7 @@ def main():
             "companyId": company,
             "partnerId": customer,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "1",
             "uom": "Box",
             "priceList": selling_pl,
@@ -198,7 +204,7 @@ def main():
             "companyId": company,
             "partnerId": supplier,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "1",
             "uom": "Piece",
             "priceList": buying_pl,
@@ -212,8 +218,8 @@ def main():
         so = sales.insert("Sales Order", {
             "company": company,
             "customer": customer,
-            "transaction_date": "2026-11-20",
-            "delivery_date": "2026-11-30",
+            "transaction_date": history_date,
+            "delivery_date": delivery_date,
             "currency": "CNY",
             "selling_price_list": selling_pl,
             "items": [{"item_code": item_code, "qty": 2, "uom": "Piece", "rate": 88, "warehouse": warehouse}],
@@ -227,7 +233,7 @@ def main():
             "companyId": company,
             "partnerId": customer,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "2",
             "uom": "Piece",
             "priceList": selling_pl,
@@ -245,7 +251,7 @@ def main():
             "companyId": company,
             "partnerId": customer,
             "productId": item_code,
-            "postingDate": "2026-11-24",
+            "postingDate": quote_date,
             "quantity": "2",
             "uom": "Piece",
             "priceList": selling_pl,

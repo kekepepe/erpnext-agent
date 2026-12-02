@@ -1,0 +1,33 @@
+{
+  "settled": {
+    "payments": [
+      {"id": "mock-capture-1", "kind": "capture", "currency": "CNY", "amount": "97.50"},
+      {"id": "mock-refund-1", "kind": "refund", "currency": "CNY", "amount": "32.50",
+       "payment_id": "mock-capture-1", "return_id": "@return"}
+    ],
+    "shipments": [
+      {"id": "mock-shipment-1", "delivery_id": "@first",
+       "lines": [{"line_number": 1, "stock_uom": "Piece", "quantity": "100"}]},
+      {"id": "mock-shipment-2", "delivery_id": "@second",
+       "lines": [{"line_number": 1, "stock_uom": "Piece", "quantity": "50"}]}
+    ]
+  },
+  "differences": {
+    "payments": [
+      {"id": "mock-capture-1", "kind": "capture", "currency": "CNY", "amount": "97.49"},
+      {"id": "mock-capture-2", "kind": "capture", "currency": "USD", "amount": "1.00"},
+      {"id": "mock-refund-1", "kind": "refund", "currency": "CNY", "amount": "31.50",
+       "payment_id": "mock-capture-1", "return_id": "@return"},
+      {"id": "mock-refund-2", "kind": "refund", "currency": "USD", "amount": "1.00",
+       "payment_id": "mock-capture-1", "return_id": "@return"},
+      {"id": "mock-refund-3", "kind": "refund", "currency": "CNY", "amount": "1.00",
+       "payment_id": "missing-payment", "return_id": "@return"}
+    ],
+    "shipments": [
+      {"id": "mock-shipment-1", "delivery_id": "@first",
+       "lines": [{"line_number": 1, "stock_uom": "Piece", "quantity": "101"}]},
+      {"id": "mock-orphan", "delivery_id": "missing-delivery",
+       "lines": [{"line_number": 1, "stock_uom": "Piece", "quantity": "50"}]}
+    ]
+  }
+}

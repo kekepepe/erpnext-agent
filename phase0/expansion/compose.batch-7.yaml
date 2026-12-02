@@ -1,0 +1,25 @@
+# Apply to the existing Batch 1 disposable project alongside the Batch 3/4 overlays.
+x-refresh-settings: &refresh-settings
+  ERP_EXPANSION_REALTIME: "1"
+  ERP_EXPANSION_REPORTS_COMPANY: "Phase Zero Hardware Trading Demo"
+  ERP_EXPANSION_REPORTS_WAREHOUSES: '["P0 Main Warehouse - PZH","P0 Secondary Warehouse - PZH"]'
+x-refresh-mounts: &refresh-mounts
+  - ../apps/hardware_erp/hardware_erp/hooks.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/hooks.py:ro
+  - ../apps/hardware_erp/hardware_erp/expansion_realtime.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_realtime.py:ro
+  - ../apps/hardware_erp/hardware_erp/expansion_realtime_native.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_realtime_native.py:ro
+  - ../apps/hardware_erp/hardware_erp/expansion_reports.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_reports.py:ro
+  - ../apps/hardware_erp/hardware_erp/expansion_reports_native.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_reports_native.py:ro
+x-refresh-worker: &refresh-worker
+  environment: *refresh-settings
+  volumes: *refresh-mounts
+services:
+  backend:
+    environment:
+      <<: *refresh-settings
+      ERP_EXPANSION_REALTIME_ORIGIN: ${ERP_EXPANSION_REALTIME_ORIGIN:-}
+    volumes: *refresh-mounts
+  queue-long: *refresh-worker
+  queue-short: *refresh-worker
+  frontend:
+    volumes:
+      - ../phase0/runtime/frappe.conf.template:/templates/nginx/frappe.conf.template:ro

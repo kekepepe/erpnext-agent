@@ -1,0 +1,538 @@
+{
+  "batch": 4,
+  "started_at": "2026-12-01T19:14:52.826120+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 4",
+    "exit_code": 0,
+    "duration_seconds": 28.23
+  },
+  "baseline": {
+    "expected_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "prerequisites": [
+      "phase0/evidence/erp-expansion/batch-1.json",
+      "phase0/evidence/erp-expansion/batch-2.json",
+      "phase0/evidence/erp-expansion/batch-3.json"
+    ],
+    "actual_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d"
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.13.12",
+    "node": "v22.23.1",
+    "validation_python": "Python 3.13.12",
+    "docker_engine": "29.5.2",
+    "docker_compose": "Docker Compose version v5.1.3",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "image": "erpnext-phase0-zh:erp-expansion-b1-cf0dc74807c0",
+    "site": "frontend",
+    "base_url": "http://127.0.0.1:64099",
+    "reused_volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ],
+    "browser": "Chrome/158.0.8127.37"
+  },
+  "entrypoints": {
+    "desk_workbench_home": "/desk/hardware-workbench",
+    "synthetic_home": "/expansion-home",
+    "synthetic_launch": "python3.11 scripts/phase0-pilot-api.py --reports-actor management",
+    "report_query_api": "POST /api/business/v1/reports/query",
+    "synthetic_context_api": "GET /api/business/v1/reports/context",
+    "panel_registry_api": "window.hardware_expansion_panels.registerPanel(config)"
+  },
+  "chart_component": {
+    "package": "frappe-charts",
+    "version": "2.0.0-rc27",
+    "license": "MIT",
+    "source": "frappe/erpnext:v16.33.0 (/home/frappe/frappe-bench/apps/frappe/node_modules/frappe-charts)",
+    "verified_files": [
+      "LICENSE",
+      "frappe-charts.min.css",
+      "frappe-charts.umd.js"
+    ]
+  },
+  "files": [
+    "apps/erpnext_zh/erpnext_zh/hooks.py",
+    "apps/erpnext_zh/erpnext_zh/workbench.py",
+    "apps/erpnext_zh/erpnext_zh/public/js/workbench.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.css",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/i18n.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/report_client.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/charts.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/panel_registry.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/synthetic_home.html",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/LICENSE",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/MANIFEST.json",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/frappe-charts.min.css",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/frappe-charts.umd.js",
+    "phase0/expansion/compose.batch-4.yaml",
+    "scripts/phase0-pilot-api.py",
+    "scripts/test_expansion_dashboard.js",
+    "scripts/test_expansion_workbench.py",
+    "scripts/validate-expansion-batch4-browser.js",
+    "scripts/validate-expansion-batch.py",
+    "phase0/evidence/erp-expansion/batch-4.json",
+    "BATCH_STATUS.json"
+  ],
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "node-version",
+      "command": "node --version",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "js-syntax-i18n",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/i18n.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-report_client",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/report_client.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-charts",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/charts.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-panel_registry",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/panel_registry.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-dashboard",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-workbench",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/js/workbench.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-validate-expansion-batch4-browser",
+      "command": "node --check scripts/validate-expansion-batch4-browser.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "node-unit",
+      "command": "node --test scripts/test_phase0_form_display.js scripts/test_expansion_dashboard.js",
+      "exit_code": 0,
+      "duration_seconds": 0.06,
+      "cases": 9
+    },
+    {
+      "name": "venv",
+      "command": "python3 -m venv <private-run-dir>/venv",
+      "exit_code": 0,
+      "duration_seconds": 1.03
+    },
+    {
+      "name": "python-version",
+      "command": "<private-run-dir>/venv/bin/python --version",
+      "exit_code": 0,
+      "duration_seconds": 0.0
+    },
+    {
+      "name": "python-requirements",
+      "command": "<private-run-dir>/venv/bin/python -m pip install -r phase0/localization/requirements.txt",
+      "exit_code": 0,
+      "duration_seconds": 2.23
+    },
+    {
+      "name": "python-compile",
+      "command": "<private-run-dir>/venv/bin/python -m compileall -q apps scripts",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "python-unit",
+      "command": "<private-run-dir>/venv/bin/python -m unittest discover -s scripts -p 'test_*.py'",
+      "exit_code": 0,
+      "duration_seconds": 0.18,
+      "cases": 64
+    },
+    {
+      "name": "metric-contract",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-metrics.py",
+      "exit_code": 0,
+      "duration_seconds": 0.02,
+      "summary": {
+        "metric_count": 41,
+        "fixture_count": 65,
+        "permission_denials": 15
+      }
+    },
+    {
+      "name": "synthetic-report-runtime",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-reports.py synthetic",
+      "exit_code": 0,
+      "duration_seconds": 0.62,
+      "summary": {
+        "fixture_count": 65,
+        "extra_cases": 14
+      }
+    },
+    {
+      "name": "docker-daemon",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.48
+    },
+    {
+      "name": "compose-version",
+      "command": "docker compose version",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "existing-site-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "load-workbench-overlay",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml up -d --no-deps --no-build --force-recreate backend frontend",
+      "exit_code": 0,
+      "duration_seconds": 2.69
+    },
+    {
+      "name": "clear-cache",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml exec -T backend bench --site frontend clear-cache",
+      "exit_code": 0,
+      "duration_seconds": 1.1
+    },
+    {
+      "name": "existing-site-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.06
+    },
+    {
+      "name": "wait-for-ping",
+      "command": "curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 http://127.0.0.1:64099/api/method/ping",
+      "exit_code": 0,
+      "duration_seconds": 0.06
+    },
+    {
+      "name": "ensure-desk-setup-complete",
+      "command": "<private-run-dir>/venv/bin/python -c 'import os, sys; sys.path.insert(0, '\"'\"'scripts'\"'\"'); from phase0_api import ERPNextAPI; api = ERPNextAPI(os.environ['\"'\"'PHASE0_BASE_URL'\"'\"']); api.login('\"'\"'Administrator'\"'\"', '\"'\"'<fixture-password>'\"'\"'); api.update('\"'\"'System Settings'\"'\"', '\"'\"'System Settings'\"'\"', {'\"'\"'setup_complete'\"'\"': 1}); ia = api.get_doc('\"'\"'Installed Applications'\"'\"', '\"'\"'Installed Applications'\"'\"'); rows = [dict(r, is_setup_complete=1) for r in ia.get('\"'\"'installed_applications'\"'\"', [])]; api.update('\"'\"'Installed Applications'\"'\"', '\"'\"'Installed Applications'\"'\"', {'\"'\"'installed_applications'\"'\"': rows})'",
+      "exit_code": 0,
+      "duration_seconds": 0.92
+    },
+    {
+      "name": "existing-site-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "duration_seconds": 0.9
+    },
+    {
+      "name": "native-workbench-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-workbench.py",
+      "exit_code": 0,
+      "duration_seconds": 6.67,
+      "results": [
+        "PASS guest rejected",
+        "PASS purchase: 9 entries, 3 authorized recent documents",
+        "PASS purchase_manager: 14 entries, 8 authorized recent documents",
+        "PASS sales: 9 entries, 3 authorized recent documents",
+        "PASS sales_manager: 14 entries, 7 authorized recent documents",
+        "PASS stock: 18 entries, 12 authorized recent documents",
+        "PASS stock_manager: 21 entries, 12 authorized recent documents",
+        "PASS finance: 21 entries, 12 authorized recent documents",
+        "PASS finance_reviewer: 28 entries, 12 authorized recent documents",
+        "PASS owner: 25 entries, 12 authorized recent documents"
+      ]
+    },
+    {
+      "name": "w6-native-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-w6-adapter.py",
+      "exit_code": 0,
+      "duration_seconds": 2.37,
+      "results": [
+        "PASS 1: guest rejected with 401",
+        "PASS 2: missing CSRF rejected (400)",
+        "PASS 3: native role permissions enforced (sales 403, stock_manager read-only)",
+        "PASS 4-7: PR & DN create/read/update, concurrent replay, conflict, stale revision, zero SLE/GL, 404 isolation",
+        "PASS 8: out-of-scope warehouse rejected with 403 and hidden from options",
+        "PASS 9: /w6-entry hosted page renders with CSRF token",
+        "PASS 10: DEC-020 job-view preset config drives both entry-options and server-side 403 lock",
+        "ALL W6 ADAPTER CHECKS PASSED on http://127.0.0.1:64099"
+      ]
+    },
+    {
+      "name": "native-report-runtime",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-reports.py native",
+      "exit_code": 0,
+      "duration_seconds": 1.31,
+      "summary": {
+        "cases": [
+          "native-anonymous",
+          "native-role",
+          "native-page-drill-export",
+          "native-summary",
+          "native-cache-user",
+          "native-fixed-signed-transfer",
+          "native-standard-report-parity",
+          "native-revoked-summary",
+          "native-revoked-drill",
+          "native-revoked-export",
+          "native-cross-warehouse",
+          "native-filter-before-page",
+          "native-restored-permissions"
+        ],
+        "row_count": 3
+      }
+    },
+    {
+      "name": "browser-e2e",
+      "command": "node scripts/validate-expansion-batch4-browser.js --native-url http://127.0.0.1:64099 --python <private-run-dir>/venv/bin/python --screenshots-dir <private-run-dir>/screenshots",
+      "exit_code": 0,
+      "duration_seconds": 7.12,
+      "results": {
+        "browser": "Chrome/158.0.8127.37",
+        "screenshots_dir": "<private-run-dir>/screenshots",
+        "screenshots": [
+          "<private-run-dir>/screenshots/synthetic-management-desktop.png",
+          "<private-run-dir>/screenshots/synthetic-management-mobile.png",
+          "<private-run-dir>/screenshots/native-stock-desktop.png",
+          "<private-run-dir>/screenshots/native-stock-mobile.png"
+        ],
+        "cases": [
+          {
+            "id": "synthetic-management-desktop-kpis-chart",
+            "status": "pass",
+            "viewport": "1280x720",
+            "kpis": [
+              {
+                "id": "kpi-sales-drafts",
+                "status": "ok",
+                "nums": [
+                  "1"
+                ],
+                "units": [
+                  "单"
+                ]
+              },
+              {
+                "id": "kpi-sales-orders",
+                "status": "ok",
+                "nums": [
+                  "3"
+                ],
+                "units": [
+                  "单"
+                ]
+              },
+              {
+                "id": "kpi-delivered",
+                "status": "ok",
+                "nums": [
+                  "4"
+                ],
+                "units": [
+                  "EA"
+                ]
+              },
+              {
+                "id": "kpi-exceptions",
+                "status": "ok",
+                "nums": [
+                  "1"
+                ],
+                "units": [
+                  "条"
+                ]
+              }
+            ],
+            "chart_svg": true,
+            "overflow_x": 0
+          },
+          {
+            "id": "synthetic-chart-equivalent-table",
+            "status": "pass",
+            "rows": [
+              [
+                "已提交订单 (单)",
+                "2026-10-02",
+                "1",
+                "单"
+              ],
+              [
+                "已提交订单 (单)",
+                "2026-10-03",
+                "2",
+                "单"
+              ],
+              [
+                "已出库数量 (EA)",
+                "2026-10-03",
+                "4",
+                "EA"
+              ]
+            ]
+          },
+          {
+            "id": "synthetic-drill-and-export",
+            "status": "pass",
+            "snapshot_id": "02832d5aabcb44a4b13d9308e43865f7",
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "synthetic-language-switch",
+            "status": "pass",
+            "en_title": "Executive Home & Metrics Dashboard",
+            "zh_title": "经营首页与指标看板"
+          },
+          {
+            "id": "synthetic-empty-state-and-reset",
+            "status": "empty",
+            "filter_item": "S-ABSENT"
+          },
+          {
+            "id": "synthetic-management-mobile-390x844",
+            "status": "pass",
+            "innerWidth": 390,
+            "scrollWidth": 390,
+            "overflowX": 0,
+            "kpiColumns": 1
+          },
+          {
+            "id": "synthetic-loading-state",
+            "status": "pass",
+            "observed_loading_cards": true,
+            "transitioned_to_ok": true
+          },
+          {
+            "id": "synthetic-role-warehouse",
+            "status": "pass",
+            "tabs": [
+              "warehouse_native_home"
+            ],
+            "no_permission_blocks": 0,
+            "redacted_cells": 0
+          },
+          {
+            "id": "synthetic-role-sales",
+            "status": "pass",
+            "tabs": [],
+            "no_permission_blocks": 1,
+            "redacted_cells": 0
+          },
+          {
+            "id": "synthetic-role-management_redacted",
+            "status": "pass",
+            "tabs": [
+              "management_home",
+              "warehouse_native_home"
+            ],
+            "no_permission_blocks": 0,
+            "redacted_cells": 1
+          },
+          {
+            "id": "synthetic-delayed-state",
+            "status": "pass",
+            "delayed_badges": 6
+          },
+          {
+            "id": "synthetic-failure-state",
+            "status": "pass",
+            "unavailable_cards": 6,
+            "has_retry_button": true
+          },
+          {
+            "id": "native-desk-stock-desktop",
+            "status": "pass",
+            "viewport": "1280x720",
+            "native_menu": true,
+            "chart_svg": true,
+            "drill_rows": 3,
+            "overflow_x": 0
+          },
+          {
+            "id": "native-desk-stock-mobile-390x844",
+            "status": "pass",
+            "innerWidth": 390,
+            "scrollWidth": 390,
+            "overflowX": 0,
+            "hasMobileToggle": true
+          },
+          {
+            "id": "native-desk-sales-role-isolation",
+            "status": "pass",
+            "banner": "原生接口模式数据模式：原生接口模式。当前仅「库存流水」接入 ERPNext 实站原生数据；其余经营与扩展指标尚未接入原生数据源，不作为真实业务数据呈现。",
+            "noPermCount": 1,
+            "hasNativeMenu": true,
+            "hasSalesCard": true,
+            "disclosedStock": false
+          }
+        ],
+        "console_errors": [],
+        "page_errors": [],
+        "expected_isolated_socketio_errors": 3
+      }
+    },
+    {
+      "name": "worktree-diff-check",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "temporary-source-index",
+      "command": "git read-tree HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "temporary-index-scope",
+      "command": "git add -- apps/erpnext_zh/erpnext_zh/hooks.py apps/erpnext_zh/erpnext_zh/workbench.py apps/erpnext_zh/erpnext_zh/public/js/workbench.js apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.css apps/erpnext_zh/erpnext_zh/public/expansion/i18n.js apps/erpnext_zh/erpnext_zh/public/expansion/report_client.js apps/erpnext_zh/erpnext_zh/public/expansion/charts.js apps/erpnext_zh/erpnext_zh/public/expansion/panel_registry.js apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.js apps/erpnext_zh/erpnext_zh/public/expansion/synthetic_home.html apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/LICENSE apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/MANIFEST.json apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/frappe-charts.min.css apps/erpnext_zh/erpnext_zh/public/expansion/vendor/frappe-charts/frappe-charts.umd.js phase0/expansion/compose.batch-4.yaml scripts/phase0-pilot-api.py scripts/test_expansion_dashboard.js scripts/test_expansion_workbench.py scripts/validate-expansion-batch4-browser.js scripts/validate-expansion-batch.py",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "source-whitespace-check",
+      "command": "git diff --cached --check",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    }
+  ],
+  "differences": [],
+  "coverage_limits": [
+    "On the live isolated ERPNext site, only warehouse.movements is connected to native ERPNext data; management KPIs/trends/exceptions are verified in Synthetic Preview Mode and never presented as real business data in native Desk.",
+    "Sales, purchase, full inventory and finance dashboard panels are deferred to Batches 5 and 6 via the declarative panel_registry API.",
+    "Real-time push refresh SLO (p95 <= 5s) and reconnect recovery belong to Batches 7 and 8.",
+    "Q4 role matrix and Q6 financial calculation definitions remain open external inputs."
+  ],
+  "finished_at": "2026-12-01T19:15:21.052360+00:00"
+}

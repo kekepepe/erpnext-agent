@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -79,6 +80,8 @@ def format_quantity(value) -> str:
 
 def parse_route(route: str | None) -> tuple[str, str | None] | None:
     cleaned = (route or "").strip("/")
+    if cleaned.startswith("commerce/"):
+        return ("commerce", cleaned[len("commerce/"):])
     if cleaned == "entry-options":
         return ("entry_options", None)
     if cleaned == "source-orders":
@@ -87,6 +90,12 @@ def parse_route(route: str | None) -> tuple[str, str | None] | None:
         return ("price_quote", None)
     if cleaned == "view-presets":
         return ("view_presets", None)
+    if cleaned == "realtime/subscriptions":
+        return ("realtime_subscription", None)
+    if cleaned == "realtime/actions":
+        return ("realtime_actions", None)
+    if cleaned == "reports/query":
+        return ("report_query", None)
     if cleaned == "drafts":
         return ("drafts", None)
     if cleaned.startswith("drafts/"):
@@ -826,10 +835,77 @@ def dispatch(**kwargs):
     doc_id = ""
 
     try:
+        if parsed and parsed[0] == "commerce":
+            # Import only after the feature check; older images can still serve W6.
+            if os.environ.get("ERP_EXPANSION_COMMERCE") != "1":
+                return _json_response(404, {"error": {
+                    "code": "COMMERCE_DISABLED", "message": "电商预览未启用。", "issues": [],
+                }})
+            from hardware_erp.commerce.model import CommerceError
+            from hardware_erp.commerce.native import dispatch as commerce_dispatch
+
+            try:
+                result = commerce_dispatch(method, parsed[1], _read_json_body)
+            except CommerceError as error:
+                return _json_response(error.status, {"error": {
+                    "code": error.code, "message": str(error), "issues": [],
+                }})
+            except ApiError as error:
+                return _json_response(error.status, {"error": {
+                    "code": error.error["code"], "message": "请发送有效的 JSON 请求。", "issues": [],
+                }})
+            return _json_response(200, {"data": result})
         operator = _require_auth(is_write=method in ("POST", "PUT"))
         if parsed is None:
             raise ApiError(404, "NOT_FOUND", "找不到此功能。")
         action, draft_id = parsed
+
+        if method == "POST" and action == "realtime_subscription":
+            from hardware_erp.expansion_realtime import RefreshError
+            from hardware_erp.expansion_realtime_native import subscribe
+
+            try:
+                result = subscribe(operator, _read_json_body())
+            except RefreshError as error:
+                return _json_response(error.status, {"error": {"code": error.code}})
+            return _json_response(200, {"data": result})
+
+        if method == "GET" and action == "realtime_actions":
+            from hardware_erp.expansion_realtime_actions import TodoActionError, native_get_actions
+
+            try:
+                result = native_get_actions(operator)
+            except TodoActionError as error:
+                return _json_response(error.status, {"error": {"code": error.code, "message": error.message}})
+            return _json_response(200, {"data": result})
+
+        if method == "POST" and action == "realtime_actions":
+            from hardware_erp.expansion_realtime_actions import TodoActionError, native_post_action
+
+            operation = "realtime_todo_action"
+            doctype = "RealtimeTodo"
+            try:
+                body = _read_json_body()
+                doc_id = str(body.get("item_id") or "")[:140] if isinstance(body, dict) else ""
+                result = native_post_action(operator, body)
+            except TodoActionError as error:
+                _record_audit(operator, operation, doctype, doc_id, error.status, error.code, commit=True)
+                return _json_response(error.status, {"error": {"code": error.code, "message": error.message}})
+            _record_audit(operator, operation, doctype, result["item_id"], 200, result["last_action"].upper(), commit=True)
+            return _json_response(200, {"data": result})
+
+        if method == "POST" and action == "report_query":
+            from hardware_erp.expansion_reports import InvalidQuery
+            from hardware_erp.expansion_reports_native import report_query
+
+            try:
+                result = report_query(operator, _read_json_body())
+            except InvalidQuery as error:
+                return _json_response(400, {"error": {"code": "INVALID_REPORT_QUERY", "message": str(error)}})
+            if result is None:
+                return _json_response(404, {"error": {"code": "REPORTS_DISABLED"}})
+            status = {"no_permission": 403, "source_unavailable": 503}.get(result["status"], 200)
+            return _json_response(status, {"data": result})
 
         if method == "GET" and action == "entry_options":
             operation = "entry_options"

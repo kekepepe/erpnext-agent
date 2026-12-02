@@ -19,6 +19,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -70,6 +71,9 @@ def main():
     supplier = baseline["supplier"]
     customer = baseline["customer"]
     item_code = baseline["item"]["item_code"]
+    today = date.today()
+    transaction_date = today.isoformat()
+    delivery_date = (today + timedelta(days=7)).isoformat()
 
     admin = ERPNextAPI(base)
     admin.login(admin_user, admin_password)
@@ -97,8 +101,8 @@ def main():
         "company": company,
         "quotation_to": "Customer",
         "party_name": customer,
-        "transaction_date": "2026-11-24",
-        "valid_till": "2026-12-24",
+        "transaction_date": transaction_date,
+        "valid_till": delivery_date,
         "currency": "CNY",
         "selling_price_list": baseline["selling_price_list"],
         "items": [{"item_code": item_code, "qty": 2, "uom": "Piece", "rate": 100}],
@@ -108,7 +112,8 @@ def main():
     try:
         admin.submit(admin.get_doc("Quotation", qtn_name))
         mapped_so = admin.call("erpnext.selling.doctype.quotation.quotation.make_sales_order", {"source_name": qtn_name})
-        mapped_so["delivery_date"] = "2026-11-30"
+        mapped_so["delivery_date"] = delivery_date
+        mapped_so["items"][0]["delivery_date"] = delivery_date
         mapped_so["items"][0]["warehouse"] = main_wh
         saved_so = sales.insert("Sales Order", mapped_so)
         so_name = saved_so["name"]
@@ -142,8 +147,8 @@ def main():
     po = purchase.insert("Purchase Order", {
         "company": company,
         "supplier": supplier,
-        "transaction_date": "2026-11-24",
-        "schedule_date": "2026-11-30",
+        "transaction_date": transaction_date,
+        "schedule_date": delivery_date,
         "currency": "CNY",
         "buying_price_list": baseline["buying_price_list"],
         "items": [{"item_code": item_code, "qty": 10, "uom": "Piece", "rate": 60, "warehouse": main_wh}],
@@ -165,7 +170,7 @@ def main():
             "kind": "purchase_receipt",
             "companyId": company,
             "partnerId": supplier,
-            "postingDate": "2026-11-24",
+            "postingDate": transaction_date,
             "lines": [{
                 "productId": item_code,
                 "warehouseId": main_wh,

@@ -1,0 +1,16 @@
+# Apply together with compose.batch-3.yaml onto the already-provisioned Batch 1 isolated project.
+services:
+  backend:
+    environment:
+      ERP_EXPANSION_WORKBENCH_HOME: "1"
+    volumes:
+      - ../apps/erpnext_zh/erpnext_zh/hooks.py:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/hooks.py:ro
+      - ../apps/erpnext_zh/erpnext_zh/workbench.py:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/workbench.py:ro
+      - ../apps/erpnext_zh/erpnext_zh/public/js/workbench.js:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/public/js/workbench.js:ro
+      - ../apps/erpnext_zh/erpnext_zh/public/css/workbench.css:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/public/css/workbench.css:ro
+      - ../apps/erpnext_zh/erpnext_zh/public/expansion:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/public/expansion:ro
+  frontend:
+    volumes:
+      - ../apps/erpnext_zh/erpnext_zh/public/js/workbench.js:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/public/js/workbench.js:ro
+      - ../apps/erpnext_zh/erpnext_zh/public/css/workbench.css:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/public/css/workbench.css:ro
+      - ../apps/erpnext_zh/erpnext_zh/public/expansion:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/public/expansion:ro

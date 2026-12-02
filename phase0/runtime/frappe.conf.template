@@ -15,6 +15,9 @@ map "$http_host|$http_origin" $phase0_origin_allowed {
     "127.0.0.1:18081|" 1;
     "frontend:8080|http://frontend:8080" 1;
     "frontend:8080|" 1;
+    # Batch 1 publishes a dynamic loopback port. A browser origin must match it exactly.
+    ~^(127\.0\.0\.1:[1-9][0-9]*)\|http://\1$ 1;
+    ~^127\.0\.0\.1:[1-9][0-9]*\|$ 1;
 }
 
 upstream backend-server {

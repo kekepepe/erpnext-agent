@@ -1,0 +1,20 @@
+{
+  "package": "frappe-charts",
+  "version": "2.0.0-rc27",
+  "license": "MIT",
+  "source": "frappe/erpnext:v16.33.0 (/home/frappe/frappe-bench/apps/frappe/node_modules/frappe-charts)",
+  "files": {
+    "frappe-charts.umd.js": {
+      "bytes": 67765,
+      "sha256": "fc63f108c6926efd5458d27baa5bb03372a420f905795c9098cc8ce1436302eb"
+    },
+    "frappe-charts.min.css": {
+      "bytes": 3726,
+      "sha256": "0b285c157b4a0791c50aed5b4b41445ea4786a7f8c9908f2e315d24ea7a6e6e2"
+    },
+    "LICENSE": {
+      "bytes": 1073,
+      "sha256": "de239831b7e2d2e6e6ce61a232f6494d2e8d581b8cd5f7337950d4ce39172a69"
+    }
+  }
+}

@@ -1,0 +1,266 @@
+{
+  "fixture_at": "2026-12-01T12:00:00.000+00:00",
+  "company_id": "Phase Zero Hardware Trading Demo",
+  "warehouse_ids": [
+    "P0 Main Warehouse - PZH",
+    "P0 Secondary Warehouse - PZH"
+  ],
+  "customer_accounts": {
+    "b9.customer-a@synthetic.invalid": "P0 Standard Retail Customer",
+    "b9.customer-b@synthetic.invalid": "P0 Repeat Trade Customer"
+  },
+  "mock_receivers": {
+    "synthetic-external": "P0 Standard Retail Customer"
+  },
+  "channel": [
+    {
+      "id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "kind": "internal_b2b",
+      "label": "合成 B2B",
+      "enabled": true
+    },
+    {
+      "id": "synthetic-external",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "kind": "mock_external",
+      "label": "模拟外部渠道",
+      "enabled": true
+    }
+  ],
+  "channel_warehouse": [
+    {
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH"
+    },
+    {
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Secondary Warehouse - PZH"
+    },
+    {
+      "channel_id": "synthetic-external",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH"
+    }
+  ],
+  "sku_mapping": [
+    {
+      "channel_id": "synthetic-b2b",
+      "sku": "SYN-SCREW-BOX",
+      "item_id": "P0-CO-SCREW",
+      "variant_id": null,
+      "sales_uom": "Box",
+      "stock_uom": "Piece",
+      "units_per_pack": "50",
+      "minimum_quantity": "2",
+      "enabled": true
+    },
+    {
+      "channel_id": "synthetic-external",
+      "sku": "SYN-SCREW-BOX",
+      "item_id": "P0-CO-SCREW",
+      "variant_id": null,
+      "sales_uom": "Box",
+      "stock_uom": "Piece",
+      "units_per_pack": "50",
+      "minimum_quantity": "2",
+      "enabled": true
+    }
+  ],
+  "channel_order": [
+    {
+      "id": "syn-order-b2b-a",
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH",
+      "customer_id": "P0 Standard Retail Customer",
+      "external_order_no": "B2B-DEMO-001",
+      "source_revision": 1,
+      "version": 1,
+      "currency": "CNY",
+      "total_amount": "21.00",
+      "order_state": "pending_review",
+      "payment_state": "unpaid",
+      "fulfillment_state": "unfulfilled",
+      "aftersales_state": "none",
+      "source_updated_at": "2026-12-01T12:00:00.000+00:00"
+    },
+    {
+      "id": "syn-order-b2b-a-r2",
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH",
+      "customer_id": "P0 Standard Retail Customer",
+      "external_order_no": "B2B-DEMO-001",
+      "source_revision": 2,
+      "version": 1,
+      "currency": "CNY",
+      "total_amount": "21.00",
+      "order_state": "pending_review",
+      "payment_state": "unpaid",
+      "fulfillment_state": "unfulfilled",
+      "aftersales_state": "none",
+      "source_updated_at": "2026-12-01T12:00:00.000+00:00"
+    },
+    {
+      "id": "syn-order-b2b-b",
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Secondary Warehouse - PZH",
+      "customer_id": "P0 Repeat Trade Customer",
+      "external_order_no": "B2B-DEMO-002",
+      "source_revision": 1,
+      "version": 1,
+      "currency": "CNY",
+      "total_amount": "21.00",
+      "order_state": "pending_review",
+      "payment_state": "unpaid",
+      "fulfillment_state": "unfulfilled",
+      "aftersales_state": "none",
+      "source_updated_at": "2026-12-01T12:00:00.000+00:00"
+    },
+    {
+      "id": "syn-order-ext-a",
+      "channel_id": "synthetic-external",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH",
+      "customer_id": "P0 Standard Retail Customer",
+      "external_order_no": "EXT-DEMO-001",
+      "source_revision": 1,
+      "version": 1,
+      "currency": "CNY",
+      "total_amount": "21.00",
+      "order_state": "pending_review",
+      "payment_state": "unpaid",
+      "fulfillment_state": "unfulfilled",
+      "aftersales_state": "none",
+      "source_updated_at": "2026-12-01T12:00:00.000+00:00"
+    }
+  ],
+  "order_line": [
+    {
+      "order_id": "syn-order-b2b-a",
+      "line_number": 1,
+      "sku": "SYN-SCREW-BOX",
+      "label": "合成 M4 螺钉",
+      "quantity": "2",
+      "sales_uom": "Box",
+      "unit_price": "10.50",
+      "line_amount": "21.00",
+      "item_id": "P0-CO-SCREW",
+      "variant_id": null,
+      "stock_uom": "Piece",
+      "units_per_pack": "50"
+    },
+    {
+      "order_id": "syn-order-b2b-a-r2",
+      "line_number": 1,
+      "sku": "SYN-SCREW-BOX",
+      "label": "合成 M4 螺钉",
+      "quantity": "2",
+      "sales_uom": "Box",
+      "unit_price": "10.50",
+      "line_amount": "21.00",
+      "item_id": "P0-CO-SCREW",
+      "variant_id": null,
+      "stock_uom": "Piece",
+      "units_per_pack": "50"
+    },
+    {
+      "order_id": "syn-order-b2b-b",
+      "line_number": 1,
+      "sku": "SYN-SCREW-BOX",
+      "label": "合成 M4 螺钉",
+      "quantity": "2",
+      "sales_uom": "Box",
+      "unit_price": "10.50",
+      "line_amount": "21.00",
+      "item_id": "P0-CO-SCREW",
+      "variant_id": null,
+      "stock_uom": "Piece",
+      "units_per_pack": "50"
+    },
+    {
+      "order_id": "syn-order-ext-a",
+      "line_number": 1,
+      "sku": "SYN-SCREW-BOX",
+      "label": "合成 M4 螺钉",
+      "quantity": "2",
+      "sales_uom": "Box",
+      "unit_price": "10.50",
+      "line_amount": "21.00",
+      "item_id": "P0-CO-SCREW",
+      "variant_id": null,
+      "stock_uom": "Piece",
+      "units_per_pack": "50"
+    }
+  ],
+  "sync_cursor": [
+    {
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH",
+      "stream": "orders",
+      "position": null,
+      "status": "idle",
+      "failure_count": 0,
+      "last_success_at": null,
+      "source_updated_at": null,
+      "error_code": null
+    },
+    {
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Secondary Warehouse - PZH",
+      "stream": "orders",
+      "position": null,
+      "status": "idle",
+      "failure_count": 0,
+      "last_success_at": null,
+      "source_updated_at": null,
+      "error_code": null
+    },
+    {
+      "channel_id": "synthetic-external",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "warehouse_id": "P0 Main Warehouse - PZH",
+      "stream": "orders",
+      "position": null,
+      "status": "idle",
+      "failure_count": 0,
+      "last_success_at": null,
+      "source_updated_at": null,
+      "error_code": null
+    }
+  ],
+  "catalog_policy": [
+    {
+      "channel_id": "synthetic-b2b",
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "buffer_stock_qty": "1"
+    },
+    {
+      "channel_id": "synthetic-external",
+      "price_list": "Standard Selling",
+      "currency": "CNY",
+      "buffer_stock_qty": "1"
+    }
+  ],
+  "catalog_customer_warehouse": [
+    {
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "customer_id": "P0 Standard Retail Customer",
+      "warehouse_id": "P0 Main Warehouse - PZH"
+    },
+    {
+      "channel_id": "synthetic-b2b",
+      "company_id": "Phase Zero Hardware Trading Demo",
+      "customer_id": "P0 Repeat Trade Customer",
+      "warehouse_id": "P0 Secondary Warehouse - PZH"
+    }
+  ]
+}

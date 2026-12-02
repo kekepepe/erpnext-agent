@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <title>{{ title }}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ css_url }}">
+</head>
+<body>
+  <div id="hwb2b-app" class="hwb2b-shell" data-route="/b2b-order">
+    <noscript>
+      <div class="hwb2b-noscript">需要启用浏览器 JavaScript 以加载合成 B2B 下单入口。</div>
+    </noscript>
+  </div>
+
+  <script id="hwb2b-bootstrap" type="application/json">{{ bootstrap_json }}</script>
+  <script src="{{ i18n_js_url }}" defer></script>
+  <script src="{{ client_js_url }}" defer></script>
+  <script src="{{ portal_js_url }}" defer></script>
+</body>
+</html>

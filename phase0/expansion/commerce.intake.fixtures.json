@@ -1,0 +1,52 @@
+{
+  "synthetic-b2b": {
+    "version": 1,
+    "external_order_no": "B11-B2B-DEMO",
+    "source_revision": 1,
+    "source_reference": "B11-B2B-SOURCE",
+    "source_updated_at": "2026-12-01T12:00:00Z",
+    "currency": "CNY",
+    "total_amount": "65.00",
+    "shipping_address": {
+      "recipient": "合成 B2B 收货人",
+      "country_code": "CN",
+      "city": "合成城市",
+      "address_line": "合成一街 1 号"
+    },
+    "lines": [
+      {
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "unit_price": "32.5",
+        "line_amount": "65.00"
+      }
+    ]
+  },
+  "synthetic-external": {
+    "version": 1,
+    "external_order_no": "B11-MOCK-DEMO",
+    "source_revision": 1,
+    "source_reference": "B11-MOCK-SOURCE",
+    "source_updated_at": "2026-12-01T12:00:00Z",
+    "currency": "CNY",
+    "total_amount": "65.00",
+    "shipping_address": {
+      "recipient": "模拟渠道收货人",
+      "country_code": "CN",
+      "city": "合成城市",
+      "address_line": "合成二街 2 号"
+    },
+    "lines": [
+      {
+        "sku": "SYN-SCREW-BOX",
+        "sales_uom": "Box",
+        "units_per_pack": "50",
+        "quantity": "2",
+        "unit_price": "32.5",
+        "line_amount": "65.00"
+      }
+    ]
+  }
+}

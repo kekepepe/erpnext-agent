@@ -4,7 +4,10 @@
 import argparse
 import json
 import re
+from secrets import compare_digest, token_urlsafe
+import sys
 import threading
+import time
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +17,24 @@ from uuid import uuid4
 
 PREFIX = "/api/business/v1"
 FRONTEND = Path(__file__).resolve().parents[1] / "prototypes" / "w6"
+ROOT = FRONTEND.parents[1]
+EXPANSION_ASSETS = (ROOT / "apps" / "erpnext_zh" / "erpnext_zh" / "public" / "expansion").resolve()
+EXPANSION_ASSET_PREFIX = "/assets/erpnext_zh/expansion/"
+EXPANSION_ROUTES = {
+    "/expansion-home": ("", "五金进销存 · 经营首页（合成预览）"),
+    "/expansion-sales": ("sales_analytics", "五金进销存 · 销售分析看板（合成预览）"),
+    "/expansion-purchase": ("purchase_analytics", "五金进销存 · 采购履约看板（合成预览）"),
+    "/expansion-inventory": ("inventory_analytics", "五金进销存 · 库存看板（合成预览）"),
+    "/expansion-finance": ("finance_analytics", "五金进销存 · 财务与对账看板（合成预览）"),
+    "/expansion-realtime": ("realtime_workbench", "五金进销存 · 实时工作台（合成预览）"),
+}
+EXPANSION_CONTENT_TYPES = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".html": "text/html",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+}
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
@@ -160,9 +181,81 @@ class DraftStore:
 
 
 class PilotServer(ThreadingHTTPServer):
-    def __init__(self, address):
+    def __init__(self, address, report_actor=None, report_token=None,
+                 report_health="ok", report_delay_ms=0, realtime_db=None):
         super().__init__(address, PilotHandler)
         self.store = DraftStore()
+        self.reports = None
+        self.refresh = None
+        self.todo_actions = None
+        self.realtime_outage = False
+        if realtime_db and not report_actor:
+            raise ValueError("Synthetic realtime requires a report actor")
+        self.report_context = None
+        self.report_delay_ms = max(0, int(report_delay_ms or 0))
+        if report_actor:
+            sys.path.insert(0, str(ROOT / "apps/hardware_erp"))
+            from hardware_erp.expansion_reports import MemorySnapshots, Reports, SyntheticReports
+            from hardware_erp.expansion_realtime_actions import SyntheticTodoActionStore
+
+            data = ROOT / "phase0/expansion"
+            registry = json.loads((data / "metrics.registry.json").read_text(encoding="utf-8"))
+            fixture = json.loads((data / "metrics.fixtures.json").read_text(encoding="utf-8"))
+            if report_actor not in fixture["actors"]:
+                raise ValueError("Choose a registered synthetic actor")
+            if report_health not in ("ok", "delayed", "source_unavailable"):
+                raise ValueError("Invalid report health mode")
+            self.report_actor = report_actor
+            self.report_access = fixture["actors"][report_actor]
+            self.report_token = report_token or token_urlsafe(32)
+            self.todo_actions = SyntheticTodoActionStore()
+            source = SyntheticReports(fixture, health=report_health)
+            realtime_sources = []
+            if realtime_db:
+                from hardware_erp.expansion_realtime_synthetic import LiveSyntheticReports, SyntheticOutbox
+
+                self.outbox = SyntheticOutbox(realtime_db, registry)
+                source = LiveSyntheticReports(fixture, self.outbox, report_health)
+            self.reports = Reports(registry, source, MemorySnapshots(), "synthetic")
+            if realtime_db:
+                from hardware_erp.expansion_realtime import RefreshFeed
+                from hardware_erp.expansion_realtime_synthetic import SOURCES
+
+                self.refresh = RefreshFeed(self.reports, self.outbox, self.outbox.secret, SOURCES)
+                realtime_sources = sorted(SOURCES)
+            role = self.report_access["role"]
+            scope = self.report_access.get("scope", {})
+            companies = scope.get("company") if isinstance(scope.get("company"), list) else []
+            snap = fixture["snapshot"]
+            self.report_context = {
+                "enabled": True,
+                "data_mode": "synthetic",
+                "actor": report_actor,
+                "actor_label": f"{report_actor} (合成岗位)",
+                "role": role,
+                "allowed_domains": list(registry["roles"].get(role, [])),
+                "scope": {
+                    key: (val if isinstance(val, list) else [])
+                    for key, val in scope.items()
+                },
+                "defaults": {
+                    "from_date": snap["from_date"],
+                    "to_date": snap["to_date"],
+                    "company": companies[0] if companies else "",
+                },
+                "can_export": "export" in self.report_access.get("actions", []),
+                "report_endpoint": f"{PREFIX}/reports/query",
+                "realtime_enabled": bool(realtime_db),
+                "realtime_endpoint": f"{PREFIX}/realtime/subscriptions",
+                "realtime_actions_endpoint": f"{PREFIX}/realtime/actions",
+                "realtime_sources": realtime_sources,
+                "realtime_metrics": [
+                    m["id"] for m in registry["metrics"] if m["source"] in realtime_sources
+                ],
+                "realtime_poll_seconds": 30,
+                "realtime_stale_seconds": 60,
+                "health": report_health,
+            }
 
 
 class PilotHandler(BaseHTTPRequestHandler):
@@ -191,6 +284,11 @@ class PilotHandler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             raise ApiError(400, "INVALID_REQUEST", "草稿 JSON 格式无效。") from None
 
+    def _require_report_token(self):
+        if not compare_digest(self.headers.get("Authorization", "").encode(),
+                              f"Bearer {self.server.report_token}".encode()):
+            raise ApiError(401, "UNAUTHORIZED", "请使用本机合成报告的会话凭据。")
+
     def dispatch(self):
         host = f"127.0.0.1:{self.server.server_port}"
         if self.headers.get("Host") != host:
@@ -204,6 +302,22 @@ class PilotHandler(BaseHTTPRequestHandler):
         if self.command == "GET" and path in ASSETS:
             name, content_type = ASSETS[path]
             return self.reply(200, (FRONTEND / name).read_bytes(), content_type)
+        if self.command == "GET" and path in EXPANSION_ROUTES and self.server.reports:
+            initial_panel, page_title = EXPANSION_ROUTES[path]
+            html = (EXPANSION_ASSETS / "synthetic_home.html").read_text(encoding="utf-8")
+            html = html.replace("__EXPANSION_REPORT_TOKEN__", self.server.report_token)
+            html = html.replace("__EXPANSION_INITIAL_PANEL__", initial_panel)
+            html = html.replace("__EXPANSION_PAGE_TITLE__", page_title)
+            return self.reply(200, html.encode("utf-8"), "text/html")
+        if self.command == "GET" and path.startswith(EXPANSION_ASSET_PREFIX):
+            rel = path.removeprefix(EXPANSION_ASSET_PREFIX)
+            target = (EXPANSION_ASSETS / rel).resolve()
+            if not target.is_relative_to(EXPANSION_ASSETS) or not target.is_file():
+                raise ApiError(404, "NOT_FOUND", "找不到静态资源。")
+            content_type = EXPANSION_CONTENT_TYPES.get(target.suffix.lower())
+            if not content_type:
+                raise ApiError(404, "NOT_FOUND", "不支持的资源类型。")
+            return self.reply(200, target.read_bytes(), content_type)
 
         route = path.removeprefix(PREFIX) if path.startswith(f"{PREFIX}/") else ""
         draft_match = DRAFT_ROUTE.fullmatch(route)
@@ -211,6 +325,66 @@ class PilotHandler(BaseHTTPRequestHandler):
             kinds = parse_qs(parsed.query).get("kind", [])
             data = entry_options(kinds[0] if len(kinds) == 1 else None)
             return self.reply(200, {"data": data})
+        if self.command == "GET" and route == "/reports/context" and self.server.reports:
+            self._require_report_token()
+            return self.reply(200, {"data": self.server.report_context})
+        if self.command == "POST" and route == "/realtime/subscriptions" and self.server.refresh:
+            from hardware_erp.expansion_realtime import RefreshError
+
+            self._require_report_token()
+            if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+                raise ApiError(403, "REALTIME_ORIGIN_FORBIDDEN", "请从本机演示入口访问。")
+            if self.server.realtime_outage:
+                return self.reply(503, {"error": {"code": "REALTIME_SOURCE_UNAVAILABLE"}})
+            try:
+                result = self.server.refresh.subscribe(
+                    self.read_body(), [self.server.report_actor, self.server.report_token],
+                    lambda metric: self.server.report_access,
+                )
+            except RefreshError as error:
+                return self.reply(error.status, {"error": {"code": error.code}})
+            return self.reply(200, {"data": result})
+        if self.command == "GET" and route == "/realtime/actions" and self.server.todo_actions:
+            from hardware_erp.expansion_realtime_actions import TodoActionError
+
+            self._require_report_token()
+            if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+                raise ApiError(403, "REALTIME_ORIGIN_FORBIDDEN", "请从本机演示入口访问。")
+            if self.server.realtime_outage:
+                return self.reply(503, {"error": {"code": "REALTIME_SOURCE_UNAVAILABLE"}})
+            try:
+                result = self.server.todo_actions.get_snapshot(self.server.report_access)
+            except TodoActionError as error:
+                return self.reply(error.status, {"error": {"code": error.code, "message": error.message}})
+            return self.reply(200, {"data": result})
+        if self.command == "POST" and route == "/realtime/actions" and self.server.todo_actions:
+            from hardware_erp.expansion_realtime_actions import TodoActionError
+
+            self._require_report_token()
+            if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+                raise ApiError(403, "REALTIME_ORIGIN_FORBIDDEN", "请从本机演示入口访问。")
+            if self.server.realtime_outage:
+                return self.reply(503, {"error": {"code": "REALTIME_SOURCE_UNAVAILABLE"}})
+            try:
+                result = self.server.todo_actions.perform(
+                    self.server.report_actor, self.server.report_access, self.read_body()
+                )
+            except TodoActionError as error:
+                return self.reply(error.status, {"error": {"code": error.code, "message": error.message}})
+            return self.reply(200, {"data": result})
+        if self.command == "POST" and route == "/reports/query" and self.server.reports:
+            from hardware_erp.expansion_reports import InvalidQuery
+
+            self._require_report_token()
+            if self.server.report_delay_ms:
+                time.sleep(self.server.report_delay_ms / 1000.0)
+            try:
+                result = self.server.reports.query(self.server.report_actor, self.read_body(),
+                                                   lambda metric: self.server.report_access)
+            except InvalidQuery as error:
+                raise ApiError(400, "INVALID_REPORT_QUERY", str(error)) from None
+            status = {"no_permission": 403, "source_unavailable": 503}.get(result["status"], 200)
+            return self.reply(status, {"data": result})
         if self.command == "GET" and draft_match:
             return self.reply(200, {"data": self.server.store.get(draft_match[1])})
         if (self.command == "POST" and route == "/drafts") or (self.command == "PUT" and draft_match):
@@ -233,9 +407,25 @@ class PilotHandler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8093)
+    parser.add_argument("--reports-actor")
+    parser.add_argument("--reports-health", choices=("ok", "delayed", "source_unavailable"), default="ok")
+    parser.add_argument("--reports-delay-ms", type=int, default=0)
+    parser.add_argument("--realtime-db", type=Path)
     args = parser.parse_args()
-    with PilotServer(("127.0.0.1", args.port)) as server:
+    if args.realtime_db and not args.reports_actor:
+        parser.error("--realtime-db requires --reports-actor")
+    with PilotServer(("127.0.0.1", args.port), args.reports_actor,
+                     report_health=args.reports_health,
+                     report_delay_ms=args.reports_delay_ms, realtime_db=args.realtime_db) as server:
         print(f"W6 合成录单试点运行于 http://127.0.0.1:{server.server_port}", flush=True)
+        if args.reports_actor:
+            print(f"合成报告岗位 {args.reports_actor}，本次运行的 Bearer 凭据 {server.report_token}", flush=True)
+            print(f"合成经营首页运行于 http://127.0.0.1:{server.server_port}/expansion-home", flush=True)
+            print(f"合成销售看板运行于 http://127.0.0.1:{server.server_port}/expansion-sales", flush=True)
+            print(f"合成采购看板运行于 http://127.0.0.1:{server.server_port}/expansion-purchase", flush=True)
+            print(f"合成库存看板运行于 http://127.0.0.1:{server.server_port}/expansion-inventory", flush=True)
+            print(f"合成财务看板运行于 http://127.0.0.1:{server.server_port}/expansion-finance", flush=True)
+            print(f"合成实时工作台运行于 http://127.0.0.1:{server.server_port}/expansion-realtime", flush=True)
         server.serve_forever()
 
 

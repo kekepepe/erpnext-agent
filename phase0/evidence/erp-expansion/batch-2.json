@@ -1,0 +1,1582 @@
+{
+  "batch": 2,
+  "started_at": "2026-12-01T18:36:34.620023+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 2",
+    "exit_code": 0,
+    "duration_seconds": 5.29
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.9.6",
+    "validation_python": "Python 3.11.15",
+    "docker_engine": "29.5.2",
+    "docker_compose": "Docker Compose version v5.1.3",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "image": "erpnext-phase0-zh:erp-expansion-b1-cf0dc74807c0",
+    "site": "frontend",
+    "base_url": "http://127.0.0.1:65468",
+    "reused_volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "batch_1_base_url": "http://127.0.0.1:61256",
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ]
+  },
+  "baseline": {
+    "expected_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "evidence": "phase0/evidence/erp-expansion/batch-1.json",
+    "actual_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "evidence_sha256": "557af6cc6cfeb532f230c9d4392ed0c7adcb3887626f7f9a662a7fde8848677a"
+  },
+  "files": [
+    "docs/EXPANSION_METRICS.md",
+    "phase0/expansion/metrics.registry.json",
+    "phase0/expansion/metrics.fixtures.json",
+    "scripts/validate-expansion-metrics.py",
+    "scripts/validate-expansion-batch.py",
+    "phase0/evidence/erp-expansion/batch-2.json",
+    "BATCH_STATUS.json"
+  ],
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "python-version",
+      "command": "python3.11 --version",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "metric-contract",
+      "command": "python3.11 scripts/validate-expansion-metrics.py",
+      "exit_code": 0,
+      "duration_seconds": 0.05,
+      "results": {
+        "contract_version": "1.0.0",
+        "metric_count": 41,
+        "fixture_count": 65,
+        "permission_denials": 15,
+        "snapshot": {
+          "id": "SYN-OCT-03",
+          "from_date": "2026-10-02",
+          "to_date": "2026-10-03",
+          "cutoff_at": "2026-10-03T23:59:59+08:00",
+          "captured_at": "2026-10-04T00:00:30+08:00"
+        },
+        "cases": [
+          {
+            "id": "draft-is-separate",
+            "metric": "management.sales_drafts",
+            "actor": "management",
+            "operation": "summary",
+            "status": "ok",
+            "value": "1",
+            "row_ids": [
+              "SL-5"
+            ]
+          },
+          {
+            "id": "submitted-order-trend",
+            "metric": "management.sales_orders",
+            "actor": "management",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-02": "1",
+              "2026-10-03": "2"
+            },
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "gross-delivery-skips-return-and-inactive",
+            "metric": "management.delivered",
+            "actor": "management",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-03|EA": "4"
+            },
+            "row_ids": [
+              "DL-1"
+            ]
+          },
+          {
+            "id": "open-management-exceptions",
+            "metric": "management.exceptions",
+            "actor": "management",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "EX-1"
+            ]
+          },
+          {
+            "id": "deduplicate-and-scope-cohort",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": "3",
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "partial-and-full-funnel",
+            "metric": "sales.funnel_any_delivery",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": "2",
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3"
+            ]
+          },
+          {
+            "id": "full-funnel-from-authorized-lines",
+            "metric": "sales.funnel_full_delivery",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": "1",
+            "row_ids": [
+              "SL-2",
+              "SL-3"
+            ]
+          },
+          {
+            "id": "cancel-count-separated",
+            "metric": "sales.cancelled",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": "1",
+            "row_ids": [
+              "SL-4"
+            ]
+          },
+          {
+            "id": "show-return-as-positive",
+            "metric": "sales.returns",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-03|EA": "1"
+            },
+            "row_ids": [
+              "DL-2"
+            ]
+          },
+          {
+            "id": "precise-per-currency",
+            "metric": "sales.by_customer",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "CU-A|CNY": "12.60",
+              "CU-A|USD": "2.55"
+            },
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "stock-uom-separated",
+            "metric": "sales.by_item",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "S-BOLT|EA": "13",
+              "S-CHAIN|KG": "1"
+            },
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "open-includes-prior-period",
+            "metric": "sales.open_quantity",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "partial|EA": "6",
+              "pending|KG": "1",
+              "pending|EA": "10"
+            },
+            "row_ids": [
+              "SL-1",
+              "SL-11",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "payments-come-from-ledger",
+            "metric": "sales.collections",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "CNY": "5.00"
+            },
+            "row_ids": [
+              "PAY-1"
+            ]
+          },
+          {
+            "id": "remaining-due-buckets",
+            "metric": "purchase.pending",
+            "actor": "purchase",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "overdue|EA": "6",
+              "future|EA": "3",
+              "unknown|EA": "1"
+            },
+            "row_ids": [
+              "PL-1",
+              "PL-5",
+              "PL-6"
+            ]
+          },
+          {
+            "id": "due-date-cohort-and-partial-not-complete",
+            "metric": "purchase.on_time",
+            "actor": "purchase",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-02": "0.333333",
+              "2026-10-03": "1"
+            },
+            "row_ids": [
+              "PL-1",
+              "PL-2",
+              "PL-3",
+              "PL-7"
+            ]
+          },
+          {
+            "id": "lead-time-from-completed-lines",
+            "metric": "purchase.lead_time",
+            "actor": "purchase",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "SU-A": "1.333333"
+            },
+            "row_ids": [
+              "PL-2",
+              "PL-3",
+              "PL-7"
+            ]
+          },
+          {
+            "id": "purchase-return-separate",
+            "metric": "purchase.returns",
+            "actor": "purchase",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-03|EA": "1"
+            },
+            "row_ids": [
+              "RL-2"
+            ]
+          },
+          {
+            "id": "overdue-and-unknown-exception",
+            "metric": "purchase.exceptions",
+            "actor": "purchase",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "PL-1",
+              "PL-6"
+            ]
+          },
+          {
+            "id": "inventory-zero-and-warehouse-scope",
+            "metric": "warehouse.on_hand",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "WH-A|EA": "12",
+              "WH-A|KG": "0"
+            },
+            "row_ids": [
+              "ST-1",
+              "ST-2"
+            ]
+          },
+          {
+            "id": "physical-vs-inbound",
+            "metric": "warehouse.inbound",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "WH-A|EA": "6",
+              "WH-A|KG": "0"
+            },
+            "row_ids": [
+              "ST-1",
+              "ST-2"
+            ]
+          },
+          {
+            "id": "physical-vs-committed",
+            "metric": "warehouse.committed",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "WH-A|EA": "4",
+              "WH-A|KG": "0"
+            },
+            "row_ids": [
+              "ST-1",
+              "ST-2"
+            ]
+          },
+          {
+            "id": "zero-stock-is-a-row",
+            "metric": "warehouse.low_stock",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "ST-2"
+            ]
+          },
+          {
+            "id": "unknown-age-keeps-explicit-reason",
+            "metric": "warehouse.age",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "ST-1",
+              "ST-2"
+            ],
+            "checked_fields": {
+              "ST-1": {
+                "age_bucket": null,
+                "age_reason": "AGE_SOURCE_UNCONFIRMED"
+              }
+            }
+          },
+          {
+            "id": "signed-ledger-includes-return",
+            "metric": "warehouse.movements",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "SLG-1",
+              "SLG-2"
+            ]
+          },
+          {
+            "id": "ar-native-snapshot",
+            "metric": "finance.ar_age",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "1-30|CNY": "12.30",
+              "1-30|USD": "1.30",
+              "current|CNY": "2.00"
+            },
+            "row_ids": [
+              "AR-1",
+              "AR-2",
+              "AR-3",
+              "AR-4"
+            ]
+          },
+          {
+            "id": "ar-due-includes-cutoff-day",
+            "metric": "finance.ar_due",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-02|CNY": "12.30",
+              "2026-10-02|USD": "1.30",
+              "2026-10-03|CNY": "2.00"
+            },
+            "row_ids": [
+              "AR-1",
+              "AR-2",
+              "AR-3",
+              "AR-4"
+            ]
+          },
+          {
+            "id": "ap-credit-preserves-sign",
+            "metric": "finance.ap_age",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "current|CNY": "6.75",
+              "31-60|CNY": "-0.30"
+            },
+            "row_ids": [
+              "AP-1",
+              "AP-2"
+            ]
+          },
+          {
+            "id": "ap-future-not-due",
+            "metric": "finance.ap_due",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-08-23|CNY": "-0.30"
+            },
+            "row_ids": [
+              "AP-2"
+            ]
+          },
+          {
+            "id": "unlinked-difference-is-null",
+            "metric": "finance.discrepancies",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "REC-1",
+              "REC-2"
+            ],
+            "checked_fields": {
+              "REC-2": {
+                "difference": null,
+                "reconciliation_state": "missing_link"
+              }
+            }
+          },
+          {
+            "id": "q6-gross_margin",
+            "metric": "finance.gross_margin",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "pending_confirmation",
+            "value": null,
+            "row_ids": [],
+            "reason": "Q6_FINANCE_APPROVAL_REQUIRED"
+          },
+          {
+            "id": "q6-freight_cost",
+            "metric": "finance.freight_cost",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "pending_confirmation",
+            "value": null,
+            "row_ids": [],
+            "reason": "Q6_FINANCE_APPROVAL_REQUIRED"
+          },
+          {
+            "id": "q6-budget",
+            "metric": "finance.budget",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "pending_confirmation",
+            "value": null,
+            "row_ids": [],
+            "reason": "Q6_FINANCE_APPROVAL_REQUIRED"
+          },
+          {
+            "id": "q6-tax",
+            "metric": "finance.tax",
+            "actor": "finance",
+            "operation": "summary",
+            "status": "pending_confirmation",
+            "value": null,
+            "row_ids": [],
+            "reason": "Q6_FINANCE_APPROVAL_REQUIRED"
+          },
+          {
+            "id": "channel-review-count",
+            "metric": "commerce.pending_acceptance",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": "1",
+            "row_ids": [
+              "CO-2"
+            ]
+          },
+          {
+            "id": "channel-partial-pending-dispatch",
+            "metric": "commerce.pending_dispatch",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": "1",
+            "row_ids": [
+              "CO-1"
+            ]
+          },
+          {
+            "id": "unpaid-partial-with-after-sale",
+            "metric": "commerce.fulfillment",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "CO-1",
+              "CO-2"
+            ],
+            "checked_fields": {
+              "CO-1": {
+                "payment_state": "unpaid",
+                "fulfillment": "partial",
+                "after_sale_state": "requested"
+              }
+            }
+          },
+          {
+            "id": "expired-stock-excluded",
+            "metric": "commerce.available",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "B2B|WH-A|S-BOLT-BOX|BOX": "1"
+            },
+            "row_ids": [
+              "AV-1"
+            ]
+          },
+          {
+            "id": "expired-reports-unknown",
+            "metric": "commerce.availability_changes",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "AV-1",
+              "AV-2"
+            ],
+            "checked_fields": {
+              "AV-2": {
+                "available": null,
+                "availability": "expired"
+              }
+            }
+          },
+          {
+            "id": "channel-backlog",
+            "metric": "commerce.sync_backlog",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": "1",
+            "row_ids": [
+              "SYNC-1"
+            ]
+          },
+          {
+            "id": "channel-failure-trend",
+            "metric": "commerce.sync_failures",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": {
+              "2026-10-03": "1"
+            },
+            "row_ids": [
+              "SYNC-2"
+            ]
+          },
+          {
+            "id": "channel-alerts",
+            "metric": "commerce.alerts",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "SYNC-1",
+              "SYNC-2"
+            ]
+          },
+          {
+            "id": "authorized-empty",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "empty",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "item": "S-ABSENT"
+            }
+          },
+          {
+            "id": "guest-denied",
+            "metric": "sales.funnel_orders",
+            "actor": "guest",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "role-denied",
+            "metric": "finance.ar_age",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "field-denied-before-aggregation",
+            "metric": "sales.by_customer",
+            "actor": "sales_without_price",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "derived-field-protects-source-quantity",
+            "metric": "sales.open_quantity",
+            "actor": "sales_without_fulfilled",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "cross-company-request",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "company": "C2"
+            }
+          },
+          {
+            "id": "cross-warehouse-request",
+            "metric": "warehouse.on_hand",
+            "actor": "warehouse",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "warehouse": "WH-B"
+            }
+          },
+          {
+            "id": "cross-customer-request",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "customer": "CU-B"
+            }
+          },
+          {
+            "id": "cross-supplier-request",
+            "metric": "purchase.pending",
+            "actor": "purchase",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "supplier": "SU-B"
+            }
+          },
+          {
+            "id": "cross-channel-request",
+            "metric": "commerce.pending_acceptance",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "channel": "OTHER"
+            }
+          },
+          {
+            "id": "channel-customer-isolation",
+            "metric": "commerce.fulfillment",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "customer": "CU-B"
+            }
+          },
+          {
+            "id": "explicit-export-right",
+            "metric": "sales.funnel_orders",
+            "actor": "sales_without_export",
+            "operation": "export",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "revoke-after-snapshot",
+            "metric": "sales.funnel_orders",
+            "actor": "sales_revoked",
+            "operation": "drill",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "snapshot_actor": "sales"
+          },
+          {
+            "id": "partially-revoked-export-snapshot",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "export",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": [],
+            "snapshot_actor": "sales_expanded"
+          },
+          {
+            "id": "stock-value-drill",
+            "metric": "warehouse.on_hand",
+            "actor": "warehouse",
+            "operation": "drill",
+            "status": "ok",
+            "value": {
+              "WH-A|EA": "12",
+              "WH-A|KG": "0"
+            },
+            "row_ids": [
+              "ST-1",
+              "ST-2"
+            ],
+            "checked_fields": {
+              "ST-1": {
+                "warehouse": "WH-A",
+                "on_hand": "12"
+              }
+            }
+          },
+          {
+            "id": "stock-value-export",
+            "metric": "warehouse.on_hand",
+            "actor": "warehouse",
+            "operation": "export",
+            "status": "ok",
+            "value": {
+              "WH-A|EA": "12",
+              "WH-A|KG": "0"
+            },
+            "row_ids": [
+              "ST-1",
+              "ST-2"
+            ],
+            "checked_fields": {
+              "ST-1": {
+                "warehouse": "WH-A",
+                "on_hand": "12"
+              }
+            }
+          },
+          {
+            "id": "missing-dimension-scope-denies",
+            "metric": "sales.funnel_orders",
+            "actor": "sales_no_warehouse_claim",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "drill-shares-cohort",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "drill",
+            "status": "ok",
+            "value": "3",
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "export-shares-cohort",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "export",
+            "status": "ok",
+            "value": "3",
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "auth-checked-before-q6",
+            "metric": "finance.gross_margin",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "no_permission",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "authorized-last-confirmed",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "delayed",
+            "value": "3",
+            "row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ]
+          },
+          {
+            "id": "source-down-without-snapshot",
+            "metric": "sales.funnel_orders",
+            "actor": "sales",
+            "operation": "summary",
+            "status": "source_unavailable",
+            "value": null,
+            "row_ids": []
+          },
+          {
+            "id": "expired-channel-stock-only",
+            "metric": "commerce.available",
+            "actor": "channel_operator",
+            "operation": "summary",
+            "status": "pending_confirmation",
+            "value": null,
+            "row_ids": [],
+            "filters": {
+              "sku": "S-CHAIN"
+            },
+            "reason": "AVAILABILITY_UNCONFIRMED"
+          },
+          {
+            "id": "locked-row-field-suppressed",
+            "metric": "management.exceptions",
+            "actor": "management_redacted",
+            "operation": "summary",
+            "status": "ok",
+            "value": null,
+            "row_ids": [
+              "EX-1"
+            ],
+            "confirmed_absent_fields": {
+              "EX-1": [
+                "reason"
+              ]
+            }
+          }
+        ],
+        "differences": []
+      }
+    },
+    {
+      "name": "test_pilot_api.py",
+      "command": "python3.11 -m unittest discover -s scripts -p test_pilot_api.py",
+      "exit_code": 0,
+      "duration_seconds": 0.12,
+      "cases": 4
+    },
+    {
+      "name": "test_business_api.py",
+      "command": "python3.11 -m unittest discover -s scripts -p test_business_api.py",
+      "exit_code": 0,
+      "duration_seconds": 0.05,
+      "cases": 7
+    },
+    {
+      "name": "docker-daemon",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.51
+    },
+    {
+      "name": "compose-version",
+      "command": "docker compose version",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "existing-site-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "existing-site-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.06
+    },
+    {
+      "name": "existing-site-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "duration_seconds": 0.77
+    },
+    {
+      "name": "native-reporting",
+      "command": "python3.11 scripts/phase0-validate-reporting.py",
+      "exit_code": 0,
+      "cases": {
+        "reports": [
+          "stock_balance",
+          "stock_ledger",
+          "purchase_analytics",
+          "sales_analytics",
+          "accounts_receivable",
+          "accounts_payable",
+          "general_ledger"
+        ],
+        "source": "/api/method/frappe.desk.query_report.run",
+        "checks": "Fixed native balances, signed movements, returns, cancellation, ageing and HTML print previews"
+      },
+      "duration_seconds": 0.77,
+      "results": {
+        "accounting": {
+          "accounts_payable": {
+            "invoiced": 120.0,
+            "outstanding": 60.0,
+            "paid": 60.0,
+            "party": "P0 Alternate Tool Supply",
+            "voucher_no": "ACC-PINV-2026-00002"
+          },
+          "accounts_receivable": {
+            "invoiced": 125.0,
+            "outstanding": 75.0,
+            "paid": 50.0,
+            "party": "P0 Credit Trade Customer",
+            "voucher_no": "ACC-SINV-2026-00002"
+          },
+          "general_ledger": {
+            "active_vouchers": {
+              "ACC-PAY-2026-00001": {
+                "credit": 152.0,
+                "debit": 152.0
+              },
+              "ACC-PAY-2026-00002": {
+                "credit": 60.0,
+                "debit": 60.0
+              },
+              "ACC-PAY-2026-00003": {
+                "credit": 84.0,
+                "debit": 84.0
+              },
+              "ACC-PAY-2026-00004": {
+                "credit": 50.0,
+                "debit": 50.0
+              },
+              "ACC-PINV-2026-00001": {
+                "credit": 152.0,
+                "debit": 152.0
+              },
+              "ACC-PINV-2026-00002": {
+                "credit": 120.0,
+                "debit": 120.0
+              },
+              "ACC-SINV-2026-00001": {
+                "credit": 84.0,
+                "debit": 84.0
+              },
+              "ACC-SINV-2026-00002": {
+                "credit": 125.0,
+                "debit": 125.0
+              },
+              "ACC-SINV-2026-00003": {
+                "credit": 32.5,
+                "debit": 32.5
+              },
+              "ACC-SINV-2026-00004": {
+                "credit": 32.5,
+                "debit": 32.5
+              },
+              "MAT-PRE-2026-00005": {
+                "credit": 17.5,
+                "debit": 17.5
+              }
+            },
+            "cancelled_payment": {
+              "cancelled_report_rows": 2,
+              "credit": 2.0,
+              "debit": 2.0,
+              "default_report_rows": 0,
+              "resource_rows": 4,
+              "voucher_no": "ACC-PAY-2026-00005"
+            },
+            "purchase_return": {
+              "postings": {
+                "存货 - PZH": {
+                  "credit": 17.5,
+                  "debit": 0
+                },
+                "暂估库存(已收货，未开票) - PZH": {
+                  "credit": 0,
+                  "debit": 17.5
+                }
+              },
+              "return_against": "MAT-PRE-2026-00004",
+              "voucher_no": "MAT-PRE-2026-00005"
+            }
+          }
+        },
+        "interfaces": {
+          "Accounts Payable#1": {
+            "columns": [
+              "age",
+              "bill_date",
+              "bill_no",
+              "cost_center",
+              "credit_note",
+              "currency",
+              "due_date",
+              "invoiced",
+              "outstanding",
+              "paid",
+              "party",
+              "party_account",
+              "party_type",
+              "posting_date",
+              "project",
+              "range0",
+              "range1",
+              "range2",
+              "range3",
+              "range4",
+              "range5",
+              "supplier_group",
+              "voucher_no",
+              "voucher_type"
+            ],
+            "filters": {
+              "ageing_based_on": "Due Date",
+              "company": "Phase Zero Hardware Trading Demo",
+              "range1": 30,
+              "range2": 60,
+              "range3": 90,
+              "range4": 120,
+              "report_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 2
+          },
+          "Accounts Receivable#1": {
+            "columns": [
+              "age",
+              "cost_center",
+              "credit_note",
+              "currency",
+              "customer_group",
+              "customer_primary_contact",
+              "due_date",
+              "invoiced",
+              "outstanding",
+              "paid",
+              "party",
+              "party_account",
+              "party_type",
+              "po_no",
+              "posting_date",
+              "project",
+              "range0",
+              "range1",
+              "range2",
+              "range3",
+              "range4",
+              "range5",
+              "territory",
+              "voucher_no",
+              "voucher_type"
+            ],
+            "filters": {
+              "ageing_based_on": "Due Date",
+              "company": "Phase Zero Hardware Trading Demo",
+              "range1": 30,
+              "range2": 60,
+              "range3": 90,
+              "range4": 120,
+              "report_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "General Ledger#1": {
+            "columns": [
+              "account",
+              "against",
+              "against_voucher",
+              "against_voucher_type",
+              "balance",
+              "bill_no",
+              "credit",
+              "debit",
+              "gl_entry",
+              "party",
+              "party_type",
+              "posting_date",
+              "voucher_no",
+              "voucher_subtype",
+              "voucher_type"
+            ],
+            "filters": {
+              "categorize_by": "Categorize by Voucher (Consolidated)",
+              "company": "Phase Zero Hardware Trading Demo",
+              "from_date": "2026-01-01",
+              "to_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 47
+          },
+          "Purchase Analytics#1": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "doc_type": "Purchase Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Supplier",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Purchase Analytics#2": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "stock_uom",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "doc_type": "Purchase Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Item",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Sales Analytics#1": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "curves": "select",
+              "doc_type": "Sales Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Customer",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Sales Analytics#2": {
+            "columns": [
+              "apr_2026",
+              "aug_2026",
+              "dec_2026",
+              "entity",
+              "entity_name",
+              "feb_2026",
+              "jan_2026",
+              "jul_2026",
+              "jun_2026",
+              "mar_2026",
+              "may_2026",
+              "nov_2026",
+              "oct_2026",
+              "sep_2026",
+              "stock_uom",
+              "total"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "curves": "select",
+              "doc_type": "Sales Order",
+              "from_date": "2026-01-01",
+              "range": "Monthly",
+              "to_date": "2026-12-02",
+              "tree_type": "Item",
+              "value_quantity": "Quantity"
+            },
+            "report_type": "Script Report",
+            "rows": 4
+          },
+          "Stock Balance#1": {
+            "columns": [
+              "bal_qty",
+              "bal_val",
+              "company",
+              "in_qty",
+              "in_val",
+              "item_code",
+              "item_group",
+              "item_name",
+              "opening_qty",
+              "opening_val",
+              "out_qty",
+              "out_val",
+              "reserved_stock",
+              "stock_uom",
+              "val_rate",
+              "warehouse"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "from_date": "2026-01-01",
+              "to_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 20
+          },
+          "Stock Ledger#1": {
+            "columns": [
+              "batch_no",
+              "brand",
+              "company",
+              "date",
+              "description",
+              "in_out_rate",
+              "in_qty",
+              "incoming_rate",
+              "item_code",
+              "item_group",
+              "item_name",
+              "out_qty",
+              "project",
+              "qty_after_transaction",
+              "serial_and_batch_bundle",
+              "serial_no",
+              "stock_uom",
+              "stock_value",
+              "stock_value_difference",
+              "valuation_rate",
+              "voucher_no",
+              "voucher_type",
+              "warehouse"
+            ],
+            "filters": {
+              "company": "Phase Zero Hardware Trading Demo",
+              "from_date": "2026-01-01",
+              "to_date": "2026-12-02"
+            },
+            "report_type": "Script Report",
+            "rows": 32
+          }
+        },
+        "print_previews": {
+          "ACC-SINV-2026-00002:en": {
+            "bytes": 14644,
+            "doctype": "Sales Invoice",
+            "labels": [
+              "Sales Invoice",
+              "Customer Name",
+              "Grand Total"
+            ],
+            "sha256": "1c14b3aca15c689f5fad63d7bad35915e6897f79e718e62be7d2e811968320e2"
+          },
+          "ACC-SINV-2026-00002:zh": {
+            "bytes": 14676,
+            "doctype": "Sales Invoice",
+            "labels": [
+              "销售发票",
+              "客户名称",
+              "总计"
+            ],
+            "sha256": "2e0da317df3a9a76417f702e5a9ae51e99f79c68f6fe57205a8026a091410449"
+          },
+          "PUR-ORD-2026-00001:en": {
+            "bytes": 13216,
+            "doctype": "Purchase Order",
+            "labels": [
+              "Purchase Order",
+              "Supplier Name",
+              "Grand Total"
+            ],
+            "sha256": "9d5b6a856433e75f794873ab7e29445798b0a9385951445c39ca8e13bfce04f5"
+          },
+          "PUR-ORD-2026-00001:zh": {
+            "bytes": 13277,
+            "doctype": "Purchase Order",
+            "labels": [
+              "采购订单",
+              "供应商名称",
+              "总计"
+            ],
+            "sha256": "80d0132be824f7a821a51b917d9884ac5f4079e61212b67252dae806f0ab73b2"
+          }
+        },
+        "stock": {
+          "balances": {
+            "P0-AC-GOGGLES @ P0 Main Warehouse - PZH": 12.0,
+            "P0-AC-GOGGLES @ P0 Secondary Warehouse - PZH": 3.0,
+            "P0-AC-TOOLBOX @ P0 Main Warehouse - PZH": 5.0,
+            "P0-CO-SCREW @ P0 Main Warehouse - PZH": 650.0,
+            "P0-HT-HAMMER @ P0 Main Warehouse - PZH": 28.0,
+            "P0-HT-SCREWDRIVER @ P0 Main Warehouse - PZH": 58.0
+          },
+          "voucher_row_counts": {
+            "MAT-DN-2026-00001": 1,
+            "MAT-DN-2026-00007": 1,
+            "MAT-PRE-2026-00001": 1,
+            "MAT-PRE-2026-00005": 1,
+            "MAT-RECO-2026-00001": 18,
+            "MAT-RECO-2026-00002": 1,
+            "MAT-STE-2026-00001": 2
+          }
+        },
+        "trade": {
+          "purchase_by_item": {
+            "P0-CO-SCREW": 100.0,
+            "P0-HT-HAMMER": 4.0,
+            "P0-HT-SCREWDRIVER": 10.0
+          },
+          "purchase_by_supplier": {
+            "P0 Alternate Tool Supply": 10.0,
+            "P0 General Hardware Supply": 4.0,
+            "P0 Specialty Consumables Supply": 2.0
+          },
+          "sales_by_customer": {
+            "P0 Credit Trade Customer": 5.0,
+            "P0 Repeat Trade Customer": 1.0,
+            "P0 Standard Retail Customer": 2.0
+          },
+          "sales_by_item": {
+            "P0-CO-SCREW": 50.0,
+            "P0-HT-PLIERS": 2.0,
+            "P0-HT-TAPE": 5.0
+          }
+        }
+      }
+    },
+    {
+      "name": "native-report-access",
+      "command": "python3.11 scripts/phase0-validate-output.py --reports-only",
+      "exit_code": 0,
+      "duration_seconds": 2.84,
+      "results": [
+        {
+          "report": "Stock Balance",
+          "actor": "stock_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Stock Ledger",
+          "actor": "stock_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Purchase Analytics",
+          "actor": "purchase_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Sales Analytics",
+          "actor": "sales_manager",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Accounts Receivable",
+          "actor": "finance_reviewer",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "Accounts Payable",
+          "actor": "finance_reviewer",
+          "rows": 0,
+          "cross_company": "EMPTY"
+        },
+        {
+          "report": "General Ledger",
+          "actor": "finance_reviewer",
+          "rows": 3,
+          "cross_company": "EMPTY"
+        }
+      ]
+    },
+    {
+      "name": "git-diff",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "batch-2-source-whitespace",
+      "command": "git read-tree HEAD; git add -- docs/EXPANSION_METRICS.md phase0/expansion/metrics.registry.json phase0/expansion/metrics.fixtures.json scripts/validate-expansion-metrics.py scripts/validate-expansion-batch.py; git diff --cached --check",
+      "environment": "isolated temporary GIT_INDEX_FILE",
+      "exit_code": 0,
+      "duration_seconds": 0.04
+    }
+  ],
+  "differences": [],
+  "coverage_limits": [
+    "Batch 2 fixture assertions exercise the contract without Frappe or a production read engine.",
+    "Native report and native role checks run separately on the existing Batch 1 site.",
+    "Extension adapter comparison, live authorization/revocation, real exports and browser checks are later batches.",
+    "Q4 role mapping and Q6 financial definitions require business confirmation."
+  ],
+  "finished_at": "2026-12-01T18:36:39.905550+00:00",
+  "execution_notes": {
+    "baseline_note": "Reused the existing Batch 1 containers and matching named volumes without rebuilding or initializing a site.",
+    "runtime_probes": [
+      {
+        "command": "curl -fsS --max-time 5 http://127.0.0.1:61256/api/method/ping",
+        "exit_code": 7,
+        "result": "Previous dynamic port no longer bound"
+      },
+      {
+        "command": "docker ps -a --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0",
+        "exit_code": 1,
+        "result": "Local Docker daemon socket initially unavailable"
+      },
+      {
+        "command": "open -gj -a Docker",
+        "exit_code": 0,
+        "result": "Started Docker Desktop in background"
+      },
+      {
+        "command": "curl -fsS --max-time 5 http://127.0.0.1:65468/api/method/ping",
+        "exit_code": 0,
+        "result": "Existing project's newly assigned loopback port returned pong"
+      }
+    ],
+    "initial_fixture_iterations": [
+      {
+        "command": "python3.11 scripts/validate-expansion-metrics.py",
+        "exit_code": 1,
+        "result": "Fixture expected noncanonical row ID order. Fixed expected ordering."
+      },
+      {
+        "command": "python3.11 scripts/validate-expansion-metrics.py",
+        "exit_code": 1,
+        "result": "Unknown purchase due date was omitted from fixture. Fixed explicit null for drill data."
+      },
+      {
+        "command": "python3 scripts/validate-expansion-batch.py --batch 2",
+        "exit_code": 0,
+        "result": "Initial 41 metrics and 64 fixtures passed, followed by the final run above."
+      }
+    ]
+  }
+}

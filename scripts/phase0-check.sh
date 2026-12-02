@@ -4,6 +4,10 @@ set -eu
 
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 compose_file="$project_root/phase0/compose.yaml"
+base_url="http://localhost:${PHASE0_CHECK_PORT:-8080}"
+case "${PHASE0_CHECK_PORT:-8080}" in
+  *[!0-9]*) echo "ERROR: PHASE0_CHECK_PORT must be numeric" >&2; exit 1 ;;
+esac
 
 docker info >/dev/null
 docker compose -f "$compose_file" config --quiet
@@ -35,7 +39,7 @@ printf '%s\n' "$versions"
 printf '%s\n' "$versions" | grep -Eq '^erpnext 16\.'
 printf '%s\n' "$versions" | grep -Eq '^frappe 16\.'
 
-response=$(curl --fail --silent --show-error --max-time 10 http://localhost:8080/api/method/ping)
+response=$(curl --fail --silent --show-error --max-time 10 "$base_url/api/method/ping")
 printf '%s\n' "$response" | grep -q '"message":"pong"'
 
-echo "OK: ERPNext v16 Phase 0 site is healthy at http://localhost:8080"
+echo "OK: ERPNext v16 Phase 0 site is healthy at $base_url"

@@ -3,13 +3,21 @@ project: ERPNext-agent
 status: active
 current_phase: Phase 0
 current_task: P0 - awaiting client inputs (Q4 roles/headcount, Q6 finance rules, Q7 English source-order samples) for W4 UAT, N-3/N-5, and 2B
-last_updated: 2026-11-25
-updated_by: Antigravity
+last_updated: 2026-12-02
+updated_by: Codex
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-02 扩展合成预览候选交接
+
+- 计划基线为 `55fc1dda50e525c14b3274b2fbaceaf84485868d`。扩展候选位于 `feat/erp-expansion`，涵盖岗位看板与报表、实时工作台、内部电商、合成 B2B 和离线规则对照。继续使用 ERPNext 的原生审批、提交、库存、总账与财税；桥接只写原生销售订单草稿，W6 保持两类原生出入库草稿契约。
+- [候选清单](EXPANSION_PREVIEW_CANDIDATE.md)索引 18 批证据、范围和真实输入责任。[运行说明](EXPANSION_PREVIEW_RUNBOOK.md)记录隔离站启动、入口、停用和回切。Batch 18 在 Batch 1 的原站及四个卷完成 Python/Node、W6、原生报表和双语预览、角色与撤权、原生实时和 B2B 浏览器回归。实际退出码、用例和环境见[Batch 18](../phase0/evidence/erp-expansion/batch-18.json)。
+- [Batch 15](../phase0/evidence/erp-expansion/batch-15.json)记录 B2B 浏览器 12 项及内部电商浏览器回归 15 项。[Batch 17](../phase0/evidence/erp-expansion/batch-17.json)留存 1 条已标记 `NATIVE_SALES_ORDER_MISSING` 的早期合成草稿差异，最终恢复业务字段差异为 0。
+- 主工作区的对账单转表格与全站语言切换仍有独立本地改动，尚未找到可纳入的独立归档。待独立归档并获准后，对挂钩、角色、工作台和 API 交集做兼容复验。
+- 调度器核对本地候选、账本和工作会话退出后按本轮授权推送，并核对远端完整 SHA。项目 P0 队列继续等待 Q4 岗位与人数、Q6 财务口径和 Q7 英文原单。真实渠道、M1、A1、业务 UAT 和生产发布仍按正式准入推进。
 
 ### 2026-11-25 1A 报价取价建议引擎与最低售价提示验收
 

@@ -1,0 +1,1123 @@
+{
+  "batch": 5,
+  "started_at": "2026-12-01T19:34:02.224518+00:00",
+  "gate": {
+    "command": "python3 scripts/validate-expansion-batch.py --batch 5",
+    "exit_code": 0,
+    "duration_seconds": 29.63
+  },
+  "baseline": {
+    "expected_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d",
+    "prerequisites": [
+      "phase0/evidence/erp-expansion/batch-1.json",
+      "phase0/evidence/erp-expansion/batch-2.json",
+      "phase0/evidence/erp-expansion/batch-3.json",
+      "phase0/evidence/erp-expansion/batch-4.json"
+    ],
+    "actual_sha": "55fc1dda50e525c14b3274b2fbaceaf84485868d"
+  },
+  "environment": {
+    "platform": "Darwin arm64",
+    "gate_python": "3.13.12",
+    "node": "v22.23.1",
+    "validation_python": "Python 3.13.12",
+    "docker_engine": "29.5.2",
+    "docker_compose": "Docker Compose version v5.1.3",
+    "compose_project": "erp_expansion_b1_cf0dc74807c0",
+    "image": "erpnext-phase0-zh:erp-expansion-b1-cf0dc74807c0",
+    "site": "frontend",
+    "base_url": "http://127.0.0.1:50991",
+    "reused_volumes": [
+      "erp_expansion_b1_cf0dc74807c0_db-data",
+      "erp_expansion_b1_cf0dc74807c0_logs",
+      "erp_expansion_b1_cf0dc74807c0_redis-queue-data",
+      "erp_expansion_b1_cf0dc74807c0_sites"
+    ],
+    "apps": [
+      "erpnext 16.33.0  ()",
+      "erpnext_zh 0.1.1  ()",
+      "frappe 16.31.0  ()",
+      "hardware_erp 0.1.0  ()"
+    ],
+    "browser": "Chrome/158.0.8127.37"
+  },
+  "entrypoints": {
+    "desk_sales_view": "/desk/hardware-workbench?panel=sales_analytics",
+    "desk_purchase_view": "/desk/hardware-workbench?panel=purchase_analytics",
+    "synthetic_sales_view": "/expansion-sales",
+    "synthetic_purchase_view": "/expansion-purchase",
+    "synthetic_launch_sales": "python3.11 scripts/phase0-pilot-api.py --reports-actor sales",
+    "synthetic_launch_purchase": "python3.11 scripts/phase0-pilot-api.py --reports-actor purchase",
+    "report_query_api": "POST /api/business/v1/reports/query",
+    "panel_ids": [
+      "sales_analytics",
+      "purchase_analytics"
+    ]
+  },
+  "files": [
+    "phase0/expansion/metrics.registry.json",
+    "apps/erpnext_zh/erpnext_zh/workbench.py",
+    "apps/erpnext_zh/erpnext_zh/public/js/workbench.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.css",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/i18n.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/charts.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/panel_registry.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.js",
+    "apps/erpnext_zh/erpnext_zh/public/expansion/synthetic_home.html",
+    "scripts/phase0-pilot-api.py",
+    "scripts/test_expansion_dashboard.js",
+    "scripts/test_expansion_workbench.py",
+    "scripts/validate-expansion-batch5-browser.js",
+    "scripts/validate-expansion-batch.py",
+    "phase0/evidence/erp-expansion/batch-5.json",
+    "BATCH_STATUS.json"
+  ],
+  "checks": [
+    {
+      "name": "git-head",
+      "command": "git rev-parse HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "node-version",
+      "command": "node --version",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    },
+    {
+      "name": "js-syntax-i18n",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/i18n.js",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "js-syntax-report_client",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/report_client.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-charts",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/charts.js",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "js-syntax-panel_registry",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/panel_registry.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-dashboard",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-workbench",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/js/workbench.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "js-syntax-validate-expansion-batch5-browser",
+      "command": "node --check scripts/validate-expansion-batch5-browser.js",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "node-unit",
+      "command": "node --test scripts/test_phase0_form_display.js scripts/test_expansion_dashboard.js",
+      "exit_code": 0,
+      "duration_seconds": 0.09,
+      "cases": 11
+    },
+    {
+      "name": "venv",
+      "command": "python3 -m venv <private-run-dir>/venv",
+      "exit_code": 0,
+      "duration_seconds": 1.05
+    },
+    {
+      "name": "python-version",
+      "command": "<private-run-dir>/venv/bin/python --version",
+      "exit_code": 0,
+      "duration_seconds": 0.0
+    },
+    {
+      "name": "python-requirements",
+      "command": "<private-run-dir>/venv/bin/python -m pip install -r phase0/localization/requirements.txt",
+      "exit_code": 0,
+      "duration_seconds": 2.31
+    },
+    {
+      "name": "python-compile",
+      "command": "<private-run-dir>/venv/bin/python -m compileall -q apps scripts",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "python-unit",
+      "command": "<private-run-dir>/venv/bin/python -m unittest discover -s scripts -p 'test_*.py'",
+      "exit_code": 0,
+      "duration_seconds": 0.18,
+      "cases": 64
+    },
+    {
+      "name": "metric-contract",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-metrics.py",
+      "exit_code": 0,
+      "duration_seconds": 0.02,
+      "summary": {
+        "metric_count": 41,
+        "fixture_count": 65,
+        "permission_denials": 15
+      }
+    },
+    {
+      "name": "synthetic-report-runtime",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-reports.py synthetic",
+      "exit_code": 0,
+      "duration_seconds": 0.1,
+      "summary": {
+        "fixture_count": 65,
+        "extra_cases": 14
+      }
+    },
+    {
+      "name": "docker-daemon",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.11
+    },
+    {
+      "name": "compose-version",
+      "command": "docker compose version",
+      "exit_code": 0,
+      "duration_seconds": 0.03
+    },
+    {
+      "name": "existing-site-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_expansion_b1_cf0dc74807c0 --format '{{.Name}}'",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "load-workbench-overlay",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml up -d --no-deps --no-build --force-recreate backend frontend",
+      "exit_code": 0,
+      "duration_seconds": 2.66
+    },
+    {
+      "name": "clear-cache",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml exec -T backend bench --site frontend clear-cache",
+      "exit_code": 0,
+      "duration_seconds": 1.22
+    },
+    {
+      "name": "existing-site-port",
+      "command": "docker compose -p erp_expansion_b1_cf0dc74807c0 -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compose.workbench.yaml -f phase0/expansion/compose.batch-1.yaml -f phase0/expansion/compose.batch-3.yaml -f phase0/expansion/compose.batch-4.yaml port frontend 8080",
+      "exit_code": 0,
+      "duration_seconds": 0.06
+    },
+    {
+      "name": "wait-for-ping",
+      "command": "curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 http://127.0.0.1:50991/api/method/ping",
+      "exit_code": 0,
+      "duration_seconds": 0.07
+    },
+    {
+      "name": "existing-site-health",
+      "command": "./scripts/phase0-check.sh",
+      "exit_code": 0,
+      "duration_seconds": 0.84
+    },
+    {
+      "name": "native-workbench-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-workbench.py",
+      "exit_code": 0,
+      "duration_seconds": 7.24,
+      "results": [
+        "PASS guest rejected",
+        "PASS purchase: 9 entries, 3 authorized recent documents",
+        "PASS purchase_manager: 14 entries, 8 authorized recent documents",
+        "PASS sales: 9 entries, 3 authorized recent documents",
+        "PASS sales_manager: 14 entries, 7 authorized recent documents",
+        "PASS stock: 18 entries, 12 authorized recent documents",
+        "PASS stock_manager: 21 entries, 12 authorized recent documents",
+        "PASS finance: 21 entries, 12 authorized recent documents",
+        "PASS finance_reviewer: 28 entries, 12 authorized recent documents",
+        "PASS owner: 25 entries, 12 authorized recent documents"
+      ]
+    },
+    {
+      "name": "w6-native-regression",
+      "command": "<private-run-dir>/venv/bin/python scripts/phase0-validate-w6-adapter.py",
+      "exit_code": 0,
+      "duration_seconds": 2.75,
+      "results": [
+        "PASS 1: guest rejected with 401",
+        "PASS 2: missing CSRF rejected (400)",
+        "PASS 3: native role permissions enforced (sales 403, stock_manager read-only)",
+        "PASS 4-7: PR & DN create/read/update, concurrent replay, conflict, stale revision, zero SLE/GL, 404 isolation",
+        "PASS 8: out-of-scope warehouse rejected with 403 and hidden from options",
+        "PASS 9: /w6-entry hosted page renders with CSRF token",
+        "PASS 10: DEC-020 job-view preset config drives both entry-options and server-side 403 lock",
+        "ALL W6 ADAPTER CHECKS PASSED on http://127.0.0.1:50991"
+      ]
+    },
+    {
+      "name": "native-report-runtime",
+      "command": "<private-run-dir>/venv/bin/python scripts/validate-expansion-reports.py native",
+      "exit_code": 0,
+      "duration_seconds": 1.33,
+      "summary": {
+        "cases": [
+          "native-anonymous",
+          "native-role",
+          "native-page-drill-export",
+          "native-summary",
+          "native-cache-user",
+          "native-fixed-signed-transfer",
+          "native-standard-report-parity",
+          "native-revoked-summary",
+          "native-revoked-drill",
+          "native-revoked-export",
+          "native-cross-warehouse",
+          "native-filter-before-page",
+          "native-restored-permissions"
+        ],
+        "row_count": 3
+      }
+    },
+    {
+      "name": "browser-e2e",
+      "command": "node scripts/validate-expansion-batch5-browser.js --native-url http://127.0.0.1:50991 --python <private-run-dir>/venv/bin/python --screenshots-dir <private-run-dir>/screenshots",
+      "exit_code": 0,
+      "duration_seconds": 9.14,
+      "results": {
+        "browser": "Chrome/158.0.8127.37",
+        "screenshots_dir": "<private-run-dir>/screenshots",
+        "screenshots": [
+          "<private-run-dir>/screenshots/synthetic-sales-desktop.png",
+          "<private-run-dir>/screenshots/synthetic-sales-mobile.png",
+          "<private-run-dir>/screenshots/synthetic-purchase-desktop.png",
+          "<private-run-dir>/screenshots/synthetic-purchase-mobile.png",
+          "<private-run-dir>/screenshots/native-sales-desktop.png",
+          "<private-run-dir>/screenshots/native-purchase-desktop.png"
+        ],
+        "cases": [
+          {
+            "id": "synthetic-sales-desktop",
+            "status": "pass",
+            "viewport": "1280x720",
+            "entrypoint": "/expansion-sales",
+            "tabs": [
+              "sales_analytics"
+            ],
+            "svg_counts": {
+              "funnel": 3,
+              "customer": 2,
+              "item": 2,
+              "open": 3,
+              "returns": 1
+            },
+            "partial_delivery_row": [
+              "SL-1",
+              "SO-1",
+              "2026-10-02",
+              "CU-A",
+              "S-BOLT",
+              "部分发货 (partial)",
+              "10",
+              "4",
+              "6",
+              "EA"
+            ],
+            "cross_period_row": [
+              "SL-11",
+              "SO-10",
+              "2026-10-01",
+              "CU-A",
+              "S-BOLT",
+              "待发货 (pending)",
+              "10",
+              "0",
+              "10",
+              "EA"
+            ],
+            "overflow_x": 0
+          },
+          {
+            "id": "synthetic-sales-chart-drill-export-equality",
+            "status": "pass",
+            "metrics_verified": 9,
+            "funnel_table": [
+              [
+                "同批有效订单",
+                "3",
+                "单",
+                "100.0%"
+              ],
+              [
+                "已有出库（含部分）",
+                "2",
+                "单",
+                "66.7%"
+              ],
+              [
+                "授权行全部出库",
+                "1",
+                "单",
+                "33.3%"
+              ]
+            ],
+            "customer_table": [
+              [
+                "CU-A",
+                "12.60",
+                "CNY",
+                "钻取明细"
+              ],
+              [
+                "CU-A",
+                "2.55",
+                "USD",
+                "钻取明细"
+              ]
+            ],
+            "item_table": [
+              [
+                "S-BOLT",
+                "13",
+                "EA",
+                "钻取明细"
+              ],
+              [
+                "S-CHAIN",
+                "1",
+                "KG",
+                "钻取明细"
+              ]
+            ]
+          },
+          {
+            "id": "synthetic-sales-source-doc-and-return-path",
+            "status": "pass",
+            "traced_docs": [
+              "SO-1",
+              "SO-2",
+              "SO-3",
+              "DL-1"
+            ],
+            "return_path": "/expansion-sales"
+          },
+          {
+            "id": "synthetic-sales-mobile-390x844",
+            "status": "pass",
+            "innerWidth": 390,
+            "scrollWidth": 390,
+            "overflowX": 0,
+            "kpiColumns": 1
+          },
+          {
+            "id": "synthetic-purchase-desktop",
+            "status": "pass",
+            "viewport": "1280x720",
+            "entrypoint": "/expansion-purchase",
+            "tabs": [
+              "purchase_analytics"
+            ],
+            "svg_counts": {
+              "pending": 3,
+              "on_time_line": 1,
+              "lead_time": 1,
+              "returns": 1
+            },
+            "overdue_partial_row": [
+              "PL-1",
+              "PO-1",
+              "2026-10-01",
+              "SU-A",
+              "S-BOLT",
+              "已逾期 (overdue)",
+              "2026-10-02",
+              "10",
+              "4",
+              "6",
+              "EA"
+            ],
+            "unknown_due_row": [
+              "PL-6",
+              "PO-6",
+              "2026-10-03",
+              "SU-A",
+              "S-BOLT",
+              "日期未知 (unknown)",
+              "—",
+              "1",
+              "0",
+              "1",
+              "EA"
+            ],
+            "overflow_x": 0
+          },
+          {
+            "id": "synthetic-purchase-chart-drill-export-equality",
+            "status": "pass",
+            "metrics_verified": 5,
+            "pending_table": [
+              [
+                "已逾期 (overdue)",
+                "6",
+                "EA",
+                "钻取明细"
+              ],
+              [
+                "未来待到 (future)",
+                "3",
+                "EA",
+                "钻取明细"
+              ],
+              [
+                "日期未知 (unknown)",
+                "1",
+                "EA",
+                "钻取明细"
+              ]
+            ],
+            "on_time_table": [
+              [
+                "到货准时率 (比率)",
+                "2026-10-02",
+                "0.333333",
+                "比率"
+              ],
+              [
+                "到货准时率 (比率)",
+                "2026-10-03",
+                "1",
+                "比率"
+              ]
+            ],
+            "lead_time_table": [
+              [
+                "SU-A",
+                "1.333333",
+                "天",
+                "钻取明细"
+              ]
+            ]
+          },
+          {
+            "id": "synthetic-purchase-source-doc-and-return-path",
+            "status": "pass",
+            "traced_docs": [
+              "PO-1",
+              "RL-1"
+            ],
+            "return_path": "/expansion-purchase"
+          },
+          {
+            "id": "synthetic-purchase-mobile-390x844",
+            "status": "pass",
+            "innerWidth": 390,
+            "scrollWidth": 390,
+            "overflowX": 0,
+            "kpiColumns": 1
+          },
+          {
+            "id": "synthetic-permission-management",
+            "status": "pass",
+            "tabs": [
+              "management_home",
+              "warehouse_native_home",
+              "sales_analytics",
+              "purchase_analytics"
+            ],
+            "deniedStatus": "",
+            "okStatus": "",
+            "funnelStates": [],
+            "exportBtns": 7
+          },
+          {
+            "id": "synthetic-permission-sales_without_price",
+            "status": "pass",
+            "tabs": [
+              "sales_analytics"
+            ],
+            "deniedStatus": "no_permission",
+            "okStatus": "ok",
+            "funnelStates": [
+              [
+                "sales.funnel_orders",
+                "ok"
+              ],
+              [
+                "sales.funnel_any_delivery",
+                "ok"
+              ],
+              [
+                "sales.funnel_full_delivery",
+                "ok"
+              ]
+            ],
+            "exportBtns": 12
+          },
+          {
+            "id": "synthetic-permission-sales_without_fulfilled",
+            "status": "pass",
+            "tabs": [
+              "sales_analytics"
+            ],
+            "deniedStatus": "no_permission",
+            "okStatus": "",
+            "funnelStates": [
+              [
+                "sales.funnel_orders",
+                "ok"
+              ],
+              [
+                "sales.funnel_any_delivery",
+                "no_permission"
+              ],
+              [
+                "sales.funnel_full_delivery",
+                "no_permission"
+              ]
+            ],
+            "exportBtns": 8
+          },
+          {
+            "id": "synthetic-permission-sales_without_export",
+            "status": "pass",
+            "tabs": [
+              "sales_analytics"
+            ],
+            "deniedStatus": "",
+            "okStatus": "",
+            "funnelStates": [
+              [
+                "sales.funnel_orders",
+                "ok"
+              ],
+              [
+                "sales.funnel_any_delivery",
+                "ok"
+              ],
+              [
+                "sales.funnel_full_delivery",
+                "ok"
+              ]
+            ],
+            "exportBtns": 0
+          },
+          {
+            "id": "synthetic-permission-warehouse",
+            "status": "pass",
+            "tabs": [
+              "warehouse_native_home"
+            ],
+            "deniedStatus": "",
+            "okStatus": "",
+            "funnelStates": [],
+            "exportBtns": 3
+          },
+          {
+            "id": "native-desk-sales-panel",
+            "status": "pass",
+            "banner": "原生接口模式数据模式：原生接口模式。当前仅「库存流水」接入 ERPNext 实站原生数据；其余经营与扩展指标尚未接入原生数据源，不作为真实业务数据呈现。",
+            "tabs": [
+              "sales_analytics"
+            ],
+            "hiddenNote": "以下面板因岗位权限未展示：经营首页 / 库存流水概览 / 采购履约看板",
+            "syntheticOnlyCount": 11,
+            "hasNativeMenu": true,
+            "hasSalesCard": true,
+            "disclosedStock": false,
+            "overflowX": 0,
+            "mobile_overflow_x": 0
+          },
+          {
+            "id": "native-desk-purchase-panel",
+            "status": "pass",
+            "banner": "原生接口模式数据模式：原生接口模式。当前仅「库存流水」接入 ERPNext 实站原生数据；其余经营与扩展指标尚未接入原生数据源，不作为真实业务数据呈现。",
+            "tabs": [
+              "purchase_analytics"
+            ],
+            "hiddenNote": "以下面板因岗位权限未展示：经营首页 / 库存流水概览 / 销售分析看板",
+            "syntheticOnlyCount": 10,
+            "hasNativeMenu": true,
+            "hasPurchaseCard": true,
+            "disclosedStock": false,
+            "overflowX": 0,
+            "mobile_overflow_x": 0
+          },
+          {
+            "id": "native-desk-stock-regression",
+            "status": "pass",
+            "tabs": [
+              "warehouse_native_home"
+            ],
+            "verified_item": "P0-AC-GOGGLES"
+          },
+          {
+            "id": "native-desk-finance-isolation",
+            "status": "pass",
+            "tabs": [],
+            "noPermCount": 1
+          }
+        ],
+        "equality_checks": [
+          {
+            "metric": "sales.funnel_orders",
+            "snapshot_id": "2077c3949c63424a9e5cb81534705928",
+            "summary_value": "3",
+            "drill_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ],
+            "export_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ],
+            "source_docs": [
+              "SO-1",
+              "SO-2",
+              "SO-5"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.funnel_any_delivery",
+            "snapshot_id": "8a408523d51a43fe99ad1ba27cb3ad2b",
+            "summary_value": "2",
+            "drill_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3"
+            ],
+            "export_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3"
+            ],
+            "source_docs": [
+              "SO-1",
+              "SO-2"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.funnel_full_delivery",
+            "snapshot_id": "cef2e9d94b124ab1999f964fa837c911",
+            "summary_value": "1",
+            "drill_row_ids": [
+              "SL-2",
+              "SL-3"
+            ],
+            "export_row_ids": [
+              "SL-2",
+              "SL-3"
+            ],
+            "source_docs": [
+              "SO-2"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.cancelled",
+            "snapshot_id": "7888ca1c8484414c9f4bf2fb862ef0a9",
+            "summary_value": "1",
+            "drill_row_ids": [
+              "SL-4"
+            ],
+            "export_row_ids": [
+              "SL-4"
+            ],
+            "source_docs": [
+              "SO-3"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.returns",
+            "snapshot_id": "7f7c08b360134160aa4d463205e04ad3",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "business_date": "2026-10-03",
+                  "uom": "EA"
+                },
+                "value": "1"
+              }
+            ],
+            "drill_row_ids": [
+              "DL-2"
+            ],
+            "export_row_ids": [
+              "DL-2"
+            ],
+            "source_docs": [
+              "DL-1"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.by_customer",
+            "snapshot_id": "09f0bd3eafd244f29be2b29e3e224c63",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "customer": "CU-A",
+                  "currency": "CNY"
+                },
+                "value": "12.60"
+              },
+              {
+                "dimensions": {
+                  "customer": "CU-A",
+                  "currency": "USD"
+                },
+                "value": "2.55"
+              }
+            ],
+            "drill_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ],
+            "export_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ],
+            "source_docs": [
+              "SO-1",
+              "SO-2",
+              "SO-5"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.by_item",
+            "snapshot_id": "0001c18c9f0a414c8c17d4e532d4748a",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "item": "S-BOLT",
+                  "uom": "EA"
+                },
+                "value": "13"
+              },
+              {
+                "dimensions": {
+                  "item": "S-CHAIN",
+                  "uom": "KG"
+                },
+                "value": "1"
+              }
+            ],
+            "drill_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ],
+            "export_row_ids": [
+              "SL-1",
+              "SL-2",
+              "SL-3",
+              "SL-6"
+            ],
+            "source_docs": [
+              "SO-1",
+              "SO-2",
+              "SO-5"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.open_quantity",
+            "snapshot_id": "f0b9f2b1b40f4a8fa7b705b61905611d",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "order_fulfillment": "partial",
+                  "uom": "EA"
+                },
+                "value": "6"
+              },
+              {
+                "dimensions": {
+                  "order_fulfillment": "pending",
+                  "uom": "EA"
+                },
+                "value": "10"
+              },
+              {
+                "dimensions": {
+                  "order_fulfillment": "pending",
+                  "uom": "KG"
+                },
+                "value": "1"
+              }
+            ],
+            "drill_row_ids": [
+              "SL-1",
+              "SL-11",
+              "SL-6"
+            ],
+            "export_row_ids": [
+              "SL-1",
+              "SL-11",
+              "SL-6"
+            ],
+            "source_docs": [
+              "SO-1",
+              "SO-10",
+              "SO-5"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "sales.collections",
+            "snapshot_id": "d8f5aa2182e345cfb158a8eaccf798b9",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "currency": "CNY"
+                },
+                "value": "5.00"
+              }
+            ],
+            "drill_row_ids": [
+              "PAY-1"
+            ],
+            "export_row_ids": [
+              "PAY-1"
+            ],
+            "source_docs": [
+              "PAY-1"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "purchase.pending",
+            "snapshot_id": "b8bf83fc16424a9aa38ca1e8a4626ac8",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "due_bucket": "future",
+                  "uom": "EA"
+                },
+                "value": "3"
+              },
+              {
+                "dimensions": {
+                  "due_bucket": "overdue",
+                  "uom": "EA"
+                },
+                "value": "6"
+              },
+              {
+                "dimensions": {
+                  "due_bucket": "unknown",
+                  "uom": "EA"
+                },
+                "value": "1"
+              }
+            ],
+            "drill_row_ids": [
+              "PL-1",
+              "PL-5",
+              "PL-6"
+            ],
+            "export_row_ids": [
+              "PL-1",
+              "PL-5",
+              "PL-6"
+            ],
+            "source_docs": [
+              "PO-1",
+              "PO-5",
+              "PO-6"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "purchase.on_time",
+            "snapshot_id": "4577a87ee9094ba181932b28971193f4",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "due_date": "2026-10-02"
+                },
+                "value": "0.333333"
+              },
+              {
+                "dimensions": {
+                  "due_date": "2026-10-03"
+                },
+                "value": "1"
+              }
+            ],
+            "drill_row_ids": [
+              "PL-1",
+              "PL-2",
+              "PL-3",
+              "PL-7"
+            ],
+            "export_row_ids": [
+              "PL-1",
+              "PL-2",
+              "PL-3",
+              "PL-7"
+            ],
+            "source_docs": [
+              "PO-1",
+              "PO-2",
+              "PO-3",
+              "PO-7"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "purchase.lead_time",
+            "snapshot_id": "ab969f08c44e4a6cafeeb8e5be644675",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "supplier": "SU-A"
+                },
+                "value": "1.333333"
+              }
+            ],
+            "drill_row_ids": [
+              "PL-2",
+              "PL-3",
+              "PL-7"
+            ],
+            "export_row_ids": [
+              "PL-2",
+              "PL-3",
+              "PL-7"
+            ],
+            "source_docs": [
+              "PO-2",
+              "PO-3",
+              "PO-7"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "purchase.returns",
+            "snapshot_id": "8000b797a51c4c009dea8d878d5047aa",
+            "summary_value": [
+              {
+                "dimensions": {
+                  "business_date": "2026-10-03",
+                  "uom": "EA"
+                },
+                "value": "1"
+              }
+            ],
+            "drill_row_ids": [
+              "RL-2"
+            ],
+            "export_row_ids": [
+              "RL-2"
+            ],
+            "source_docs": [
+              "RL-1"
+            ],
+            "equal": true
+          },
+          {
+            "metric": "purchase.exceptions",
+            "snapshot_id": "128de7154c7d4ae28f5c9bc98b4b2025",
+            "summary_value": null,
+            "drill_row_ids": [
+              "PL-1",
+              "PL-6"
+            ],
+            "export_row_ids": [
+              "PL-1",
+              "PL-6"
+            ],
+            "source_docs": [
+              "PO-1",
+              "PO-6"
+            ],
+            "equal": true
+          }
+        ],
+        "console_errors": [],
+        "page_errors": [],
+        "expected_isolated_socketio_errors": 4
+      }
+    },
+    {
+      "name": "worktree-diff-check",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "temporary-source-index",
+      "command": "git read-tree HEAD",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "temporary-index-scope",
+      "command": "git add -- phase0/expansion/metrics.registry.json apps/erpnext_zh/erpnext_zh/workbench.py apps/erpnext_zh/erpnext_zh/public/js/workbench.js apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.css apps/erpnext_zh/erpnext_zh/public/expansion/i18n.js apps/erpnext_zh/erpnext_zh/public/expansion/charts.js apps/erpnext_zh/erpnext_zh/public/expansion/panel_registry.js apps/erpnext_zh/erpnext_zh/public/expansion/dashboard.js apps/erpnext_zh/erpnext_zh/public/expansion/synthetic_home.html scripts/phase0-pilot-api.py scripts/test_expansion_dashboard.js scripts/test_expansion_workbench.py scripts/validate-expansion-batch5-browser.js scripts/validate-expansion-batch.py",
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "name": "source-whitespace-check",
+      "command": "git diff --cached --check",
+      "exit_code": 0,
+      "duration_seconds": 0.01
+    }
+  ],
+  "differences": [],
+  "equality_summary": {
+    "checked_metrics": 14,
+    "all_equal": true,
+    "sales_metrics": [
+      "sales.funnel_orders",
+      "sales.funnel_any_delivery",
+      "sales.funnel_full_delivery",
+      "sales.cancelled",
+      "sales.returns",
+      "sales.by_customer",
+      "sales.by_item",
+      "sales.open_quantity",
+      "sales.collections"
+    ],
+    "purchase_metrics": [
+      "purchase.pending",
+      "purchase.on_time",
+      "purchase.lead_time",
+      "purchase.returns",
+      "purchase.exceptions"
+    ]
+  },
+  "coverage_limits": [
+    "On the live isolated ERPNext site, only warehouse.movements is connected to live ERPNext data; sales.* and purchase.* metrics keep explicit synthetic-only markers in native Desk and are verified end-to-end in Synthetic Preview Mode.",
+    "Inventory and Finance dashboard panels belong to Batch 6 via the declarative panel_registry API.",
+    "Real-time push refresh SLO (p95 <= 5s) and reconnect recovery belong to Batches 7 and 8.",
+    "Q4 role matrix and Q6 financial calculation definitions remain open external inputs."
+  ],
+  "finished_at": "2026-12-01T19:34:31.855891+00:00"
+}

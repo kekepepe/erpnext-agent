@@ -1,0 +1,6 @@
+# Apply to the existing Batch 1 disposable project alongside Batch 3/4/7/8/9 overlays.
+# Exposes the standalone /b2b-order website route without rebuilding the Batch 1 image.
+services:
+  backend:
+    volumes:
+      - ../apps/erpnext_zh/erpnext_zh/www:/home/frappe/frappe-bench/apps/erpnext_zh/erpnext_zh/www:ro

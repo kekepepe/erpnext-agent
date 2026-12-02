@@ -12,10 +12,11 @@ def load(name,path):
  s=importlib.util.spec_from_file_location(name,ROOT/path);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--archived-c0', action='store_true', help='Verify the original C0 saved templates on the C0 rollback clone only');p.add_argument('--output-dir',default='/private/tmp/p09-output');args=p.parse_args()
- out=Path(args.output_dir).resolve()
- if out==ROOT or ROOT in out.parents:raise ValueError('Runtime PDFs must remain outside public repository')
- out.mkdir(parents=True,exist_ok=True)
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--archived-c0', action='store_true', help='Verify the original C0 saved templates on the C0 rollback clone only');p.add_argument('--output-dir',default='/private/tmp/p09-output');p.add_argument('--reports-only',action='store_true',help='Check native report access without exporting PDFs');args=p.parse_args()
+ if not args.reports_only:
+  out=Path(args.output_dir).resolve()
+  if out==ROOT or ROOT in out.parents:raise ValueError('Runtime PDFs must remain outside public repository')
+  out.mkdir(parents=True,exist_ok=True)
  url=os.environ.get('PHASE0_BASE_URL','http://localhost:8080')
  validate_disposable_url(url)
  if args.archived_c0 and url!='http://localhost:18085':raise ValueError('Archived template check requires dedicated rollback endpoint')
@@ -41,6 +42,12 @@ def main():
      raise ValueError('Cross-company report data exposed '+report)
    outcome='EMPTY'
   evidence['reports'][-1]['cross_company']=outcome
+ if args.reports_only:
+  print(json.dumps([
+   {key: result[key] for key in ('report','actor','rows','cross_company')}
+   for result in evidence['reports']
+  ],ensure_ascii=False))
+  return
  localize=load('localize','scripts/phase0-localize.py');_,dictionary=localize.dictionary(a)
  for i,dt in enumerate(['Quotation','Purchase Order','Purchase Receipt','Purchase Invoice','Sales Order','Delivery Note','Sales Invoice','Payment Entry','Stock Entry','Stock Reconciliation'],1):
   rows=a.list_docs(dt,['name'],[['company','=','Phase Zero Hardware Trading Demo'],['docstatus','=',1]],1)

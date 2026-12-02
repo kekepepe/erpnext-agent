@@ -1,0 +1,27 @@
+{
+  "retained_events_for_test": 4,
+  "samples_per_source": 15,
+  "sales": {
+    "metric": "sales.funnel_orders",
+    "source": "sales_order",
+    "actor": "sales",
+    "fact": {
+      "id": "B7-ORDER-LINE", "order_id": "B7-ORDER",
+      "company": "C1", "warehouse": "WH-A", "customer": "CU-A",
+      "business_date": "2026-10-03", "known_at": "2026-10-03T12:00:00+08:00",
+      "item": "S-BOLT", "qty": "30", "fulfilled": "0", "state": "submitted",
+      "uom": "EA", "net_amount": "30.00", "currency": "CNY"
+    }
+  },
+  "stock": {
+    "metric": "warehouse.movements",
+    "source": "stock_ledger",
+    "actor": "warehouse",
+    "fact": {
+      "id": "B7-STOCK-MOVE", "company": "C1", "warehouse": "WH-A",
+      "business_date": "2026-10-03", "known_at": "2026-10-03T12:00:00+08:00",
+      "item": "S-BOLT", "qty": "-1", "uom": "EA",
+      "voucher_type": "Delivery Note", "voucher_no": "B7-DN"
+    }
+  }
+}

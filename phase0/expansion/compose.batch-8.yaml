@@ -1,0 +1,5 @@
+# Apply to the existing Batch 1 disposable project alongside Batch 3/4/7 overlays.
+services:
+  backend:
+    volumes:
+      - ../apps/hardware_erp/hardware_erp/expansion_realtime_actions.py:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/expansion_realtime_actions.py:ro

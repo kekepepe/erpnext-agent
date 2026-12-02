@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="expansion-report-token" content="__EXPANSION_REPORT_TOKEN__">
+  <meta name="expansion-initial-panel" content="__EXPANSION_INITIAL_PANEL__">
+  <title>__EXPANSION_PAGE_TITLE__</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/erpnext_zh/expansion/vendor/frappe-charts/frappe-charts.min.css">
+  <link rel="stylesheet" href="/assets/erpnext_zh/expansion/dashboard.css">
+</head>
+<body class="hwe-standalone-page">
+  <div class="hwe-standalone-shell">
+    <nav class="hwe-standalone-nav" aria-label="合成预览导航">
+      <div>
+        <strong>五金业务工作台 · 扩展预览</strong>
+      </div>
+      <div class="hwe-standalone-links">
+        <a href="/expansion-home" data-nav-route="/expansion-home">经营首页</a>
+        <a href="/expansion-sales" data-nav-route="/expansion-sales">销售看板</a>
+        <a href="/expansion-purchase" data-nav-route="/expansion-purchase">采购看板</a>
+        <a href="/expansion-inventory" data-nav-route="/expansion-inventory">库存看板</a>
+        <a href="/expansion-finance" data-nav-route="/expansion-finance">财务看板</a>
+        <a href="/expansion-realtime" data-nav-route="/expansion-realtime">实时工作台</a>
+        <a href="/">W6 出入库录单试点</a>
+      </div>
+    </nav>
+    <main id="expansionHomeRoot">
+      <div class="hwe-state-box hwe-state-loading" role="status" aria-busy="true">
+        <strong>正在读取服务端看板上下文…</strong>
+      </div>
+    </main>
+  </div>
+
+  <script src="/assets/erpnext_zh/expansion/vendor/frappe-charts/frappe-charts.umd.js" defer></script>
+  <script src="/assets/erpnext_zh/expansion/i18n.js" defer></script>
+  <script src="/assets/erpnext_zh/expansion/report_client.js" defer></script>
+  <script src="/assets/erpnext_zh/expansion/realtime_client.js" defer></script>
+  <script src="/assets/erpnext_zh/expansion/charts.js" defer></script>
+  <script src="/assets/erpnext_zh/expansion/panel_registry.js" defer></script>
+  <script src="/assets/erpnext_zh/expansion/dashboard.js" defer></script>
+  <script defer>
+    window.addEventListener("DOMContentLoaded", async () => {
+      const root = document.getElementById("expansionHomeRoot");
+      const tokenMeta = document.querySelector('meta[name="expansion-report-token"]');
+      const token = tokenMeta ? tokenMeta.getAttribute("content") : "";
+      const panelMeta = document.querySelector('meta[name="expansion-initial-panel"]');
+      const initialPanel = panelMeta ? panelMeta.getAttribute("content") : "";
+      const activePath = window.location.pathname;
+      document.querySelectorAll("[data-nav-route]").forEach(a => {
+        if (a.getAttribute("data-nav-route") === activePath) a.classList.add("active");
+      });
+      try {
+        const resp = await fetch("/api/business/v1/reports/context", {
+          headers: {
+            "Accept": "application/json",
+            "Authorization": "Bearer " + token
+          }
+        });
+        const body = await resp.json();
+        if (!resp.ok || !body || !body.data) {
+          throw new Error((body && body.error && body.error.message) || ("HTTP " + resp.status));
+        }
+        window.hardware_expansion_dashboard.mount(root, body.data, {
+          bearerToken: token,
+          lang: "zh",
+          initialPanel: initialPanel || undefined
+        });
+      } catch (err) {
+        root.innerHTML = "";
+        const box = document.createElement("div");
+        box.className = "hwe-state-box hwe-state-source_unavailable";
+        box.setAttribute("role", "alert");
+        const title = document.createElement("strong");
+        title.textContent = "无法加载看板上下文";
+        const detail = document.createElement("p");
+        detail.textContent = String(err && err.message ? err.message : err);
+        box.append(title, detail);
+        root.append(box);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -6,6 +6,8 @@ This file describes phase goals and exit criteria, not daily task status. Daily 
 
 ## Phase 0 — Development and Deployable Release Preparation (Current)
 
+2026-12-02：扩展合成预览完成 18 批技术门禁，覆盖岗位图表与报表、实时工作台、内部电商、合成 B2B 和离线规则对照。合成恢复和功能切回已有证据。首发纳入范围、真实输入、生产渠道、M1/A1 及岗位 UAT 继续走 Phase 0 准入。见[扩展合成预览候选](EXPANSION_PREVIEW_CANDIDATE.md)。
+
 2026-11-23：交付路线由所有者确定（DEC-015）——为一家指定的五金工具公司按其需求自建，后期部署到 Web 域名供其使用。项目性质因此从一次性技术验证转为面向真实客户的定制系统，Phase 1 的门槛内容随之扩大：公网域名与 TLS、真实并发账号与岗位 UAT、生产备份与故障处置、终端用户手册与培训、客户数据导出与退出条款、ERPNext 升级与维护责任策略，全部成为需交付的工作项而非环境准备。同时新增两项 Phase 0 工作内容：前端形态按国内进销存习惯重做（DEC-016，含核心单据自定义高密度录入表单），以及财务口径待客户财务部确认后实施（DEC-017）。服务器选型仍未确定，不阻塞 Phase 0，但阻塞 Phase 1 启动。方向整理见 `docs/OWNER_DIRECTION_20261123.md`。
 
 2026-11-13：W3/W5 技术回归、M1 两轮基础与扩展合成期初、A1 合成异站恢复与双构建切回均取得实测记录。正式开账、岗位 UAT、类生产容量及 RC 准入仍为 Phase 1 前置条件，见 WORKBENCH_RELEASE_PLAN。

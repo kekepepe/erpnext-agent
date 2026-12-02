@@ -1,0 +1,11 @@
+# Opt in only on the existing Batch 1 isolated project.
+services:
+  backend:
+    environment:
+      ERP_EXPANSION_COMMERCE: "1"
+      ERP_EXPANSION_COMMERCE_ORIGIN: ${ERP_EXPANSION_COMMERCE_ORIGIN:-}
+      ERP_EXPANSION_COMMERCE_FIXTURE: /opt/erp-expansion/commerce.fixtures.json
+      ERP_EXPANSION_MOCK_ORDER_SECRET: ${ERP_EXPANSION_MOCK_ORDER_SECRET:-}
+    volumes:
+      - ../apps/hardware_erp/hardware_erp/commerce:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp/commerce:ro
+      - ./expansion/commerce.fixtures.json:/opt/erp-expansion/commerce.fixtures.json:ro
