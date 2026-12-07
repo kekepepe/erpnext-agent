@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light;
+  color: #192b33;
+  background: #edf2f3;
+  font: 14px/1.45 system-ui, sans-serif;
+  --accent: #10685f;
+  --line: #d5e0e2;
+  --muted: #4d6269;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.2rem, 3vw, 1.6rem); }
+h2 { font-size: 1.15rem; }
+.top { background: #16323c; color: white; }
+.bar, main { max-width: 1440px; margin: auto; padding: 14px 24px; }
+.bar, nav, .heading, .actions, .pagination, .progress-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.bar, .heading { justify-content: space-between; }
+nav a { color: white; padding: 5px 8px; }
+button, .action, .pick { font: inherit; border: 1px solid var(--line); background: white; color: #173b44; padding: 6px 10px; border-radius: 5px; cursor: pointer; text-decoration: none; }
+button:hover, .action:hover, .pick:hover { border-color: var(--accent); background: #edf8f6; }
+button:disabled { opacity: .52; cursor: default; }
+:focus-visible { outline: 2px solid #007d74; outline-offset: 3px; }
+.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.primary:hover { background: #0a534c; }
+.panel { min-width: 0; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+.settings, .uploads, .stats { display: grid; gap: 10px; margin: 10px 0; }
+.settings { grid-template-columns: 1.3fr repeat(3, 1fr); }
+.uploads { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.stats button { display: grid; gap: 3px; text-align: left; padding: 8px; min-height: 56px; }
+.stats button[aria-pressed="true"] { background: #dff2ee; border-color: var(--accent); }
+.stats b { font-size: 1.2rem; }
+label, .drop { display: grid; gap: 4px; min-width: 0; }
+input, select, textarea { width: 100%; font: inherit; border: 1px solid #b9cace; border-radius: 5px; padding: 6px 8px; color: inherit; background: white; }
+.check { display: inline-flex; align-items: center; gap: 6px; }
+.check input { width: auto; accent-color: var(--accent); }
+.drop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px; border: 1px dashed #90aeb4; border-radius: 6px; background: #f6f9fa; }
+.drop.drag { background: #dff2ee; border-color: var(--accent); }
+.drop output, .drop small { grid-column: 1 / -1; color: var(--muted); }
+.progress-row { margin: 8px 0; }
+progress { width: min(68%, 480px); height: 9px; accent-color: var(--accent); }
+.notice { margin-bottom: 10px; padding: 8px 12px; background: #fff4df; border: 1px solid #eaca91; border-radius: 5px; }
+.muted, small { color: var(--muted); }
+.result-actions { margin-bottom: 9px; }
+#query { width: min(230px, 100%); }
+.table-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 5px; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+td, th { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: left; }
+th { position: sticky; top: 0; background: #eff5f6; white-space: nowrap; }
+td { overflow-wrap: anywhere; min-width: 62px; }
+td:nth-child(3), td:nth-child(11) { min-width: 120px; }
+tr:nth-child(even) td { background: #f8fafb; }
+.badge { display: inline-block; border-radius: 4px; background: #fff1d8; padding: 3px 6px; }
+.badge.OK { background: #dbf0e6; }
+.badge.SKIPPED { background: #fbe7e2; }
+.pagination { margin-top: 8px; }
+dialog { width: min(620px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 8px; padding: 16px; color: inherit; }
+dialog::backdrop { background: #132f3bb3; }
+dialog form, .history-list { display: grid; gap: 8px; margin: 12px 0; }
+.history-list button { text-align: left; overflow-wrap: anywhere; }
+textarea { font-family: ui-monospace, monospace; resize: vertical; }
+@media (max-width: 720px) {
+  .bar, main { padding: 10px; }
+  .panel { padding: 11px; }
+  .settings, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .uploads { grid-template-columns: 1fr; }
+  .bar nav { gap: 5px; }
+}

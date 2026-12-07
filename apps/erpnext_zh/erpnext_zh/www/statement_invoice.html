@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="{{ html_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="{{ statement_css }}">
+  <script defer src="{{ statement_js }}"></script>
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <h1>{{ title }}</h1>
+    <nav>
+      <a href="/desk/hardware-workbench" data-t="workbench"></a>
+      <button id="history" data-t="history"></button>
+      <button id="manage" data-t="profiles" hidden></button>
+      <button id="language" data-t="switchLanguage"></button>
+    </nav>
+  </div>
+</header>
+<main>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <section class="panel">
+    <h2 data-t="newBatch"></h2>
+    <form id="create">
+      <div class="settings">
+        <label><span data-t="profile"></span><select name="profileId" aria-describedby="templateHint" required></select></label>
+        <label><span data-t="prefix"></span><input name="invoicePrefix" required maxlength="32" pattern="[A-Za-z0-9_\-]+"></label>
+        <label><span data-t="date"></span><input name="invoiceDate" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8"></label>
+        <label><span data-t="tag"></span><input name="batchTag" required maxlength="32" pattern="[A-Za-z0-9_\-]+"></label>
+      </div>
+      <div class="uploads">
+        <div class="drop" data-drop="statement">
+          <span data-t="statement"></span><label class="pick" for="statement" tabindex="0" data-t="pick"></label>
+          <input id="statement" type="file" accept=".xlsx" hidden><output></output>
+        </div>
+        <div class="drop" data-drop="pdfs">
+          <span data-t="orders"></span><label class="pick" for="pdfs" tabindex="0" data-t="pick"></label>
+          <input id="pdfs" type="file" accept=".pdf,.zip" multiple hidden><output></output>
+        </div>
+        <div class="drop" data-drop="template" aria-describedby="templateHint">
+          <span data-t="template"></span><label class="pick" for="template" tabindex="0" data-t="pick"></label>
+          <input id="template" type="file" accept=".xlsx" hidden><output></output><small id="templateHint"></small>
+        </div>
+      </div>
+      <div class="actions">
+        <label class="check"><input name="skipExisting" type="checkbox" checked><span data-t="skip"></span></label>
+        <label class="check"><input name="enableDualVerify" type="checkbox"><span data-t="dual"></span></label>
+        <small id="dualHint" data-t="dualUnavailable" hidden></small>
+        <button class="primary" id="submit" data-t="start" disabled></button>
+      </div>
+    </form>
+  </section>
+  <section class="panel" id="results" hidden>
+    <div class="heading"><h2 data-t="results"></h2><span id="batchLabel"></span></div>
+    <div class="progress-row">
+      <progress id="progress"></progress><span id="stage" aria-live="polite"></span>
+    </div>
+    <p id="summaryNotes" class="muted" hidden></p>
+    <div class="stats" id="stats"></div>
+    <div class="actions result-actions">
+      <input id="query" type="search" data-placeholder="search" data-aria="search">
+      <a class="action" id="download" data-t="zip" hidden></a>
+      <a class="action" id="report" data-t="report" hidden></a>
+      <button id="rerun" data-t="rerun" hidden></button>
+      <button id="delete" data-t="delete" hidden></button>
+    </div>
+    <div class="table-scroll" tabindex="0" role="region" data-aria="results">
+      <table><thead><tr id="columns"></tr></thead><tbody id="items"></tbody></table>
+    </div>
+    <div class="pagination" id="resultPages">
+      <button id="prior" data-t="previous"></button><span id="page"></span><button id="next" data-t="next"></button>
+    </div>
+  </section>
+</main>
+<dialog id="historyDialog">
+  <div class="heading"><h2 data-t="history"></h2><button type="button" data-close data-t="close"></button></div>
+  <div id="historyList" class="history-list"></div>
+  <div class="pagination"><button id="historyPrior" data-t="previous"></button><button id="historyNext" data-t="next"></button></div>
+</dialog>
+<dialog id="rerunDialog">
+  <div class="heading"><h2 data-t="rerun"></h2><button type="button" data-close data-t="close"></button></div>
+  <form id="rerunForm">
+    <div class="drop" data-drop="replacement">
+      <span data-t="orders"></span><label class="pick" for="replacement" tabindex="0" data-t="pick"></label>
+      <input id="replacement" type="file" accept=".pdf,.zip" multiple hidden><output></output>
+    </div>
+    <div class="actions">
+      <label class="check"><input name="skipExisting" type="checkbox" checked><span data-t="skip"></span></label>
+      <button class="primary" data-t="rerun"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="profileDialog">
+  <div class="heading"><h2 data-t="profiles"></h2><button type="button" data-close data-t="close"></button></div>
+  <form id="profileForm">
+    <label><span data-t="profile"></span><select id="profileSelect"></select></label>
+    <label><span data-t="rules"></span><textarea name="config" rows="12" required spellcheck="false"></textarea></label>
+    <div class="drop" data-drop="defaultTemplate">
+      <span data-t="defaultTemplate"></span><label class="pick" for="defaultTemplate" tabindex="0" data-t="pick"></label>
+      <input id="defaultTemplate" type="file" accept=".xlsx" hidden><output></output>
+    </div>
+    <div class="actions">
+      <label class="check"><input name="isActive" type="checkbox" checked><span data-t="active"></span></label>
+      <button class="primary" data-t="save"></button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
