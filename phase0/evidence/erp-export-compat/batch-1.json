@@ -1,0 +1,139 @@
+{
+  "batch": 1,
+  "layout_version": 1,
+  "started_at": "2026-12-02T15:28:25.104932+00:00",
+  "environment": {
+    "python": "3.9.6",
+    "XlsxWriter": "3.2.9",
+    "openpyxl": "3.1.5"
+  },
+  "checks": [
+    {
+      "name": "sales_order_management-populated",
+      "exit_code": 0,
+      "file": "sales_order_management-populated.xlsx",
+      "sheet": "sheet1",
+      "dimension": "A1:P10",
+      "effective_columns": 16,
+      "empty": false
+    },
+    {
+      "name": "sales_order_management-empty",
+      "exit_code": 0,
+      "file": "sales_order_management-empty.xlsx",
+      "sheet": "sheet1",
+      "dimension": "A1:P8",
+      "effective_columns": 16,
+      "empty": true
+    },
+    {
+      "name": "purchase_item_summary-populated",
+      "exit_code": 0,
+      "file": "purchase_item_summary-populated.xlsx",
+      "sheet": "Sheet0",
+      "dimension": "A1:N10",
+      "effective_columns": 13,
+      "empty": false
+    },
+    {
+      "name": "purchase_item_summary-empty",
+      "exit_code": 0,
+      "file": "purchase_item_summary-empty.xlsx",
+      "sheet": "Sheet0",
+      "dimension": "A1:N8",
+      "effective_columns": 13,
+      "empty": true
+    },
+    {
+      "name": "stock_movement_documents-populated",
+      "exit_code": 0,
+      "file": "stock_movement_documents-populated.xlsx",
+      "sheet": "Sheet0",
+      "dimension": "A1:J8",
+      "effective_columns": 9,
+      "empty": false
+    },
+    {
+      "name": "stock_movement_documents-empty",
+      "exit_code": 0,
+      "file": "stock_movement_documents-empty.xlsx",
+      "sheet": "Sheet0",
+      "dimension": "A1:J6",
+      "effective_columns": 9,
+      "empty": true
+    },
+    {
+      "name": "invalid-input-rejections",
+      "exit_code": 0,
+      "rejected_inputs": 13
+    }
+  ],
+  "coverage_limits": [
+    "Standalone synthetic rows and filter snapshots only. No ERP service, database, business writes or source workbook access.",
+    "Image slot stays blank. Financial, tax, quantity aggregation and status definitions belong to later batches.",
+    "Snapshot cell addresses and leaves in the grouped headers are v1 conventions based on the documented structure.",
+    "Compatibility workbooks were reopened with openpyxl. Microsoft Excel and live ERP downloads are outside this gate.",
+    "Installer and deployment integration will be verified in a later live-site batch."
+  ],
+  "gate": {
+    "command": "python3 scripts/validate-erp-export-compat.py --batch 1 --evidence phase0/evidence/erp-export-compat/batch-1.json",
+    "exit_code": 0,
+    "duration_seconds": 0.163
+  },
+  "finished_at": "2026-12-02T15:28:25.267633+00:00",
+  "base_sha": "ee852bcc13ef09b4e24fe5a80198ce9fd7484e05",
+  "offline_checks": [
+    {
+      "name": "unified-gate",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 1",
+      "exit_code": 0,
+      "passed_checks": 7
+    },
+    {
+      "name": "libreoffice-visual-fixtures",
+      "command": "soffice \"-env:UserInstallation=file://$PWD/.erp-export-visual-qa/profile\" --headless --convert-to 'pdf:calc_pdf_Export:{\"SinglePageSheets\":{\"type\":\"boolean\",\"value\":\"true\"}}' --outdir .erp-export-visual-qa/pdf .erp-export-visual-qa/*-populated.xlsx .erp-export-visual-qa/*-empty.xlsx",
+      "exit_code": 0,
+      "version": "26.2.3.2",
+      "rendered_and_reviewed_sheets": 6,
+      "fixture_command": "python3 scripts/validate-erp-export-compat.py --batch 1 --workbook-dir .erp-export-visual-qa",
+      "render_command": "for f in .erp-export-visual-qa/pdf/*.pdf; do pdftoppm -r 96 -png -singlefile \"$f\" \"${f:r}\"; done",
+      "observed": "Reviewed Chinese screenshot text, title alignment, snapshot, header groups, wrapped body, blank cells, and visible totals. Temporary files removed."
+    },
+    {
+      "name": "workbench-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_workbench.py'",
+      "exit_code": 0,
+      "test_count": 6
+    },
+    {
+      "name": "view-presets-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_view_presets.py'",
+      "exit_code": 0,
+      "test_count": 4
+    },
+    {
+      "name": "native-and-deployment-diff",
+      "command": "git diff --exit-code -- apps/erpnext_zh phase0/localization phase0/compose.yaml phase0/compose.zh.yaml phase0/compose.workbench.yaml",
+      "exit_code": 0,
+      "observed": "Deployment is based on frappe/erpnext:v16.33.0; existing Product Inventory XLSX export imports XlsxWriter. This batch used the installed local runtime and did not run an ERP image."
+    },
+    {
+      "name": "compile",
+      "command": "python3 -m compileall -q apps/hardware_erp/hardware_erp/export_layouts_v1.py apps/hardware_erp/hardware_erp/export_xlsx.py scripts/validate-erp-export-compat.py",
+      "exit_code": 0
+    },
+    {
+      "name": "tracked-diff-check",
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "files": [
+    "apps/hardware_erp/hardware_erp/export_layouts_v1.py",
+    "apps/hardware_erp/hardware_erp/export_xlsx.py",
+    "scripts/validate-erp-export-compat.py",
+    "docs/AI_HANDOFF.md",
+    "phase0/evidence/erp-export-compat/batch-1.json",
+    "EXPORT_BATCH_STATUS.json"
+  ]
+}

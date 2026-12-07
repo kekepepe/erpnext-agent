@@ -1,0 +1,281 @@
+{
+  "batch": 5,
+  "layout_version": 1,
+  "started_at": "2026-12-02T16:47:00.235937+00:00",
+  "environment": {
+    "python": "3.13.12",
+    "XlsxWriter": "3.2.9",
+    "openpyxl": "3.1.5",
+    "compose_project": "erp_export_compat_43a1de79d9e6",
+    "site": "frontend",
+    "image": "erpnext-phase0-zh:erp-export-compat-43a1de79d9e6",
+    "base_url": "http://127.0.0.1:57547",
+    "compose_project_env": {
+      "ERP_EXPORT_COMPOSE_PROJECT": "erp_export_compat_43a1de79d9e6"
+    },
+    "apps": [
+      "frappe",
+      "erpnext",
+      "erpnext_zh",
+      "hardware_erp"
+    ]
+  },
+  "checks": [
+    {
+      "name": "dedicated-loopback-binding",
+      "exit_code": 0,
+      "command": "scripts/erp-export-compat-compose.sh port frontend 8080",
+      "command_exit_code": 0,
+      "output": "127.0.0.1:57547"
+    },
+    {
+      "name": "dedicated-volumes",
+      "exit_code": 0,
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_export_compat_43a1de79d9e6 --format '{{.Name}}'",
+      "command_exit_code": 0,
+      "output": "erp_export_compat_43a1de79d9e6_db-data\nerp_export_compat_43a1de79d9e6_logs\nerp_export_compat_43a1de79d9e6_redis-queue-data\nerp_export_compat_43a1de79d9e6_sites"
+    },
+    {
+      "name": "ensure-dedicated-synthetic-fixtures",
+      "exit_code": 0,
+      "sales_orders": 9,
+      "purchase_fixtures": 9,
+      "stock_vouchers": 15,
+      "timezone": "Asia/Kolkata"
+    },
+    {
+      "name": "real-browser-cdp-e2e",
+      "exit_code": 0,
+      "browser": "Chrome/158.0.8127.91",
+      "downloads_captured": 10,
+      "console_errors_normal": 0,
+      "page_exceptions": 0,
+      "scenarios": [
+        "desktop-1280x720-workbench-entries",
+        "data-tools-compat-and-native",
+        "sales-filtered-checked-empty-native",
+        "purchase-filtered-checked-empty",
+        "stock-filtered-checked-empty",
+        "bilingual-zh-en-zh",
+        "mobile-390x844-zero-overflow",
+        "read-only-no-export-403",
+        "no-access-zero-cache-leak",
+        "live-mid-session-export-revocation"
+      ]
+    },
+    {
+      "name": "sales-browser-xlsx-contract-readback",
+      "exit_code": 0,
+      "filtered": {
+        "file": "sales-filtered.xlsx",
+        "layout": "sales_order_management:v1",
+        "sheet": "sheet1",
+        "dimension": "A1:P21",
+        "effective_columns": 16,
+        "data_rows": 13,
+        "empty": false
+      },
+      "selected": {
+        "file": "sales-selected.xlsx",
+        "layout": "sales_order_management:v1",
+        "sheet": "sheet1",
+        "dimension": "A1:P10",
+        "effective_columns": 16,
+        "data_rows": 2,
+        "empty": false
+      },
+      "empty": {
+        "file": "sales-empty.xlsx",
+        "layout": "sales_order_management:v1",
+        "sheet": "sheet1",
+        "dimension": "A1:P8",
+        "effective_columns": 16,
+        "data_rows": 0,
+        "empty": true
+      },
+      "native": {
+        "file": "native-sales.xlsx",
+        "sheet": "销售订单",
+        "rows": 3,
+        "columns": 18,
+        "independent_from_compat_v1": true
+      }
+    },
+    {
+      "name": "purchase-browser-xlsx-contract-readback",
+      "exit_code": 0,
+      "filtered": {
+        "file": "purchase-filtered.xlsx",
+        "layout": "purchase_item_summary:v1",
+        "sheet": "Sheet0",
+        "dimension": "A1:N11",
+        "effective_columns": 13,
+        "data_rows": 3,
+        "empty": false
+      },
+      "selected": {
+        "file": "purchase-selected.xlsx",
+        "layout": "purchase_item_summary:v1",
+        "sheet": "Sheet0",
+        "dimension": "A1:N10",
+        "effective_columns": 13,
+        "data_rows": 2,
+        "empty": false
+      },
+      "empty": {
+        "file": "purchase-empty.xlsx",
+        "layout": "purchase_item_summary:v1",
+        "sheet": "Sheet0",
+        "dimension": "A1:N8",
+        "effective_columns": 13,
+        "data_rows": 0,
+        "empty": true
+      }
+    },
+    {
+      "name": "stock-browser-xlsx-contract-readback",
+      "exit_code": 0,
+      "filtered": {
+        "file": "stock-filtered.xlsx",
+        "layout": "stock_movement_documents:v1",
+        "sheet": "Sheet0",
+        "dimension": "A1:J34",
+        "effective_columns": 9,
+        "data_rows": 28,
+        "empty": false
+      },
+      "selected": {
+        "file": "stock-selected.xlsx",
+        "layout": "stock_movement_documents:v1",
+        "sheet": "Sheet0",
+        "dimension": "A1:J8",
+        "effective_columns": 9,
+        "data_rows": 2,
+        "empty": false
+      },
+      "empty": {
+        "file": "stock-empty.xlsx",
+        "layout": "stock_movement_documents:v1",
+        "sheet": "Sheet0",
+        "dimension": "A1:J6",
+        "effective_columns": 9,
+        "data_rows": 0,
+        "empty": true
+      }
+    },
+    {
+      "name": "workbench-native-business-state-unchanged",
+      "exit_code": 0,
+      "native_doctypes_compared": [
+        "Bin",
+        "Delivery Note",
+        "GL Entry",
+        "Payment Entry",
+        "Payment Ledger Entry",
+        "Purchase Invoice",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Sales Invoice",
+        "Sales Order",
+        "Stock Entry",
+        "Stock Ledger Entry",
+        "Stock Reconciliation"
+      ],
+      "differences": 0
+    }
+  ],
+  "coverage_limits": [
+    "Dedicated loopback Compose site (erp_export_compat_43a1de79d9e6) and synthetic fixtures only; production/main workspace and running previews were untouched.",
+    "Formal business/finance sign-off remains pending for Sales generation/receivable/collection/completed/difference amounts, Purchase formal received/difference amounts, and Stock legacy red-ink reversal & accounting status; all unconfirmed columns remain blank with clear UI & workbook notices.",
+    "Unavailable/unconfirmed Sales snapshot filters (9 fields) are disclosed as not applied rather than pretending to filter.",
+    "Browser E2E downloads (9 compatibility v1 XLSX + 1 independent native Sales Order XLSX) were reopened and verified via openpyxl against Batch 1 layout contracts; desktop Microsoft Excel GUI opening is outside this gate.",
+    "Temporary synthetic browser test users (xcompat-b5-reader/noaccess/revocable) remain confined to the disposable isolated site with revocable roles restored after the live revocation test."
+  ],
+  "gate": {
+    "command": "python3 scripts/validate-erp-export-compat.py --batch 5 --evidence phase0/evidence/erp-export-compat/batch-5.json",
+    "exit_code": 0,
+    "duration_seconds": 20.135
+  },
+  "finished_at": "2026-12-02T16:47:20.370879+00:00",
+  "setup_checks": [
+    {
+      "name": "dedicated-image-rebuild",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 scripts/erp-export-compat-compose.sh build backend",
+      "exit_code": 0
+    },
+    {
+      "name": "dedicated-stack-recreate",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 scripts/erp-export-compat-compose.sh --parallel 1 up -d --no-build backend frontend queue-long queue-short websocket",
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-cache-clear-and-reload",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 scripts/erp-export-compat-compose.sh restart backend frontend",
+      "exit_code": 0
+    }
+  ],
+  "offline_checks": [
+    {
+      "name": "batch-1-structure-regression",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 1",
+      "exit_code": 0,
+      "passed_checks": 7
+    },
+    {
+      "name": "batch-2-dedicated-sales-regression",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 2",
+      "exit_code": 0,
+      "passed_checks": 8
+    },
+    {
+      "name": "batch-3-dedicated-purchase-regression",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 3",
+      "exit_code": 0,
+      "passed_checks": 8
+    },
+    {
+      "name": "batch-4-dedicated-stock-regression",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 4",
+      "exit_code": 0,
+      "passed_checks": 8
+    },
+    {
+      "name": "workbench-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_workbench.py'",
+      "exit_code": 0,
+      "test_count": 6
+    },
+    {
+      "name": "view-presets-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_view_presets.py'",
+      "exit_code": 0,
+      "test_count": 4
+    },
+    {
+      "name": "form-display-js-regression",
+      "command": "node --test scripts/test_phase0_form_display.js",
+      "exit_code": 0,
+      "test_count": 1
+    },
+    {
+      "name": "js-syntax-check",
+      "command": "node --check apps/erpnext_zh/erpnext_zh/public/js/{workbench,workbench_data_tools,workbench_export_compat}.js scripts/erp-export-compat-batch5-browser.js",
+      "exit_code": 0
+    },
+    {
+      "name": "python-compile",
+      "command": "python3 -m compileall -q apps/hardware_erp/hardware_erp apps/erpnext_zh/erpnext_zh scripts/erp_export_compat_workbench_gate.py scripts/validate-erp-export-compat.py",
+      "exit_code": 0
+    },
+    {
+      "name": "diff-whitespace",
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "name": "base-compose-and-localization-diff",
+      "command": "git diff --exit-code -- phase0/localization phase0/compose.yaml phase0/compose.zh.yaml phase0/compose.workbench.yaml phase0/runtime/frappe.conf.template",
+      "exit_code": 0
+    }
+  ]
+}

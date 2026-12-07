@@ -1,0 +1,421 @@
+{
+  "batch": 6,
+  "layout_version": 1,
+  "started_at": "2026-12-03T07:07:03.656968+00:00",
+  "environment": {
+    "python": "3.9.6",
+    "XlsxWriter": "3.2.9",
+    "openpyxl": "3.1.5",
+    "compose_project": "erp_export_compat_43a1de79d9e6",
+    "site": "frontend",
+    "image": "erpnext-phase0-zh:erp-export-compat-43a1de79d9e6",
+    "base_url": "http://127.0.0.1:56565"
+  },
+  "checks": [
+    {
+      "name": "dedicated-loopback-binding",
+      "exit_code": 0,
+      "command": "scripts/erp-export-compat-compose.sh port frontend 8080",
+      "command_exit_code": 0,
+      "output": "127.0.0.1:56565"
+    },
+    {
+      "name": "dedicated-volumes",
+      "exit_code": 0,
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_export_compat_43a1de79d9e6 --format '{{.Name}}'",
+      "command_exit_code": 0,
+      "output": "erp_export_compat_43a1de79d9e6_db-data\nerp_export_compat_43a1de79d9e6_logs\nerp_export_compat_43a1de79d9e6_redis-queue-data\nerp_export_compat_43a1de79d9e6_sites"
+    },
+    {
+      "name": "host-isolation-baseline",
+      "exit_code": 0,
+      "other_container_count": 177,
+      "active_preview_containers_tracked": 18,
+      "sibling_worktrees_tracked": [
+        "erp-expansion",
+        "企业ERP开发"
+      ],
+      "base_compose_and_localization_clean": true
+    },
+    {
+      "name": "ensure-dedicated-synthetic-fixtures",
+      "exit_code": 0,
+      "sales_orders": 9,
+      "purchase_fixtures": 9,
+      "stock_vouchers": 15,
+      "timezone": "Asia/Kolkata"
+    },
+    {
+      "name": "joint-authorization-matrix",
+      "exit_code": 0,
+      "profiles_verified": [
+        "guest-401-all-compat-and-native-denied",
+        "denied-role-403-all-compat-and-native",
+        "readonly-no-export-200-json-403-xlsx-and-native",
+        "authorized-normal-operator-200-all-compat-and-native",
+        "outside-company-403-all-compat-and-no-native-filter-matches",
+        "cross-warehouse-live-isolation-json-and-xlsx",
+        "live-mid-session-export-revocation-all-3-and-native"
+      ],
+      "native_exports_verified": [
+        {
+          "doctype": "Sales Order",
+          "file": "native-sales_order.xlsx",
+          "sheet": "销售订单",
+          "rows": 2,
+          "columns": 2,
+          "independent_from_compat_v1": true
+        },
+        {
+          "doctype": "Purchase Order",
+          "file": "native-purchase_order.xlsx",
+          "sheet": "采购订单",
+          "rows": 2,
+          "columns": 2,
+          "independent_from_compat_v1": true
+        },
+        {
+          "doctype": "Stock Entry",
+          "file": "native-stock_entry.xlsx",
+          "sheet": "物料移动",
+          "rows": 2,
+          "columns": 2,
+          "independent_from_compat_v1": true
+        }
+      ],
+      "native_warehouse_scope": {
+        "Sales Order": {
+          "matches_native_parent_list": true,
+          "parent_visible": true,
+          "contains_other_warehouse_child": true
+        },
+        "Purchase Order": {
+          "matches_native_parent_list": true,
+          "parent_visible": true,
+          "contains_other_warehouse_child": true
+        },
+        "Stock Entry": {
+          "matches_native_parent_list": true,
+          "parent_visible": false,
+          "contains_other_warehouse_child": false
+        }
+      }
+    },
+    {
+      "name": "three-workbooks-structure-and-scope-reverification",
+      "exit_code": 0,
+      "sales_order_management": {
+        "columns": 16,
+        "headers_exact": true,
+        "filtered": {
+          "file": "sales-filtered.xlsx",
+          "layout": "sales_order_management:v1",
+          "sheet": "sheet1",
+          "dimension": "A1:P19",
+          "effective_columns": 16,
+          "data_rows": 11,
+          "empty": false,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        },
+        "selected": {
+          "file": "sales-selected.xlsx",
+          "layout": "sales_order_management:v1",
+          "sheet": "sheet1",
+          "dimension": "A1:P10",
+          "effective_columns": 16,
+          "data_rows": 2,
+          "empty": false,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        },
+        "empty": {
+          "file": "sales-empty.xlsx",
+          "layout": "sales_order_management:v1",
+          "sheet": "sheet1",
+          "dimension": "A1:P8",
+          "effective_columns": 16,
+          "data_rows": 0,
+          "empty": true,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        }
+      },
+      "purchase_item_summary": {
+        "effective_columns": 13,
+        "trailing_blank_column": "N",
+        "headers_exact": true,
+        "filtered": {
+          "file": "purchase-filtered.xlsx",
+          "layout": "purchase_item_summary:v1",
+          "sheet": "Sheet0",
+          "dimension": "A1:N10",
+          "effective_columns": 13,
+          "data_rows": 2,
+          "empty": false,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        },
+        "selected": {
+          "file": "purchase-selected.xlsx",
+          "layout": "purchase_item_summary:v1",
+          "sheet": "Sheet0",
+          "dimension": "A1:N9",
+          "effective_columns": 13,
+          "data_rows": 1,
+          "empty": false,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        },
+        "empty": {
+          "file": "purchase-empty.xlsx",
+          "layout": "purchase_item_summary:v1",
+          "sheet": "Sheet0",
+          "dimension": "A1:N8",
+          "effective_columns": 13,
+          "data_rows": 0,
+          "empty": true,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        }
+      },
+      "stock_movement_documents": {
+        "effective_columns": 9,
+        "trailing_blank_column": "J",
+        "no_total_row": true,
+        "headers_exact": true,
+        "filtered": {
+          "file": "stock-filtered.xlsx",
+          "layout": "stock_movement_documents:v1",
+          "sheet": "Sheet0",
+          "dimension": "A1:J34",
+          "effective_columns": 9,
+          "data_rows": 28,
+          "empty": false,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        },
+        "selected": {
+          "file": "stock-selected.xlsx",
+          "layout": "stock_movement_documents:v1",
+          "sheet": "Sheet0",
+          "dimension": "A1:J8",
+          "effective_columns": 9,
+          "data_rows": 2,
+          "empty": false,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        },
+        "empty": {
+          "file": "stock-empty.xlsx",
+          "layout": "stock_movement_documents:v1",
+          "sheet": "Sheet0",
+          "dimension": "A1:J6",
+          "effective_columns": 9,
+          "data_rows": 0,
+          "empty": true,
+          "rows_snapshot_and_totals_match_authorized_json": true
+        }
+      }
+    },
+    {
+      "name": "export-zero-business-writes",
+      "exit_code": 0,
+      "native_doctypes_compared": [
+        "Advance Payment Ledger Entry",
+        "Bin",
+        "Delivery Note",
+        "GL Entry",
+        "Journal Entry",
+        "Payment Entry",
+        "Payment Ledger Entry",
+        "Purchase Invoice",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Sales Invoice",
+        "Sales Order",
+        "Stock Entry",
+        "Stock Ledger Entry",
+        "Stock Reconciliation"
+      ],
+      "differences": 0
+    },
+    {
+      "name": "batch-1-to-5-unified-gate-regressions",
+      "exit_code": 0,
+      "batches": [
+        {
+          "batch": 1,
+          "command": "env ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 /Library/Developer/CommandLineTools/usr/bin/python3 scripts/validate-erp-export-compat.py --batch 1",
+          "exit_code": 0,
+          "passed_checks": 7
+        },
+        {
+          "batch": 2,
+          "command": "env ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 /Library/Developer/CommandLineTools/usr/bin/python3 scripts/validate-erp-export-compat.py --batch 2",
+          "exit_code": 0,
+          "passed_checks": 8
+        },
+        {
+          "batch": 3,
+          "command": "env ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 /Library/Developer/CommandLineTools/usr/bin/python3 scripts/validate-erp-export-compat.py --batch 3",
+          "exit_code": 0,
+          "passed_checks": 8
+        },
+        {
+          "batch": 4,
+          "command": "env ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 /Library/Developer/CommandLineTools/usr/bin/python3 scripts/validate-erp-export-compat.py --batch 4",
+          "exit_code": 0,
+          "passed_checks": 8
+        },
+        {
+          "batch": 5,
+          "command": "env ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 /Library/Developer/CommandLineTools/usr/bin/python3 scripts/validate-erp-export-compat.py --batch 5",
+          "exit_code": 0,
+          "passed_checks": 8
+        }
+      ]
+    },
+    {
+      "name": "offline-workbench-presets-form-and-w6-unit-regressions",
+      "exit_code": 0,
+      "commands": [
+        {
+          "name": "workbench-unit-regression",
+          "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -m unittest discover -s scripts -p test_workbench.py",
+          "exit_code": 0
+        },
+        {
+          "name": "view-presets-unit-regression",
+          "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -m unittest discover -s scripts -p test_view_presets.py",
+          "exit_code": 0
+        },
+        {
+          "name": "w6-business-api-unit-regression",
+          "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -m unittest discover -s scripts -p test_business_api.py",
+          "exit_code": 0
+        },
+        {
+          "name": "w6-pilot-http-regression",
+          "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -m unittest discover -s scripts -p test_pilot_api.py",
+          "exit_code": 0
+        },
+        {
+          "name": "approval-rules-unit-regression",
+          "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -m unittest discover -s scripts -p test_hardware_approval_rules.py",
+          "exit_code": 0
+        },
+        {
+          "name": "form-display-js-regression",
+          "command": "node --test scripts/test_phase0_form_display.js",
+          "exit_code": 0
+        },
+        {
+          "name": "expansion-ui-js-regression",
+          "command": "node --test scripts/test_expansion_dashboard.js scripts/test_expansion_commerce_ui.js scripts/test_expansion_b2b_portal.js",
+          "exit_code": 0
+        },
+        {
+          "name": "js-syntax-check",
+          "command": "node --check apps/erpnext_zh/erpnext_zh/public/js/workbench.js apps/erpnext_zh/erpnext_zh/public/js/workbench_data_tools.js apps/erpnext_zh/erpnext_zh/public/js/workbench_export_compat.js scripts/erp-export-compat-batch5-browser.js",
+          "exit_code": 0
+        },
+        {
+          "name": "python-compile",
+          "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -m compileall -q apps/hardware_erp/hardware_erp apps/erpnext_zh/erpnext_zh scripts/validate-erp-export-compat.py scripts/erp_export_compat_sales_gate.py scripts/erp_export_compat_purchase_gate.py scripts/erp_export_compat_stock_gate.py scripts/erp_export_compat_workbench_gate.py scripts/erp_export_compat_joint_gate.py scripts/phase0-validate-w6-adapter.py",
+          "exit_code": 0
+        },
+        {
+          "name": "compose-shell-syntax",
+          "command": "bash -n scripts/erp-export-compat-compose.sh",
+          "exit_code": 0
+        },
+        {
+          "name": "git-diff-whitespace",
+          "command": "git diff --check",
+          "exit_code": 0
+        }
+      ]
+    },
+    {
+      "name": "w6-live-isolated-regression",
+      "exit_code": 0,
+      "validator": "scripts/phase0-validate-w6-adapter.py::validate_adapter",
+      "site_profile": "P0 synthetic company without R1 workflows",
+      "warehouse_scope_checked": true,
+      "drafts_checked": 2,
+      "checks": [
+        "guest-401",
+        "missing-csrf",
+        "denied-role-403-and-reviewer-read-only",
+        "native-uom-validation",
+        "create-read-update-idempotency-and-stale-revision",
+        "zero-stock-ledger-and-gl",
+        "cross-user-404",
+        "warehouse-scope-403",
+        "w6-entry-csrf",
+        "admin-view-preset-edit-and-field-lock-enforcement"
+      ]
+    },
+    {
+      "name": "final-zero-writes-and-host-isolation-unchanged",
+      "exit_code": 0,
+      "native_doctypes_compared": [
+        "Advance Payment Ledger Entry",
+        "Bin",
+        "Delivery Note",
+        "GL Entry",
+        "Journal Entry",
+        "Payment Entry",
+        "Payment Ledger Entry",
+        "Purchase Invoice",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Sales Invoice",
+        "Sales Order",
+        "Stock Entry",
+        "Stock Ledger Entry",
+        "Stock Reconciliation"
+      ],
+      "native_record_counts": {
+        "Sales Order": 13,
+        "Purchase Order": 5,
+        "Purchase Receipt": 6,
+        "Delivery Note": 12,
+        "Stock Entry": 6,
+        "Stock Reconciliation": 2,
+        "Sales Invoice": 6,
+        "Purchase Invoice": 2,
+        "Bin": 25,
+        "Stock Ledger Entry": 52,
+        "GL Entry": 80,
+        "Payment Entry": 4,
+        "Payment Ledger Entry": 12,
+        "Advance Payment Ledger Entry": 1,
+        "Journal Entry": 0
+      },
+      "native_business_differences": 0,
+      "other_container_inventory_images_and_ports_unchanged": true,
+      "other_container_count": 177,
+      "unrelated_container_lifecycle_changes_observed": 23,
+      "active_preview_projects": [
+        "erp_expansion_b1_cf0dc74807c0",
+        "phase0"
+      ],
+      "active_preview_lifecycle_unchanged": true,
+      "active_preview_containers_running_unchanged": 18,
+      "sibling_worktrees_unchanged": [
+        "erp-expansion",
+        "企业ERP开发"
+      ]
+    }
+  ],
+  "coverage_limits": [
+    "Dedicated loopback Compose site (erp_export_compat_43a1de79d9e6) and synthetic fixtures only; main workspace, sibling expansion worktree, and existing running preview containers were verified untouched.",
+    "Formal business/finance sign-off remains pending for Sales generation status, receivable amount, collection status, completed amount, difference amount; Purchase formal received/difference amounts; and Stock legacy red-ink reversal & accounting success status. All unconfirmed columns remain blank with explicit UI and workbook disclosures.",
+    "Unavailable/unconfirmed Sales snapshot filters (9 fields) remain disclosed as unavailable/pending rather than pretending to filter.",
+    "The existing live W6 assertions use P0 synthetic actors and fixtures on the isolated site. The R1 approval workflow is absent from this site and its state is outside this live regression.",
+    "Non-target container IDs, images and port bindings are compared host-wide. Start times, restart counts and states are compared for the active expansion and Phase 0 previews. Older disposable projects can restart independently and their lifecycle drift is recorded.",
+    "Native Excel follows Frappe parent-document list permissions. The evidence records native child-row visibility separately from the compatibility reports' warehouse-scoped data.",
+    "All compatibility and native XLSX downloads were verified via openpyxl and XML inspection; desktop Microsoft Excel GUI rendering is outside this automated gate.",
+    "Current changes remain uncommitted and unpushed in the dedicated export-compat worktree per instructions."
+  ],
+  "gate": {
+    "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 /Library/Developer/CommandLineTools/usr/bin/python3 scripts/validate-erp-export-compat.py --batch 6 --evidence phase0/evidence/erp-export-compat/batch-6.json",
+    "exit_code": 0,
+    "duration_seconds": 86.985
+  },
+  "finished_at": "2026-12-03T07:08:30.642989+00:00"
+}

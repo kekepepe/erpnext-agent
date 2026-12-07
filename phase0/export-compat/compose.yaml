@@ -1,0 +1,24 @@
+# Disposable compatibility validation. Use an erp_export_compat_* project.
+x-export-image: &export-image
+  image: erpnext-phase0-zh:${ERP_EXPORT_IMAGE_TAG:?Set the dedicated export compatibility tag}
+
+services:
+  backend:
+    <<: *export-image
+    environment:
+      ERP_EXPORT_SYNTHETIC_SITE: "frontend"
+    volumes:
+      - ../apps/hardware_erp/hardware_erp:/home/frappe/frappe-bench/apps/hardware_erp/hardware_erp:ro
+  configurator: *export-image
+  create-site: *export-image
+  frontend:
+    <<: *export-image
+    ports: !override
+      - target: 8080
+        host_ip: 127.0.0.1
+  queue-long: *export-image
+  queue-short: *export-image
+  scheduler:
+    <<: *export-image
+    profiles: [scheduler]
+  websocket: *export-image

@@ -1,0 +1,253 @@
+{
+  "batch": 2,
+  "layout_version": 1,
+  "started_at": "2026-12-02T15:42:54.103114+00:00",
+  "environment": {
+    "python": "3.9.6",
+    "XlsxWriter": "3.2.9",
+    "openpyxl": "3.1.5",
+    "compose_project": "erp_export_compat_43a1de79d9e6",
+    "site": "frontend",
+    "image": "erpnext-phase0-zh:erp-export-compat-43a1de79d9e6",
+    "base_url": "http://127.0.0.1:58375",
+    "compose_project_env": {
+      "ERP_EXPORT_COMPOSE_PROJECT": "erp_export_compat_43a1de79d9e6"
+    },
+    "apps": [
+      "frappe",
+      "erpnext",
+      "erpnext_zh",
+      "hardware_erp"
+    ]
+  },
+  "checks": [
+    {
+      "name": "dedicated-loopback-binding",
+      "exit_code": 0,
+      "command": "scripts/erp-export-compat-compose.sh port frontend 8080",
+      "command_exit_code": 0,
+      "output": "127.0.0.1:58375"
+    },
+    {
+      "name": "dedicated-volumes",
+      "exit_code": 0,
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_export_compat_43a1de79d9e6 --format '{{.Name}}'",
+      "command_exit_code": 0,
+      "output": "erp_export_compat_43a1de79d9e6_db-data\nerp_export_compat_43a1de79d9e6_logs\nerp_export_compat_43a1de79d9e6_redis-queue-data\nerp_export_compat_43a1de79d9e6_sites"
+    },
+    {
+      "name": "native-synthetic-fixtures",
+      "exit_code": 0,
+      "fixture_orders": 9
+    },
+    {
+      "name": "native-order-delivery-and-settlement",
+      "exit_code": 0,
+      "scenarios": [
+        "draft",
+        "unbilled",
+        "partial and full delivery",
+        "returned Box",
+        "credit note",
+        "split and combined invoice",
+        "partial receipt",
+        "advance application",
+        "tax-inclusive order",
+        "mixed units and currencies"
+      ]
+    },
+    {
+      "name": "filters-and-live-workbook",
+      "exit_code": 0,
+      "scenarios": [
+        "server-side warehouse and item scope",
+        "party and document creator",
+        "business date and recording time",
+        "v1 XLSX readback and numeric total"
+      ]
+    },
+    {
+      "name": "native-read-and-export-permissions",
+      "exit_code": 0,
+      "scenarios": [
+        "guest",
+        "read without export",
+        "granted export",
+        "live warehouse revocation",
+        "company boundary"
+      ]
+    },
+    {
+      "name": "native-field-permission-and-original-export",
+      "exit_code": 0,
+      "scenarios": [
+        "existing native XLSX",
+        "native field permlevel",
+        "hidden total blank",
+        "permission restored"
+      ]
+    },
+    {
+      "name": "native-business-state-unchanged",
+      "exit_code": 0,
+      "native_doctypes_compared": [
+        "Delivery Note",
+        "GL Entry",
+        "Payment Entry",
+        "Payment Ledger Entry",
+        "Sales Invoice",
+        "Sales Order",
+        "Stock Ledger Entry"
+      ],
+      "differences": 0
+    }
+  ],
+  "coverage_limits": [
+    "Dedicated loopback Compose site and synthetic records only.",
+    "Unapproved financial amounts and status definitions remain blank.",
+    "Native business-state snapshots are bounded to the synthetic company.",
+    "Stock-updating invoices are recognized by the read model. The gate exercises submitted Delivery Notes and Delivery Note returns as stock sources.",
+    "Order amounts remain blank for a subset of the warehouse lines. Site, company and downstream field permissions can also leave completion values blank.",
+    "Existing ERPNext Excel export was reopened through the separate native template endpoint. Workbench integration and real finance sign-off remain outside Batch 2.",
+    "The dedicated site and its synthetic fixtures remain available for subsequent authorized validation."
+  ],
+  "gate": {
+    "command": "python3 scripts/validate-erp-export-compat.py --batch 2 --evidence phase0/evidence/erp-export-compat/batch-2.json",
+    "exit_code": 0,
+    "duration_seconds": 3.459
+  },
+  "finished_at": "2026-12-02T15:42:57.561823+00:00",
+  "setup_checks": [
+    {
+      "name": "compose-config",
+      "command": "scripts/erp-export-compat-compose.sh config --quiet",
+      "exit_code": 0
+    },
+    {
+      "name": "new-project-empty",
+      "command": "scripts/erp-export-compat-compose.sh ps -aq",
+      "exit_code": 0
+    },
+    {
+      "name": "new-project-no-volumes",
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_export_compat_43a1de79d9e6 --format '{{.Name}}'",
+      "exit_code": 0
+    },
+    {
+      "name": "dedicated-image-build",
+      "command": "scripts/erp-export-compat-compose.sh build backend",
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-stack-up",
+      "command": "scripts/erp-export-compat-compose.sh --parallel 1 up -d --no-build",
+      "exit_code": 0
+    },
+    {
+      "name": "fresh-site-created",
+      "command": "scripts/erp-export-compat-compose.sh wait create-site",
+      "exit_code": 0
+    },
+    {
+      "name": "install-zh",
+      "command": "scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend install-app erpnext_zh",
+      "exit_code": 0
+    },
+    {
+      "name": "install-hardware-erp",
+      "command": "scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend install-app hardware_erp",
+      "exit_code": 0
+    },
+    {
+      "name": "standard-native-fixtures",
+      "command": "scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend execute erpnext.setup.setup_wizard.operations.install_fixtures.install --kwargs '{\"country\":\"China\"}'",
+      "exit_code": 0
+    },
+    {
+      "name": "site-app-check",
+      "command": "scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend list-apps --format json",
+      "exit_code": 0
+    },
+    {
+      "name": "seed",
+      "command": "PHASE0_BASE_URL=http://127.0.0.1:56358 python3.11 scripts/phase0-seed.py",
+      "exit_code": 0
+    },
+    {
+      "name": "load-workspace-backend",
+      "command": "scripts/erp-export-compat-compose.sh restart backend",
+      "exit_code": 0
+    },
+    {
+      "name": "refresh-dedicated-frontend-upstream",
+      "command": "scripts/erp-export-compat-compose.sh restart frontend",
+      "exit_code": 0
+    }
+  ],
+  "setup_observations": [
+    "Initial backend restart changed the upstream IP. Restarting only the dedicated frontend refreshed DNS and allocated a new loopback port. The gate resolves the port on every invocation.",
+    "The optional legacy sales probe hit its INR Standard Selling default against the synthetic CNY debtor account. The Batch 2 fixtures set the isolated selling price list to CNY and independently verify completed orders, returns, invoices and settlement.",
+    "During fixture development, the return invoice had to be submitted before the stock return, and the native refund mapper required the signed negative amount. Both cases pass through the final gate.",
+    "Native REST serialized a field denied by permission level as a typed zero. The compatibility response and workbook correctly kept the value and total blank."
+  ],
+  "offline_checks": [
+    {
+      "name": "batch-1-layout-regression",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 1",
+      "exit_code": 0,
+      "cases": 7
+    },
+    {
+      "name": "workbench-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_workbench.py'",
+      "exit_code": 0,
+      "cases": 6
+    },
+    {
+      "name": "view-presets-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_view_presets.py'",
+      "exit_code": 0,
+      "cases": 4
+    },
+    {
+      "name": "python-compile",
+      "command": "python3 -m compileall -q apps/hardware_erp/hardware_erp/business_api.py apps/hardware_erp/hardware_erp/export_xlsx.py apps/hardware_erp/hardware_erp/sales_order_export.py scripts/erp_export_compat_sales_gate.py scripts/validate-erp-export-compat.py",
+      "exit_code": 0
+    },
+    {
+      "name": "compose-shell-syntax",
+      "command": "bash -n scripts/erp-export-compat-compose.sh",
+      "exit_code": 0
+    },
+    {
+      "name": "tracked-diff-check",
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "name": "native-entry-and-base-compose-diff",
+      "command": "git diff --exit-code -- apps/erpnext_zh phase0/compose.yaml phase0/compose.zh.yaml phase0/compose.workbench.yaml phase0/runtime/frappe.conf.template",
+      "exit_code": 0
+    }
+  ],
+  "base_sha": "ee852bcc13ef09b4e24fe5a80198ce9fd7484e05",
+  "files": [
+    "apps/hardware_erp/hardware_erp/business_api.py",
+    "apps/hardware_erp/hardware_erp/export_xlsx.py",
+    "apps/hardware_erp/hardware_erp/sales_order_export.py",
+    "phase0/export-compat/compose.yaml",
+    "scripts/erp-export-compat-compose.sh",
+    "scripts/erp_export_compat_sales_gate.py",
+    "scripts/validate-erp-export-compat.py",
+    "docs/AI_HANDOFF.md",
+    "phase0/evidence/erp-export-compat/batch-2.json",
+    "EXPORT_BATCH_STATUS.json"
+  ],
+  "diagnostic_checks": [
+    {
+      "name": "legacy-synthetic-sales-probe",
+      "command": "PHASE0_BASE_URL=http://127.0.0.1:56358 python3.11 scripts/phase0-validate-sales.py",
+      "exit_code": 1
+    }
+  ]
+}

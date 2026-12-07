@@ -1,0 +1,213 @@
+{
+  "batch": 4,
+  "layout_version": 1,
+  "started_at": "2026-12-02T16:18:45.622811+00:00",
+  "environment": {
+    "python": "3.13.12",
+    "XlsxWriter": "3.2.9",
+    "openpyxl": "3.1.5",
+    "compose_project": "erp_export_compat_43a1de79d9e6",
+    "site": "frontend",
+    "image": "erpnext-phase0-zh:erp-export-compat-43a1de79d9e6",
+    "base_url": "http://127.0.0.1:50615",
+    "compose_project_env": {
+      "ERP_EXPORT_COMPOSE_PROJECT": "erp_export_compat_43a1de79d9e6"
+    },
+    "apps": [
+      "frappe",
+      "erpnext",
+      "erpnext_zh",
+      "hardware_erp"
+    ]
+  },
+  "checks": [
+    {
+      "name": "dedicated-loopback-binding",
+      "exit_code": 0,
+      "command": "scripts/erp-export-compat-compose.sh port frontend 8080",
+      "command_exit_code": 0,
+      "output": "127.0.0.1:50615"
+    },
+    {
+      "name": "dedicated-volumes",
+      "exit_code": 0,
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_export_compat_43a1de79d9e6 --format '{{.Name}}'",
+      "command_exit_code": 0,
+      "output": "erp_export_compat_43a1de79d9e6_db-data\nerp_export_compat_43a1de79d9e6_logs\nerp_export_compat_43a1de79d9e6_redis-queue-data\nerp_export_compat_43a1de79d9e6_sites"
+    },
+    {
+      "name": "native-synthetic-stock-fixtures",
+      "exit_code": 0,
+      "vouchers": 15,
+      "non_stock_invoices_excluded_fixtures": 2,
+      "timezone": "Asia/Kolkata"
+    },
+    {
+      "name": "stock-native-semantics-and-dedup",
+      "exit_code": 0,
+      "checks": [
+        "multi-item deduplication",
+        "creation vs backdated posting_date",
+        "status vs posting separation",
+        "purchase receipt and return",
+        "sales delivery and return",
+        "inter-warehouse one-way transfer",
+        "material receipt and issue",
+        "draft and cancelled separation",
+        "stock-updating invoices included",
+        "non-stock invoices excluded",
+        "zero-qty value adjustment"
+      ]
+    },
+    {
+      "name": "stock-server-filters-and-reversal",
+      "exit_code": 0,
+      "checks": [
+        "default pending reversal unchanged",
+        "returns/cancelled/value_adjustment separate",
+        "creation vs posting_date filters",
+        "document_type/status/business_type/warehouse filters",
+        "invalid filter rejections"
+      ]
+    },
+    {
+      "name": "stock-v1-workbook-readback",
+      "exit_code": 0,
+      "checks": [
+        "single Sheet0",
+        "A1:J{6+N} no total row",
+        "J blank column",
+        "row 2-3 filter snapshot",
+        "filtered snapshot labels",
+        "row 4 timezone and pending notes",
+        "numeric zero value adjustment",
+        "transfer direction and one-way qty",
+        "native creation datetime serial",
+        "formula safety"
+      ]
+    },
+    {
+      "name": "stock-native-permissions-and-revocation",
+      "exit_code": 0,
+      "checks": [
+        "guest 401",
+        "unauthorized role 403",
+        "company boundary 403",
+        "partial DocType read scope",
+        "GL unavailable separation",
+        "read without export 403",
+        "live export grant scoped per DocType",
+        "native Stock Entry Excel",
+        "live warehouse restriction on JSON and XLSX",
+        "cross-warehouse transfer protection",
+        "live quantity and party field permlevel revocation",
+        "live export revocation"
+      ]
+    },
+    {
+      "name": "stock-native-business-state-unchanged",
+      "exit_code": 0,
+      "native_doctypes_compared": [
+        "Bin",
+        "Delivery Note",
+        "GL Entry",
+        "Payment Entry",
+        "Payment Ledger Entry",
+        "Purchase Invoice",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Sales Invoice",
+        "Sales Order",
+        "Stock Entry",
+        "Stock Ledger Entry",
+        "Stock Reconciliation"
+      ],
+      "differences": 0
+    }
+  ],
+  "coverage_limits": [
+    "Dedicated loopback synthetic site only. Native read/export permissions, warehouse scope, and live revocations were verified within the synthetic company and its two warehouses.",
+    "Formal legacy red-ink reversal (红冲) and accounting status (财务核算成功) definitions remain pending business/finance sign-off; default scope is never altered by unconfirmed red-ink rules, and submitted docstatus is never mapped to accounting success.",
+    "Stock Ledger Entry and GL Entry posting evidence is queried only when the session holds native read permission on those ledgers; otherwise posting evidence is reported as unavailable without bypassing permissions.",
+    "The single-sheet v1 workbook (9 effective columns A-I, blank J, no total row) was verified via HTTP download and openpyxl readback. Workbench UI integration belongs to Batch 5.",
+    "Temporary permissions and Property Setters were restored. The dedicated site retains only disposable synthetic stock fixtures and synthetic test users from this gate."
+  ],
+  "gate": {
+    "command": "python3 scripts/validate-erp-export-compat.py --batch 4 --evidence phase0/evidence/erp-export-compat/batch-4.json",
+    "exit_code": 0,
+    "duration_seconds": 7.749
+  },
+  "finished_at": "2026-12-02T16:18:53.371866+00:00",
+  "setup_checks": [
+    {
+      "name": "isolated-backend-reload",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 scripts/erp-export-compat-compose.sh restart backend",
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-frontend-reload",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 scripts/erp-export-compat-compose.sh restart frontend",
+      "exit_code": 0
+    },
+    {
+      "name": "site-app-check",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend list-apps --format json",
+      "exit_code": 0
+    }
+  ],
+  "offline_checks": [
+    {
+      "name": "batch-1-structure-regression",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 1",
+      "exit_code": 0,
+      "passed_checks": 7
+    },
+    {
+      "name": "batch-2-dedicated-sales-regression",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 2",
+      "exit_code": 0,
+      "passed_checks": 8
+    },
+    {
+      "name": "batch-3-dedicated-purchase-regression",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 3",
+      "exit_code": 0,
+      "passed_checks": 8
+    },
+    {
+      "name": "workbench-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_workbench.py'",
+      "exit_code": 0,
+      "test_count": 6
+    },
+    {
+      "name": "view-presets-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_view_presets.py'",
+      "exit_code": 0,
+      "test_count": 4
+    },
+    {
+      "name": "compile",
+      "command": "python3 -m compileall -q apps/hardware_erp/hardware_erp/{business_api,export_access,export_xlsx,purchase_item_export,sales_order_export,stock_movement_export}.py scripts/{erp_export_compat_sales_gate,erp_export_compat_purchase_gate,erp_export_compat_stock_gate,validate-erp-export-compat}.py",
+      "exit_code": 0
+    },
+    {
+      "name": "diff-whitespace",
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "name": "native-and-deployment-diff",
+      "command": "git diff --exit-code -- apps/erpnext_zh phase0/localization phase0/compose.yaml phase0/compose.zh.yaml phase0/compose.workbench.yaml",
+      "exit_code": 0
+    }
+  ],
+  "diagnostic_checks": [
+    {
+      "name": "batch-3-midnight-fixture-date-drift",
+      "command": "ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 3",
+      "exit_code": 1,
+      "observation": "After local midnight rollover (2026-12-03+08:00), reused Batch 3 POs still had transaction_date 2026-12-01 while the gate queried TODAY-1 (2026-12-02). Updated erp_export_compat_purchase_gate.py and erp_export_compat_stock_gate.py to derive query dates from the reused fixtures; both Batch 3 and Batch 4 subsequently passed 8/8."
+    }
+  ]
+}

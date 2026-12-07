@@ -1,0 +1,201 @@
+{
+  "batch": 3,
+  "layout_version": 1,
+  "started_at": "2026-12-02T15:53:53.307030+00:00",
+  "environment": {
+    "python": "3.9.6",
+    "XlsxWriter": "3.2.9",
+    "openpyxl": "3.1.5",
+    "compose_project": "erp_export_compat_43a1de79d9e6",
+    "site": "frontend",
+    "image": "erpnext-phase0-zh:erp-export-compat-43a1de79d9e6",
+    "base_url": "http://127.0.0.1:61585",
+    "compose_project_env": {
+      "ERP_EXPORT_COMPOSE_PROJECT": "erp_export_compat_43a1de79d9e6"
+    },
+    "apps": [
+      "frappe",
+      "erpnext",
+      "erpnext_zh",
+      "hardware_erp"
+    ]
+  },
+  "checks": [
+    {
+      "name": "dedicated-loopback-binding",
+      "exit_code": 0,
+      "command": "scripts/erp-export-compat-compose.sh port frontend 8080",
+      "command_exit_code": 0,
+      "output": "127.0.0.1:61585"
+    },
+    {
+      "name": "dedicated-volumes",
+      "exit_code": 0,
+      "command": "docker volume ls --filter label=com.docker.compose.project=erp_export_compat_43a1de79d9e6 --format '{{.Name}}'",
+      "command_exit_code": 0,
+      "output": "erp_export_compat_43a1de79d9e6_db-data\nerp_export_compat_43a1de79d9e6_logs\nerp_export_compat_43a1de79d9e6_redis-queue-data\nerp_export_compat_43a1de79d9e6_sites"
+    },
+    {
+      "name": "native-synthetic-purchase-fixtures",
+      "exit_code": 0,
+      "orders": 5,
+      "receipts": 4
+    },
+    {
+      "name": "purchase-native-six-measures-and-counts",
+      "exit_code": 0,
+      "checks": [
+        "packaging aggregation",
+        "split and combined receipts",
+        "signed original-line return",
+        "cancelled receipt excluded",
+        "six native quantities and amounts",
+        "distinct orders",
+        "original-line evidence",
+        "formal pending amounts"
+      ]
+    },
+    {
+      "name": "purchase-server-filters-and-currency",
+      "exit_code": 0,
+      "checks": [
+        "order date",
+        "receipt cutoff",
+        "item",
+        "supplier",
+        "currency",
+        "mixed totals",
+        "order ID",
+        "order status",
+        "completion status",
+        "invalid filter"
+      ]
+    },
+    {
+      "name": "purchase-v1-workbook-and-image-policy",
+      "exit_code": 0,
+      "checks": [
+        "single sheet",
+        "13 effective columns and merges",
+        "six numeric cells and totals",
+        "unknown monetary blanks",
+        "authorized private PNG",
+        "missing image",
+        "external and traversal URL",
+        "unsupported image type",
+        "image dimensions and byte caps"
+      ]
+    },
+    {
+      "name": "purchase-native-permissions-and-original-export",
+      "exit_code": 0,
+      "checks": [
+        "guest",
+        "read without export",
+        "grant",
+        "native Excel",
+        "warehouse list and download",
+        "cross-warehouse rows",
+        "live image and amount field revocation",
+        "live export revocation"
+      ]
+    },
+    {
+      "name": "purchase-native-business-state-unchanged",
+      "exit_code": 0,
+      "native_doctypes_compared": [
+        "Bin",
+        "Delivery Note",
+        "GL Entry",
+        "Payment Entry",
+        "Payment Ledger Entry",
+        "Purchase Invoice",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Sales Invoice",
+        "Sales Order",
+        "Stock Ledger Entry"
+      ],
+      "differences": 0
+    }
+  ],
+  "coverage_limits": [
+    "Dedicated loopback synthetic site only. Native load and permission behavior were verified within the synthetic company and its two warehouses.",
+    "The formal receipt and difference amounts remain blank pending finance sign-off. Preview sums same-transaction-currency Purchase Receipt Item.net_amount with signed returns and rejects currency mismatches.",
+    "Rejected stock and stock-updating purchase invoices are outside the accepted receipt definition. Incomplete or non-reconcilable authorized receipt histories leave dependent values blank.",
+    "The single-sheet v1 workbook was parsed after HTTP download. No Microsoft Excel UI acceptance or workbench integration was included in this batch.",
+    "Temporary file and permission fixtures were restored. The dedicated site retains only disposable purchase orders and receipts from this gate, plus synthetic test users."
+  ],
+  "gate": {
+    "command": "python3 scripts/validate-erp-export-compat.py --batch 3 --evidence phase0/evidence/erp-export-compat/batch-3.json",
+    "exit_code": 0,
+    "duration_seconds": 7.54
+  },
+  "finished_at": "2026-12-02T15:54:00.847042+00:00",
+  "setup_checks": [
+    {
+      "name": "isolated-backend-reload",
+      "command": "scripts/erp-export-compat-compose.sh restart backend",
+      "exit_code": 0
+    },
+    {
+      "name": "isolated-frontend-reload",
+      "command": "scripts/erp-export-compat-compose.sh restart frontend",
+      "exit_code": 0
+    },
+    {
+      "name": "site-app-check",
+      "command": "scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend list-apps --format json",
+      "exit_code": 0
+    }
+  ],
+  "offline_checks": [
+    {
+      "name": "batch-1-structure-regression",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 1",
+      "exit_code": 0,
+      "passed_checks": 7
+    },
+    {
+      "name": "batch-2-dedicated-sales-regression",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 2",
+      "exit_code": 0,
+      "passed_checks": 8
+    },
+    {
+      "name": "workbench-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_workbench.py'",
+      "exit_code": 0,
+      "test_count": 6
+    },
+    {
+      "name": "view-presets-unit-regression",
+      "command": "python3 -m unittest discover -s scripts -p 'test_view_presets.py'",
+      "exit_code": 0,
+      "test_count": 4
+    },
+    {
+      "name": "compile",
+      "command": "python3 -m compileall -q apps/hardware_erp/hardware_erp/{business_api,export_access,export_xlsx,purchase_item_export,sales_order_export}.py scripts/{erp_export_compat_sales_gate,erp_export_compat_purchase_gate,validate-erp-export-compat}.py",
+      "exit_code": 0
+    },
+    {
+      "name": "diff-whitespace",
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "name": "native-and-deployment-diff",
+      "command": "git diff --exit-code -- apps/erpnext_zh phase0/localization phase0/compose.yaml phase0/compose.zh.yaml phase0/compose.workbench.yaml",
+      "exit_code": 0
+    }
+  ],
+  "diagnostic_checks": [
+    {
+      "name": "initial-fixture-rate-policy-rejection",
+      "command": "python3 scripts/validate-erp-export-compat.py --batch 3 --evidence phase0/evidence/erp-export-compat/batch-3.json",
+      "exit_code": 1,
+      "observation": "The native rate-match setting rejected intentionally different receipt rates. Fixture setup temporarily toggled this setting and restored it before report and export checks. The final gate completed successfully."
+    }
+  ]
+}

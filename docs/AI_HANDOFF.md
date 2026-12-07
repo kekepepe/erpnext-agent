@@ -3,13 +3,76 @@ project: ERPNext-agent
 status: active
 current_phase: Phase 0
 current_task: P0 - awaiting client inputs (Q4 roles/headcount, Q6 finance rules, Q7 English source-order samples) for W4 UAT, N-3/N-5, and 2B
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 updated_by: Codex
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-03 Excel 导出兼容 Batch 6 联验与交接
+
+- **结构和字段已对齐，合成验收 6/6 批次完成。** 销售订单管理单表 `sheet1` 为 16 列，采购订单统计－商品汇总单表 `Sheet0` 为 13 个有效列及 N 空边列，库存变动单据查询单表 `Sheet0` 为 9 个有效列及 J 空边列。三表各验证筛选有数、勾选子集和零数据空表，逐列回读列顺序、合并表头、筛选快照、数据类型与范围，校验销售及采购合计和采购空隔行。库存表保留零数量价值调整与调拨方向，无合计行。
+- 专用合成 Compose 项目覆盖访客、无权角色、只读无导出、授权用户、跨仓限制及同会话实时撤权。受限仓请求在兼容入口拒绝，扫描与下载排除或裁剪受限内容。原生 Excel 保留独立入口，下载、拒绝与撤权场景均实测。不存在的公司筛选在兼容入口拒绝，在原生导出无匹配行。合成仓库限制下，原生父单可见时，销售订单、采购订单的原生工作簿仍可包含另一仓的子行。兼容导出另行按仓库范围裁剪或排除。该差异须在正式岗位验收中单独确认。
+- `ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 6 --evidence phase0/evidence/erp-export-compat/batch-6.json` 退出码 **0**，Batch 6 共 **11** 项检查通过。Batch 1–5 分别通过 **7、8、8、8、8** 项，工作台、视图预设、表单展示、W6 Business API 与试点 HTTP 单测及原生 Excel 回归通过。W6 实站复用 `scripts/phase0-validate-w6-adapter.py`，验证原生采购入库、销售出库草稿、权限、并发幂等、暂存更新及预设锁定和零过账。P0 合成站无 R1 审批流，本轮保留既有脚本的 R1 默认验收行为，实站 W6 使用合成岗位和原生草稿状态。
+- 导出前后及整轮结束后，通过原生 HTTP API 比对专用站 **15** 类单据、库存和账表，差异为 **0**。W6 临时测试草稿已清理。主工作区及扩展工作区的 Git HEAD 和状态一致。**177** 个非目标容器的身份、镜像和端口配置一致。现行扩展预览与 Phase 0 的容器状态、启动时间和重启计数一致，含 **18** 个运行容器。另有 **23** 个旧演练容器的运行状态或重启计数变化，独立记录在证据中。
+- **正式业务及财务口径待签核。** 由业务及财务用脱敏扩展案例确认销售生单目标、已完成金额、待收款金额与收款状态，采购入库金额及差异金额，以及旧系统红冲和财务核算成功的定义。未确认字段沿用空值和待确认提示。完成签核与真实岗位验收后再决定正式启用范围。
+- 本批涉及统一入口 `scripts/validate-erp-export-compat.py`、联验脚本 `scripts/erp_export_compat_joint_gate.py`、复用的 W6 校验脚本、批次账本、验收证据和本交接。当前改动保留在 `export-compat` 工作区，未提交、未推送。[批次账本](../EXPORT_BATCH_STATUS.json) · [脱敏验收证据](../phase0/evidence/erp-export-compat/batch-6.json)
+
+### 2026-12-03 Excel 导出兼容 Batch 5
+
+- 在中文工作台接入三份 Excel 兼容导出入口：左侧导航「兼容 Excel 导出」、工作台首页卡片与快捷操作、「资料工具」新增兼容导出区，以及单据列表（销售订单、采购订单、采购入库、销售出库、库存移动、盘点调整）「资料操作」菜单，支持将原生列表勾选单据带入 `/desk/hardware-workbench?view=export-compat`，同时完整保留全部独立原生导出（`DataExporter`）与原生报表入口。
+- 新增 `apps/erpnext_zh/erpnext_zh/public/js/workbench_export_compat.js`、`apps/erpnext_zh/erpnext_zh/public/css/workbench_export_compat.css`，并在 `apps/hardware_erp/hardware_erp/business_api.py` 与 `export_access.py` 新增受权只读接口 `GET /api/business/v1/reports/export-compat-options`（每次请求实时校验权限与 `Cache-Control: no-store`，不缓存跨用户数据），在三份读模型接口补充可选勾选参数 `order_ids`、`items`、`document_ids` 以支持服务端权威的按勾选导出与合计重算。
+- 界面提供与服务端一致的筛选条件、按筛选/勾选导出与零数据空表下载；对销售订单管理中缺少受权可靠来源或待签核的 9 项快照筛选显式注明不可用/待确认而不假称已应用；对销售生单/待收/完成金额、采购正式入库与差异金额、库存红冲与财务核算成功提供醒目的待确认口径提示；支持中英双语切换（默认中文）及桌面（1280×720）与手机（390×844）无横向溢出响应式布局；无 read/export 权限或会话中实时撤权返回 403 时立即清除内存与页面缓存并提示拒绝。
+- 复用 `erp_export_compat_43a1de79d9e6` 专用隔离站重建专用镜像并运行 `ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 5 --evidence phase0/evidence/erp-export-compat/batch-5.json`，八项全过。真实无头 Chrome CDP（`Chrome/158.0.8127.91`）实际点击下载 9 份兼容 XLSX（三表各含筛选有数、勾选子集、零数据空表）及 1 份独立原生销售订单 Excel，使用 Batch 1 模板契约回读核验工作表名、列顺序、合并表头、筛选快照、合计行/空表与零公式，并验证双语切换、390×844 手机布局、只读/无权拒绝及实时撤权清除缓存（常规流程零 console error、全流程零未捕获页面异常）；13 类原生业务、库存与账表导出前后零写入差异。Batch 1–4 门禁及工作台/视图预设/表单展示单测全部回归通过。[实站门禁证据](../phase0/evidence/erp-export-compat/batch-5.json)
+- 调度器核对 Batch 5 证据与会话退出后，按[兼容计划](ERP_EXPORT_COMPAT_PLAN.md)进入 Batch 6 联验与交接。
+
+### 2026-12-03 Excel 导出兼容 Batch 4
+
+- 库存变动单据查询新增 `GET /api/business/v1/reports/stock-movement-documents` 和同路径的 `/xlsx`。必填 `company`，支持 `from_date`、`to_date`、`time_type`（默认 `creation`，可选 `posting_date`）、`document_type`（六类源单）、`document_status`（`all`、`active`、`draft`、`submitted`、`cancelled`，默认 `all`）、`business_type`、`reversal_filter`（默认 `pending`，不改变默认范围；另提供明确标注非正式红冲口径的原生退货/撤销/价值调整显式过滤）、`warehouse`、`document_id` 与 `party`。
+- 候选源单覆盖受权的 `Purchase Receipt`、`Delivery Note`、`Stock Entry`、`Stock Reconciliation` 及启用库存更新（`update_stock=1`）的 `Sales Invoice` / `Purchase Invoice`，按 `(doctype, name)` 去重，排除未启用库存更新的普通发票。跨仓调拨保留来源与目标仓库（`来源仓 → 目标仓`），按单向 `transfer_qty` 计量，避免双边净成零或重复计数；价值调整保留零数量记录（数值 `0`）。往来单位仅在具备对应客户/供应商读权限及范围授权时填入，内部调拨与盘点调整留空。
+- 录单时间取自源单原生 `creation`，记录站点时区（本专用站为 `Asia/Kolkata`），与过账日期分别核对。单据状态按原生 `docstatus` 展示，并与受权 `Stock Ledger Entry` / `GL Entry` 过账证据分开判定，不从已提交推断「财务核算成功」。工作簿复用 v1 单表 `Sheet0`、9 有效列（`A–I`，`J` 为留空边列，无合计行）、`A1:J1` / `A5:A6` / `B5:I5` 合并、第 2–3 行筛选快照及第 4 行时区与待确认批注。
+- 复用 `erp_export_compat_43a1de79d9e6` 专用合成站。运行 `ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_43a1de79d9e6 python3 scripts/validate-erp-export-compat.py --batch 4 --evidence phase0/evidence/erp-export-compat/batch-4.json`，八项通过。覆盖多商品同单、跨仓调拨、移入移出、采购入库与退货、销售出库与退货、草稿与撤销、启用/未启用库存更新发票对照、价值调整零数量、过账日期与录单时间分离、仓库越权及字段/导出实时撤权、v1 XLSX 回读与原生 `Stock Entry` Excel 导出，13 类原生业务、库存和账表记录前后差异为零。修复跨零点复用夹具日期查询后，Batch 1、Batch 2、Batch 3 及相关离线回归全部通过。[实站门禁证据](../phase0/evidence/erp-export-compat/batch-4.json)
+- 调度器核对 Batch 4 证据及会话退出后，按[兼容计划](ERP_EXPORT_COMPAT_PLAN.md)派发 Batch 5 工作台接入。正式红冲口径、财务核算状态、工作台联调与三表总验留待后续批次。
+
+### 2026-12-02 Excel 导出兼容 Batch 3
+
+- 采购订单商品汇总新增 `GET /api/business/v1/reports/purchase-item-summary` 和同路径的 `/xlsx`。必填 `company`，支持 `from_date`、`to_date`（订单日期）、`receipt_cutoff`（收货过账截止，默认站点当天）、`supplier`、`warehouse`、`item`、`currency`、`order_id`、`order_status`（`active`、`draft`、`submitted`、`cancelled`、`all`）和 `completion_status`（`complete`、`partial`、`open`、`unknown`）。默认筛选未撤销。购买方会话使用原生单据、行字段和数据范围权限，下载另查原生导出权限。
+- 按商品、库存单位、交易币种汇总，订单笔数按原单去重。订货取订单行 `stock_qty` 和同币种折后未税 `net_amount`。收货取已提交入库和原单行退货的有权 `stock_qty` 净额，按截止日和仓库筛选，再算订货与收货的数量差。按原生订单行累计收货和退货值核对授权来源覆盖。撤销收货排除。授权不足、无法核对或涉及当前口径未覆盖的拒收和库存更新发票时，受影响的入库和差异值留空。币种不同的金额合计与单位不同的数量合计留空。
+- 入库金额和差异金额的正式口径继续待 Q6 签核。专用站 `preview=synthetic` 才显示同交易币种的已提交收货行 `net_amount` 预览，退货按负值，不换汇。预览 JSON 提供有权原单与入库行的引用，工作簿批注记录可复核口径。折后未税收货金额以 ERPNext 入库行取数。
+- 图片从有权商品主档或有权采购订单快照的原生附件读取，仅嵌入本地站点范围的 PNG/JPEG 缩略图。单张限制 512 KiB、400 万像素，每次最多 200 张，缺失或权限撤销时留空。工作簿复用 v1 的单表、13 个有效位置、双层表头和隔行合计。
+- 在 `erp_export_compat_43a1de79d9e6` 复用专用合成站。运行 `python3 scripts/validate-erp-export-compat.py --batch 3 --evidence phase0/evidence/erp-export-compat/batch-3.json`，八项通过。覆盖包装换算、合并分批收货、采购退货及撤销、六列与商品和订单计数、留空、图片限制、仓库和字段权限及原生采购订单 Excel。业务单据、库存和账表等 11 类原生记录比对差异为零。Batch 1、Batch 2 及相关离线回归同时通过。[实站门禁证据](../phase0/evidence/erp-export-compat/batch-3.json)
+- 调度器核对 Batch 3 证据及会话退出后，按[兼容计划](ERP_EXPORT_COMPAT_PLAN.md)派发库存单据汇总。工作台接入和正式财务口径仍待后续验收。
+
+### 2026-12-02 Excel 导出兼容 Batch 2
+
+- 销售订单管理新增 `GET /api/business/v1/reports/sales-order-management` 和同路径的 `/xlsx`。两者使用现有会话、原生订单权限和同一服务端筛选。下载另查原生导出授权。必填 `company`，支持 `from_date`、`to_date`、`time_type`（`transaction_date` 或 `creation`）、`party`、`item`、`created_by`、`warehouse`、`order_id`、`order_status`、`completion_status`。商品筛选按有权订单行匹配订单，结果行仍汇总该订单在仓库筛选范围内的订单行。其余筛选的可用性见返回值和 Excel 快照。
+- 数量按库存单位汇总。已提交订单以有权交货、退货和更新库存的发票行核对原生交付数，再计算差异。分仓显示时按有权行计量，跨仓整单含税金额和预收留空。完整订单采用交易币种的含税未舍入总额。预收独立取原生 `advance_paid`，仅在币种可核对时显示。同一单位或同一币种的完整数据才累计合计。生单、待收、收款状态、完成金额及差异金额保持空值，说明见返回值及工作簿第 6 行批注。专用站许可的 `preview=synthetic` 可查看原生发票、贷项和付款分配关联数，正式结算口径留待 Q6 确认。
+- Batch 2 门禁核对隔离端口和四个专用卷，覆盖草稿、待开票、部分与完整交货、按原单行退货、退款、拆分与合并发票、预收抵扣、混合单位及币种、仓库拒绝、字段权限、兼容及原生 Excel 下载。读取和下载前后通过原生接口比较七类业务单据和账表，差异为零。[实站门禁证据](../phase0/evidence/erp-export-compat/batch-2.json)
+- 本轮专用项目为 `erp_export_compat_43a1de79d9e6`，留给后续获授权批次复用。创建另一专用站时，给以下命令设置新的 `ERP_EXPORT_COMPOSE_PROJECT=erp_export_compat_<独立后缀>`，先检查该项目无容器和已有卷，再执行：
+
+  ```bash
+  scripts/erp-export-compat-compose.sh config --quiet
+  scripts/erp-export-compat-compose.sh build backend
+  scripts/erp-export-compat-compose.sh --parallel 1 up -d --no-build
+  scripts/erp-export-compat-compose.sh wait create-site
+  scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend install-app erpnext_zh
+  scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend install-app hardware_erp
+  scripts/erp-export-compat-compose.sh exec -T backend bench --site frontend execute \
+    erpnext.setup.setup_wizard.operations.install_fixtures.install --kwargs '{"country":"China"}'
+  PHASE0_BASE_URL="http://$(scripts/erp-export-compat-compose.sh port frontend 8080)" \
+    python3.11 scripts/phase0-seed.py
+  python3 scripts/validate-erp-export-compat.py --batch 2 --evidence phase0/evidence/erp-export-compat/batch-2.json
+  ```
+
+- 调度器核对 Batch 2 账本、证据和会话退出后，按[兼容计划](ERP_EXPORT_COMPAT_PLAN.md)进入采购商品汇总。正式来源样表口径、采购与库存兼容服务、工作台入口和三表联验仍按后续批次处理。
+
+### 2026-12-02 Excel 导出兼容 Batch 1
+
+- 三表 v1 版式和共用 XLSX 渲染位于 `hardware_erp.export_layouts_v1` 和 `hardware_erp.export_xlsx`。后续服务可调用 `render_xlsx(layout_id, rows, snapshot=..., totals=..., version=1)` 获取文件字节，由授权读模型提供实际筛选值、明细和已核算的合计。日期字段支持带时间和纯日期格式，录单时间要求传入报表时区的本地时间。前导零编码以文本传入，金额和数量以数字传入，未知值传 `None`。
+- `python3 scripts/validate-erp-export-compat.py --batch 1` 七项通过。本机用 openpyxl 重开三份独立合成工作簿及各自空表，核对列和合并、筛选快照、合计、数值计算、日期、空值和公式注入保护。六张工作表也用 LibreOffice 渲染并目检；现有工作台和岗位预设共十项离线回归通过。筛选单元格坐标和分组内的「数量」「金额」文字为根据脱敏计划确定的 v1 约定。[门禁与检查证据](../phase0/evidence/erp-export-compat/batch-1.json)
+- 调度器接收本批回执后按[兼容计划](ERP_EXPORT_COMPAT_PLAN.md)派发 Batch 2 的授权销售读模型。采购图片、正式财务与状态口径、实站下载、角色验收和原生导出运行时回归由后续批次处理。
 
 ### 2026-12-02 扩展合成预览候选交接
 

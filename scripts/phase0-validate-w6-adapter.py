@@ -24,6 +24,7 @@ import os
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -66,54 +67,57 @@ def main():
     access = json.loads((ROOT / "phase0/release-access.json").read_text())
     baseline = json.loads((ROOT / "phase0/release-baseline.json").read_text())
 
-    company = access["company"]
-    main_wh, aux_wh = access["warehouses"][0], access["warehouses"][1]
-    supplier = baseline["supplier"]
-    customer = baseline["customer"]
-    item_code = baseline["item"]["item_code"]
-
-    # 1. Guest rejected with 401
-    guest = ERPNextAPI(base)
-    status, body = raw_request(guest, "GET", "/entry-options?kind=purchase_receipt", include_csrf=False)
-    assert status == 401, f"Expected 401 for guest, got {status}: {body}"
-    print("PASS 1: guest rejected with 401")
-
-    # Log in real R1 roles + admin for verification/cleanup
     admin = ERPNextAPI(base)
     admin.login(admin_user, admin_password)
 
-    stock = ERPNextAPI(base)
-    stock.login(access["users"]["stock"]["email"], role_password)
+    stock, stock_mgr, sales = (ERPNextAPI(base) for _ in range(3))
+    for client, role in ((stock, "stock"), (stock_mgr, "stock_manager"), (sales, "sales")):
+        client.login(access["users"][role]["email"], role_password)
+    validate_adapter(admin, stock, stock_mgr, sales, access, baseline)
+    print(f"ALL W6 ADAPTER CHECKS PASSED on {base}")
 
-    stock_mgr = ERPNextAPI(base)
-    stock_mgr.login(access["users"]["stock_manager"]["email"], role_password)
 
-    sales = ERPNextAPI(base)
-    sales.login(access["users"]["sales"]["email"], role_password)
+def validate_adapter(
+    admin, stock, stock_mgr, denied, access, baseline, *,
+    posting_date="2026-11-24", workflow_state="Pending",
+):
+    """Run the existing W6 assertions with authenticated disposable fixtures."""
+    company = access["company"]
+    main_wh, aux_wh = access["warehouses"]
+    supplier = baseline["supplier"]
+    customer = baseline["customer"]
+    item_code = baseline["item"]["item_code"]
+    prior_day = (date.fromisoformat(posting_date) - timedelta(days=1)).isoformat()
+    locked_day = (date.fromisoformat(posting_date) - timedelta(days=2)).isoformat()
+
+    guest = ERPNextAPI(admin.base_url)
+    status, body = raw_request(guest, "GET", "/entry-options?kind=purchase_receipt", include_csrf=False)
+    assert status == 401, f"Expected 401 for guest, got {status}: {body}"
+    print("PASS 1: guest rejected with 401")
 
     # 2. Missing CSRF rejected on write
     pr_payload = {
         "kind": "purchase_receipt",
         "companyId": company,
         "partnerId": supplier,
-        "postingDate": "2026-11-24",
+        "postingDate": posting_date,
         "lines": [{"productId": item_code, "warehouseId": main_wh, "quantity": "3"}],
     }
     status, body = raw_request(stock, "POST", "/drafts", pr_payload, key=f"nocsrf-{uuid4().hex}", include_csrf=False)
     assert status in (400, 403), f"Expected 400/403 without CSRF, got {status}: {body}"
     print(f"PASS 2: missing CSRF rejected ({status})")
 
-    # 3. Role permissions: sales denied (403); stock_manager read-only (saveDraft=False, write 403)
+    # 3. Denied actor returns 403; the reviewer can read without saving.
     for kind in ("purchase_receipt", "sales_delivery"):
-        status, body = raw_request(sales, "GET", f"/entry-options?kind={kind}")
-        assert status == 403, f"Expected 403 for sales on {kind}, got {status}: {body}"
+        status, body = raw_request(denied, "GET", f"/entry-options?kind={kind}")
+        assert status == 403, f"Expected 403 for denied actor on {kind}, got {status}: {body}"
         status, body = raw_request(stock_mgr, "GET", f"/entry-options?kind={kind}")
         assert status == 200, f"Expected 200 for stock_manager on {kind}, got {status}: {body}"
         assert body["data"]["capabilities"]["saveDraft"] is False, f"stock_manager must not have saveDraft on {kind}"
 
     status, body = raw_request(stock_mgr, "POST", "/drafts", pr_payload, key=f"mgr-{uuid4().hex}")
     assert status == 403, f"Expected 403 for stock_manager POST, got {status}: {body}"
-    print("PASS 3: native role permissions enforced (sales 403, stock_manager read-only)")
+    print("PASS 3: native role permissions enforced (denied actor 403, reviewer read-only)")
 
     created_docs: list[tuple[str, str]] = []
     temp_wh_perm_deleted = False
@@ -136,7 +140,7 @@ def main():
                 "kind": kind,
                 "companyId": company,
                 "partnerId": partner,
-                "postingDate": "2026-11-24",
+                "postingDate": posting_date,
                 "lines": [{"productId": item_code, "warehouseId": main_wh, "quantity": "2.5"}],
             }
             status, frac_err = raw_request(stock, "POST", "/drafts", fractional, key=f"frac-{uuid4().hex}")
@@ -146,7 +150,7 @@ def main():
                 "kind": kind,
                 "companyId": company,
                 "partnerId": partner,
-                "postingDate": "2026-11-24",
+                "postingDate": posting_date,
                 "lines": [{"productId": item_code, "warehouseId": main_wh, "quantity": "3"}],
             }
             create_key = f"w6-create-{kind}-{uuid4().hex}"
@@ -176,22 +180,23 @@ def main():
             # Verify native document state & zero SLE/GL
             native_doc = admin.get_doc(doctype, doc_id)
             assert native_doc is not None and int(native_doc["docstatus"]) == 0, native_doc
-            assert native_doc.get("workflow_state") == "Pending", native_doc
+            if workflow_state is not None:
+                assert native_doc.get("workflow_state") == workflow_state, native_doc
             sle = admin.list_docs("Stock Ledger Entry", ["name"], [["voucher_no", "=", doc_id]], limit=5)
             gle = admin.list_docs("GL Entry", ["name"], [["voucher_no", "=", doc_id]], limit=5)
             assert sle == [] and gle == [], f"Draft must not post SLE/GL: sle={sle}, gle={gle}"
 
             # Conflicting payload with same Idempotency-Key -> 409
-            changed = {**payload, "postingDate": "2026-11-23"}
+            changed = {**payload, "postingDate": prior_day}
             status, conflict = raw_request(stock, "POST", "/drafts", changed, key=create_key)
             assert status == 409 and conflict["error"]["code"] == "IDEMPOTENCY_CONFLICT", (status, conflict)
 
             # 6. Update draft: revision 1 -> 2, replay, stale revision
             update_key = f"w6-update-{kind}-{uuid4().hex}"
-            update_payload = {**payload, "postingDate": "2026-11-23", "revision": 1}
+            update_payload = {**payload, "postingDate": prior_day, "revision": 1}
             status, updated = raw_request(stock, "PUT", f"/drafts/{doc_id}", update_payload, key=update_key)
             assert status == 200 and updated["data"]["revision"] == 2, (status, updated)
-            assert updated["data"]["postingDate"] == "2026-11-23", updated
+            assert updated["data"]["postingDate"] == prior_day, updated
 
             # Replay same update key -> returns revision 2 (no stale error)
             status, replayed = raw_request(stock, "PUT", f"/drafts/{doc_id}", update_payload, key=update_key)
@@ -205,8 +210,8 @@ def main():
             status, after_stale = raw_request(stock, "GET", f"/drafts/{doc_id}")
             assert status == 200 and after_stale == updated, (status, after_stale)
 
-            # 7. Cross-user isolation: sales GET -> 404 (no existence leak)
-            status, not_found = raw_request(sales, "GET", f"/drafts/{doc_id}")
+            # 7. Cross-user isolation: denied actor receives 404.
+            status, not_found = raw_request(denied, "GET", f"/drafts/{doc_id}")
             assert status == 404, f"Expected 404 for unauthorized GET, got {status}: {not_found}"
 
         print("PASS 4-7: PR & DN create/read/update, concurrent replay, conflict, stale revision, zero SLE/GL, 404 isolation")
@@ -286,7 +291,7 @@ def main():
                 "kind": "purchase_receipt",
                 "companyId": current_pr["data"]["companyId"],
                 "partnerId": current_pr["data"]["partnerId"],
-                "postingDate": "2026-11-22",
+                "postingDate": locked_day,
                 "lines": current_pr["data"]["lines"],
                 "revision": current_pr["data"]["revision"],
             }
@@ -316,7 +321,7 @@ def main():
             except Exception:
                 pass
 
-    print(f"ALL W6 ADAPTER CHECKS PASSED on {base}")
+    return {"warehouse_scope_checked": temp_wh_perm_deleted, "drafts_checked": len(created_docs)}
 
 
 if __name__ == "__main__":
