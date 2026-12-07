@@ -2,16 +2,19 @@
   {
     "id": "purchase",
     "label": "采购管理",
+    "label_en": "Purchasing",
     "items": [
       {
         "id": "purchase-order",
         "label": "采购订单",
+        "label_en": "Purchase Order",
         "doctype": "Purchase Order",
         "filters": {}
       },
       {
         "id": "purchase-receipt",
         "label": "采购入库",
+        "label_en": "Purchase Receipt",
         "doctype": "Purchase Receipt",
         "filters": {
           "is_return": 0
@@ -20,6 +23,7 @@
       {
         "id": "purchase-invoice",
         "label": "采购发票",
+        "label_en": "Purchase Invoice",
         "doctype": "Purchase Invoice",
         "filters": {
           "is_return": 0
@@ -28,6 +32,7 @@
       {
         "id": "purchase-return",
         "label": "采购退货",
+        "label_en": "Purchase Return",
         "doctype": "Purchase Receipt",
         "filters": {
           "is_return": 1
@@ -36,6 +41,7 @@
       {
         "id": "purchase-credit",
         "label": "采购退货账务",
+        "label_en": "Purchase Debit Note",
         "doctype": "Purchase Invoice",
         "filters": {
           "is_return": 1
@@ -46,22 +52,26 @@
   {
     "id": "sales",
     "label": "销售管理",
+    "label_en": "Sales",
     "items": [
       {
         "id": "quotation",
         "label": "销售报价",
+        "label_en": "Quotation",
         "doctype": "Quotation",
         "filters": {}
       },
       {
         "id": "sales-order",
         "label": "销售订单",
+        "label_en": "Sales Order",
         "doctype": "Sales Order",
         "filters": {}
       },
       {
         "id": "delivery",
         "label": "销售出库",
+        "label_en": "Delivery Note",
         "doctype": "Delivery Note",
         "filters": {
           "is_return": 0
@@ -70,6 +80,7 @@
       {
         "id": "sales-invoice",
         "label": "销售发票",
+        "label_en": "Sales Invoice",
         "doctype": "Sales Invoice",
         "filters": {
           "is_return": 0
@@ -78,6 +89,7 @@
       {
         "id": "sales-return",
         "label": "销售退货",
+        "label_en": "Sales Return",
         "doctype": "Delivery Note",
         "filters": {
           "is_return": 1
@@ -86,6 +98,7 @@
       {
         "id": "sales-credit",
         "label": "销售贷项",
+        "label_en": "Sales Credit Note",
         "doctype": "Sales Invoice",
         "filters": {
           "is_return": 1
@@ -96,15 +109,18 @@
   {
     "id": "stock",
     "label": "库存管理",
+    "label_en": "Inventory",
     "items": [
       {
         "id": "product-inventory",
         "label": "库存状况表－商品库存",
+        "label_en": "Product Inventory Report",
         "report": "Product Inventory"
       },
       {
         "id": "transfer",
         "label": "库存调拨",
+        "label_en": "Material Transfer",
         "doctype": "Stock Entry",
         "filters": {
           "purpose": "Material Transfer"
@@ -113,6 +129,7 @@
       {
         "id": "stock-in",
         "label": "其他入库",
+        "label_en": "Material Receipt",
         "doctype": "Stock Entry",
         "filters": {
           "purpose": "Material Receipt"
@@ -121,6 +138,7 @@
       {
         "id": "stock-out",
         "label": "其他出库",
+        "label_en": "Material Issue",
         "doctype": "Stock Entry",
         "filters": {
           "purpose": "Material Issue"
@@ -129,6 +147,7 @@
       {
         "id": "reconciliation",
         "label": "盘点调整",
+        "label_en": "Stock Reconciliation",
         "doctype": "Stock Reconciliation",
         "filters": {}
       }
@@ -137,10 +156,12 @@
   {
     "id": "payment",
     "label": "收付款",
+    "label_en": "Payments",
     "items": [
       {
         "id": "receive",
         "label": "收款单",
+        "label_en": "Receive Payment",
         "doctype": "Payment Entry",
         "filters": {
           "payment_type": "Receive"
@@ -149,6 +170,7 @@
       {
         "id": "pay",
         "label": "付款单",
+        "label_en": "Make Payment",
         "doctype": "Payment Entry",
         "filters": {
           "payment_type": "Pay"
@@ -157,6 +179,7 @@
       {
         "id": "internal",
         "label": "资金转账",
+        "label_en": "Internal Transfer",
         "doctype": "Payment Entry",
         "filters": {
           "payment_type": "Internal Transfer"
@@ -167,52 +190,61 @@
   {
     "id": "master",
     "label": "基础资料",
+    "label_en": "Master Data",
     "items": [
       {
         "id": "item",
         "label": "商品",
+        "label_en": "Item",
         "doctype": "Item",
         "filters": {}
       },
       {
         "id": "item-group",
         "label": "商品分类",
+        "label_en": "Item Group",
         "doctype": "Item Group",
         "filters": {}
       },
       {
         "id": "customer",
         "label": "客户",
+        "label_en": "Customer",
         "doctype": "Customer",
         "filters": {}
       },
       {
         "id": "supplier",
         "label": "供应商",
+        "label_en": "Supplier",
         "doctype": "Supplier",
         "filters": {}
       },
       {
         "id": "warehouse",
         "label": "仓库",
+        "label_en": "Warehouse",
         "doctype": "Warehouse",
         "filters": {}
       },
       {
         "id": "uom",
         "label": "计量单位",
+        "label_en": "Unit of Measure",
         "doctype": "UOM",
         "filters": {}
       },
       {
         "id": "price",
         "label": "商品价格",
+        "label_en": "Item Price",
         "doctype": "Item Price",
         "filters": {}
       },
       {
         "id": "price-list",
         "label": "价目表",
+        "label_en": "Price List",
         "doctype": "Price List",
         "filters": {}
       }
@@ -221,75 +253,97 @@
   {
     "id": "reports",
     "label": "报表中心",
+    "label_en": "Reports",
     "items": [
       {
         "id": "report-0",
         "label": "库存余额表",
+        "label_en": "Stock Balance",
         "report": "Stock Balance"
       },
       {
         "id": "report-1",
         "label": "库存流水账",
+        "label_en": "Stock Ledger",
         "report": "Stock Ledger"
       },
       {
         "id": "report-2",
         "label": "采购分析表",
+        "label_en": "Purchase Analytics",
         "report": "Purchase Analytics"
       },
       {
         "id": "report-3",
         "label": "销售分析表",
+        "label_en": "Sales Analytics",
         "report": "Sales Analytics"
       },
       {
         "id": "report-4",
         "label": "应收账款表",
+        "label_en": "Accounts Receivable",
         "report": "Accounts Receivable"
       },
       {
         "id": "report-5",
         "label": "应付账款表",
+        "label_en": "Accounts Payable",
         "report": "Accounts Payable"
       },
       {
         "id": "report-6",
         "label": "总账",
+        "label_en": "General Ledger",
         "report": "General Ledger"
       }
     ]
   },
   {
+    "id": "statement_tools",
+    "label": "单证工具",
+    "label_en": "Document Tools",
+    "items": [
+      {"id": "statement_invoice", "label": "对账单转表格", "label_en": "Statement Invoice Converter", "route": "/statement-invoice"}
+    ]
+  },
+  {
     "id": "settings",
     "label": "系统设置",
+    "label_en": "Settings",
     "items": [
       {
         "id": "company",
         "label": "公司",
+        "label_en": "Company",
         "doctype": "Company",
         "filters": {}
       },
       {
         "id": "workflow",
         "label": "审批流程",
+        "label_en": "Workflow",
         "doctype": "Workflow",
         "filters": {}
       },
       {
         "id": "user",
         "label": "用户",
+        "label_en": "User",
         "doctype": "User",
         "filters": {}
       },
       {
         "id": "role",
         "label": "角色",
+        "label_en": "Role",
         "doctype": "Role",
         "filters": {}
       },
       {
         "id": "system",
         "label": "系统设置",
+        "label_en": "System Settings",
         "doctype": "System Settings",
         "filters": {}
       }

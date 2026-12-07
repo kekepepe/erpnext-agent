@@ -200,7 +200,7 @@ def validate_preset_config(payload: dict) -> dict:
     }
 
 
-def resolve_effective_preset(presets: list[dict], user_roles: set[str], can_save_native: bool) -> dict:
+def resolve_effective_preset(presets: list[dict], user_roles: set[str], can_save_native: bool, lang: str = "zh") -> dict:
     """Merge matched role presets into one effective viewPreset for frontend & backend.
 
     Rules:
@@ -212,11 +212,14 @@ def resolve_effective_preset(presets: list[dict], user_roles: set[str], can_save
       fall back to native capabilities (all fields visible; editable iff can_save_native).
     - Effective saveDraft is always bounded by can_save_native (native permissions remain authoritative).
     """
+    is_en = str(lang or "zh").lower().startswith("en")
     matched = [p for p in presets if p.get("role") in user_roles]
     if not matched:
         editable = list(EDITABLE_CANDIDATES) if can_save_native else []
         actions = list(ALL_ACTIONS) if can_save_native else []
-        reasons = {} if can_save_native else {"saveDraft": "当前身份仅可查看，无权保存草稿。"}
+        reasons = {} if can_save_native else {
+            "saveDraft": "View only. You do not have permission to save drafts." if is_en else "当前身份仅可查看，无权保存草稿。"
+        }
         return {
             "matchedRoles": [],
             "visibleFields": list(ALL_FIELDS),
@@ -253,19 +256,32 @@ def resolve_effective_preset(presets: list[dict], user_roles: set[str], can_save
     required = [f for f in EDITABLE_CANDIDATES if f in required_set and f in editable_set]
     actions = [a for a in ALL_ACTIONS if a in action_set]
 
+    def _localize_reason(raw: str | None, default_zh: str, default_en: str) -> str:
+        if is_en:
+            if raw and not any("\u4e00" <= ch <= "\u9fff" for ch in raw):
+                return raw
+            return default_en
+        return raw or default_zh
+
     # Only keep lockReasons for items that are actually restricted.
     lock_reasons: dict[str, str] = {}
     for field in ALL_FIELDS:
         if field not in visible_set:
-            lock_reasons[field] = collected_reasons.get(field, "当前岗位无权查看此字段。")
+            lock_reasons[field] = _localize_reason(
+                collected_reasons.get(field), "当前岗位无权查看此字段。", "Your role does not have permission to view this field."
+            )
         elif field in EDITABLE_CANDIDATES and field not in editable_set:
-            lock_reasons[field] = collected_reasons.get(field, "当前岗位不可编辑此字段。")
+            lock_reasons[field] = _localize_reason(
+                collected_reasons.get(field), "当前岗位不可编辑此字段。", "Your role cannot edit this field."
+            )
     for action in ALL_ACTIONS:
         if action not in action_set:
-            if action in collected_reasons:
-                lock_reasons[action] = collected_reasons[action]
-            elif action == "saveDraft":
-                lock_reasons[action] = "当前岗位无权保存草稿。"
+            if action in collected_reasons or action == "saveDraft":
+                lock_reasons[action] = _localize_reason(
+                    collected_reasons.get(action),
+                    "当前岗位无权保存草稿。",
+                    "Your role is view-only and cannot save drafts.",
+                )
 
     return {
         "matchedRoles": sorted({p["role"] for p in matched}),

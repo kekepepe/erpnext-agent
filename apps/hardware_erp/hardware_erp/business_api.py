@@ -192,6 +192,54 @@ def serialize_draft(doc, kind: str) -> dict:
     }
 
 
+ERROR_MESSAGES_EN = {
+    "UNAUTHORIZED": "Please sign in first.",
+    "FORBIDDEN": "You do not have permission to perform this action.",
+    "CSRF_REQUIRED": "Missing or invalid session security token.",
+    "INVALID_KIND": "Please select purchase receipt or sales delivery.",
+    "INVALID_REQUEST": "Invalid request payload.",
+    "INVALID_IDEMPOTENCY_KEY": "Missing or invalid save identifier.",
+    "IDEMPOTENCY_CONFLICT": "This save identifier was already used for different content.",
+    "KIND_CONFLICT": "The document type of a saved draft cannot be changed.",
+    "STALE_REVISION": "The draft has been updated. Please review the latest version and try again.",
+    "DRAFT_NOT_FOUND": "Draft not found or inaccessible.",
+    "DRAFT_NOT_EDITABLE": "This document cannot be edited through the draft entry interface.",
+    "VALIDATION_ERROR": "Please correct the entry details.",
+    "PRESET_ACTION_DENIED": "Your role does not have permission to perform this action.",
+    "PRESET_FIELD_LOCKED": "This field is locked for your role.",
+    "CONCURRENT_SAVE": "A matching save request is already in progress. Please try again shortly.",
+    "JSON_REQUIRED": "Please send the draft in JSON format.",
+    "PAYLOAD_TOO_LARGE": "The draft payload is too large.",
+    "NOT_FOUND": "Endpoint not found.",
+}
+
+
+def _request_is_english() -> bool:
+    header = (frappe.get_request_header("X-UI-Lang") or "").strip().lower()
+    if header.startswith("en"):
+        return True
+    if header.startswith("zh"):
+        return False
+    lang = str(getattr(getattr(frappe, "local", None), "lang", None) or "zh").lower()
+    return lang.startswith("en")
+
+
+def _localize_error_dict(error_dict: dict, is_en: bool) -> dict:
+    if not is_en:
+        return error_dict
+    code = error_dict.get("code", "")
+    msg = error_dict.get("message") or ""
+    if any("\u4e00" <= ch <= "\u9fff" for ch in msg):
+        msg = ERROR_MESSAGES_EN.get(code, "Request could not be completed.")
+    issues = []
+    for issue in (error_dict.get("issues") or []):
+        imsg = issue.get("message") or ""
+        if any("\u4e00" <= ch <= "\u9fff" for ch in imsg):
+            imsg = "Please provide a valid value."
+        issues.append({"path": issue.get("path", ""), "message": imsg})
+    return {"code": code, "message": msg, "issues": issues}
+
+
 def _json_response(status: int, payload: dict):
     from werkzeug.wrappers import Response
 
@@ -226,7 +274,7 @@ def _record_audit(operator: str, operation: str, doctype: str, doc_id: str, stat
         pass
 
 
-def _require_auth(is_write: bool) -> str:
+def _require_auth(is_write: bool, *, require_token: bool = False) -> str:
     import frappe
 
     user = getattr(frappe.session, "user", None)
@@ -234,10 +282,10 @@ def _require_auth(is_write: bool) -> str:
         raise ApiError(401, "UNAUTHORIZED", "请先登录。")
     if frappe.db.get_value("User", user, "user_type") != "System User":
         raise ApiError(403, "FORBIDDEN", "仅系统用户可使用录单接口。")
-    if is_write and not frappe.conf.get("ignore_csrf"):
+    if is_write and (require_token or not frappe.conf.get("ignore_csrf")):
         saved_token = getattr(getattr(frappe.session, "data", None), "csrf_token", None)
         sent_token = frappe.get_request_header("X-Frappe-CSRF-Token")
-        if saved_token and sent_token != saved_token:
+        if (saved_token and sent_token != saved_token) or (require_token and not saved_token):
             raise ApiError(403, "CSRF_REQUIRED", "缺少或无效的会话安全令牌。")
     return user
 
@@ -334,7 +382,8 @@ def _handle_entry_options(kind: str | None) -> tuple[int, dict, str, str]:
     ]
 
     can_save_native = _can_create_draft(doctype, companies)
-    view_preset = resolve_effective_preset(list_presets(kind), set(frappe.get_roles()), can_save_native)
+    lang = "en" if _request_is_english() else "zh"
+    view_preset = resolve_effective_preset(list_presets(kind), set(frappe.get_roles()), can_save_native, lang=lang)
 
     data = {
         "companies": companies,
@@ -812,7 +861,7 @@ def _handle_upsert_view_preset(operator: str) -> tuple[int, dict, str, str]:
     return 200, {"data": saved}, "ViewPreset", f"{saved['role']}:{saved['kind']}"
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT"])
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"])
 def dispatch(**kwargs):
     import frappe
     from hardware_erp.approval import ApprovalBoundaryError
@@ -820,13 +869,21 @@ def dispatch(**kwargs):
     method = frappe.request.method.upper()
     raw_route = frappe.get_request_header("X-Business-API-Route") or frappe.form_dict.get("_route") or ""
     parsed = parse_route(raw_route)
-    operation = f"{method} /{raw_route.strip('/')}"
+    statement_route = raw_route.strip("/").partition("/")
+    statement_request = statement_route[0] == "statement-invoices"
+    operation = "statement_write" if statement_request else f"{method} /{raw_route.strip('/')}"
+    is_write = method in ("POST", "PUT", "DELETE")
     operator = getattr(frappe.session, "user", "Guest")
     doctype = ""
     doc_id = ""
 
     try:
-        operator = _require_auth(is_write=method in ("POST", "PUT"))
+        operator = _require_auth(is_write=is_write, require_token=statement_request)
+        if statement_request:
+            from hardware_erp.statement_invoice import service
+
+            doctype = service.DOCTITLE
+            return service.dispatch(method, statement_route[2], operator, set(frappe.get_roles()))
         if parsed is None:
             raise ApiError(404, "NOT_FOUND", "找不到此功能。")
         action, draft_id = parsed
@@ -875,25 +932,21 @@ def dispatch(**kwargs):
         raise ApiError(404, "NOT_FOUND", "找不到此功能。")
 
     except ApiError as error:
-        if method in ("POST", "PUT"):
+        if is_write:
             frappe.db.rollback()
             _record_audit(operator, operation, doctype, doc_id, error.status, error.code, commit=True)
-        return _json_response(error.status, {"error": error.error})
+        return _json_response(error.status, {"error": _localize_error_dict(error.error, _request_is_english())})
 
     except (frappe.PermissionError, ApprovalBoundaryError) as error:
-        if method in ("POST", "PUT"):
+        if is_write:
             frappe.db.rollback()
             _record_audit(operator, operation, doctype, doc_id, 403, "FORBIDDEN", commit=True)
-        return _json_response(
-            403,
-            {"error": {"code": "FORBIDDEN", "message": str(error) or "当前身份无权执行此操作。", "issues": []}},
-        )
+        err = {"code": "FORBIDDEN", "message": str(error) or "当前身份无权执行此操作。", "issues": []}
+        return _json_response(403, {"error": _localize_error_dict(err, _request_is_english())})
 
     except frappe.ValidationError as error:
-        if method in ("POST", "PUT"):
+        if is_write:
             frappe.db.rollback()
             _record_audit(operator, operation, doctype, doc_id, 422, "VALIDATION_ERROR", commit=True)
-        return _json_response(
-            422,
-            {"error": {"code": "VALIDATION_ERROR", "message": str(error) or "单据校验未通过。", "issues": []}},
-        )
+        err = {"code": "VALIDATION_ERROR", "message": str(error) or "单据校验未通过。", "issues": []}
+        return _json_response(422, {"error": _localize_error_dict(err, _request_is_english())})

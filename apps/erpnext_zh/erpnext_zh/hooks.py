@@ -22,6 +22,11 @@ jinja = {"methods": ["erpnext_zh.printing.chinese_money", "erpnext_zh.printing.b
 
 app_include_css = [_asset("css/workbench.css")]
 
+website_route_rules = [
+    {"from_route": "/statement-invoice", "to_route": "statement_invoice"},
+    {"from_route": "/w6-entry", "to_route": "w6_entry"},
+]
+
 doctype_list_js = {doctype: "public/js/workbench_list.js" for doctype in [
     "Purchase Order", "Purchase Receipt", "Purchase Invoice", "Sales Order",
     "Delivery Note", "Sales Invoice", "Stock Entry", "Stock Reconciliation", "Payment Entry",

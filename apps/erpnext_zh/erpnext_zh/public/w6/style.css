@@ -570,3 +570,9 @@ button:disabled {
   background: #fff;
   max-width: 280px;
 }
+
+/* 语言切换按钮 */
+.btn-lang {
+  font-size: 12px;
+  padding: 4px 10px;
+}

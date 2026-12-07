@@ -11,6 +11,28 @@ updated_by: Antigravity
 
 ## Current Objective
 
+### 2026-12-01 对账单转表格独立模块
+
+- 按设计第 1–9 节实现「对账单转表格」。归一化采购单号，匹配文件名与正文，拆分同序号多单，保留坏原单序号，基于私有模板生成无公式表格，提供四重核对及可选的独立复核。账单外原单仅登记；转换路径无 ERP 交易单据、库存或总账写入。
+- 新增 `hardware_erp/statement_invoice/` 核心、通用配置和批次服务、`patches/configure_statement_invoice.py`。更新 `business_api.py`、`hooks.py`、`patches.txt`，接入会话、角色、幂等、审计、长队列、私有下载与增量复用。财务经办仅见本人批次，复核与经理可查全部，发起人和管理员可重跑及删除。调度器清理完成超过 30 天的批次。
+- 新增 `erpnext_zh/www/statement_invoice.{py,html}` 和 `public/statement_invoice/{app.js,style.css}`。更新中文扩展路由、工作台目录、权限过滤与资料工具入口。既有语言切换改动已保留。更新 `phase0/localization/Dockerfile`、`phase0/runtime/frappe.conf.template` 与 `scripts/phase0-workbench-start.sh`，启用转换依赖和 64 MiB 上传上限。镜像沿用 Frappe 的工作簿和图片依赖。缺少独立复核工具时界面提示单引擎。
+- 新增 `scripts/test_statement_invoice.py` 与 `scripts/phase0-validate-statement-invoice.py`，扩展 `scripts/test_ui_i18n.js`。本机离线依赖安装命令为 `.venv/bin/pip install -r phase0/localization/requirements.txt openpyxl==3.1.5 pdfplumber==0.11.8 pypdfium2==5.15.2 defusedxml==0.7.1`。
+- 修复模板与解析缺陷。生成的第三列为文本单位，第四列为数值数量，独立复核按同一列顺序回读。渲染与核对共用下移后的合计行定位，合成用例确认唯一合计行、金额和图片锚点均正确。默认采购单正则接受下划线分隔并要求 PDF 单号带修订后缀，对账单支持省略基础修订号。续行按描述区间提取，即使左侧另有标记也能保留描述。迁移仅更新仍使用旧默认正则的标准方案，保留管理员自定义规则与其他设置。
+- 本机 Docker Desktop 已启动，`./scripts/phase0-workbench-start.sh && ./scripts/phase0-check.sh` 退出码 0。新镜像安装 `poppler-utils`，长队列容器实测 `pdftotext` 22.12.0，站点 ERPNext 16.33.0、Frappe 16.31.0。建表与默认正则更新补丁均执行成功。
+- 实站验收均退出码 0。`.venv/bin/python scripts/phase0-validate-statement-invoice.py` 五组检查通过，覆盖权限与会话安全校验、幂等与五类状态、私有下载与合计及图片锚点、4 份表格独立复核全部通过、增量复用 3 份文件、零库存和账务过账，以及合成批次清理。`.venv/bin/python scripts/phase0-validate-w6-adapter.py` 10 项通过，`.venv/bin/python scripts/phase0-validate-workbench.py` 访客及九岗位通过，`.venv/bin/python scripts/phase0-validate-i18n.py` 3 项通过。
+- 最终离线回归中，`.venv/bin/python -m compileall -q apps scripts` 通过，`.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'` 73 项通过，`node --test scripts/test_phase0_form_display.js scripts/test_ui_i18n.js` 6 项通过。敏感信息扫描与 `git diff --check` 通过。此前 Orca 本地合成界面检查覆盖 1280×720 中文、390×844 英文、历史批次、动态切换和配置弹窗。实站和离线测试均使用合成数据。当前工作区尚未提交或推送。
+
+### 2026-11-25 统一界面语言切换与动态 `<html lang>`（全中文零英文 / 全英文零中文）
+
+- **统一语言切换与动态 `<html lang>`。**
+  - W6 录单页（`apps/erpnext_zh/erpnext_zh/www/w6_entry.{py,html}`、`prototypes/w6/{index.html,app.js,style.css}` 与 `apps/erpnext_zh/erpnext_zh/public/w6/`）新增头部语言切换按钮（中文态「切换英文」、英文态 `Switch to Chinese`），实时更新 `document.documentElement.lang`（`zh-CN` ↔ `en`）与 `document.title`，通过 `localStorage.hw_ui_lang` 及 `erpnext_zh.workbench.set_language` 与 ERPNext 会话语言同步；同时修复原 `w6-entry.py` 连字符模块名导致 Frappe 无法注入服务端上下文的问题，改为 `w6_entry.py` 并通过 `hooks.py` `website_route_rules` 保留 `/w6-entry` 路由，实现 SSR 阶段即输出正确 `<html lang>` 与 `csrf-token`。
+  - ERPNext Desk 工作台（`apps/erpnext_zh/erpnext_zh/workbench.py`、`workbench_catalog.json`、`public/js/{workbench,workbench_data_tools,workbench_list}.js`）同步接入动态 `<html lang>`、侧栏统一语言切换按钮及完整双语词条；清除中文界面残留英文（原 `HTTP`、`PDF`、`Excel`、`CSV` 均改为纯中文词条），英文态全部切换为纯英文词条。
+  - Business API v1（`apps/hardware_erp/hardware_erp/business_api.py` 与 `view_presets.py`）支持 `X-UI-Lang` 请求头与用户语言，确保英文态下的错误提示与岗位锁定原因同样不含中文。
+- **验证通过。**
+  - 离线纯度与语法校验：`node --test scripts/test_phase0_form_display.js scripts/test_ui_i18n.js`（5/5 全过，严格正则核验 W6 字典、`workbench_catalog.json`、工作台 JS `T(zh, en)` 词条及默认 HTML 文本：中文态零英文字母 `[A-Za-z]`、英文态零中文字符 `[\u4e00-\u9fff]`）、`.venv/bin/python -m compileall -q apps scripts`、`.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`（61 项全过）。
+  - 实站重建与验收：`./scripts/phase0-workbench-start.sh && ./scripts/phase0-check.sh`、`.venv/bin/python scripts/phase0-validate-i18n.py`（3/3 全过：访客拒绝、默认中文态 `<html lang="zh-CN">` + 纯中文目录/锁定文案、切换英文态 `<html lang="en">` + 纯英文目录/锁定文案/403 报错并自动还原中文）、`.venv/bin/python scripts/phase0-validate-w6-adapter.py`（10/10）与 `.venv/bin/python scripts/phase0-validate-workbench.py`（访客拒绝 + 九岗位全过）均通过。
+- **状态。** 本轮改动尚未提交或推送。
+
 ### 2026-11-25 1A 报价取价建议引擎与最低售价提示验收
 
 - **只读取价建议引擎（1A 剩余项）。** 新增 `apps/hardware_erp/hardware_erp/pricing_advisory.py`，并在 `apps/hardware_erp/hardware_erp/business_api.py` 暴露只读接口 `POST /api/business/v1/price-quote`（同时提供白名单方法 `hardware_erp.pricing_advisory.get_price_advisory` 供原生表单复用）。

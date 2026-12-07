@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="{{ html_lang }}" data-erp-hosted="1">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{{ title }}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/erpnext_zh/w6/style.css">
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header">
+      <div class="header-left">
+        <h1 data-i18n="appHeading">五金进销存 · 出入库录单</h1>
+        <div class="mode-tabs" role="group" data-i18n-aria="modeTabsAria" aria-label="出入库模式切换">
+          <button type="button" class="tab-btn active" id="tabPurchase" aria-pressed="true" data-kind="purchase_receipt" data-i18n="tabPurchase">采购入库</button>
+          <button type="button" class="tab-btn" id="tabSales" aria-pressed="false" data-kind="sales_delivery" data-i18n="tabSales">销售出库</button>
+        </div>
+      </div>
+      <div class="draft-indicator" id="draftIndicator">
+        <button type="button" class="btn btn-secondary btn-lang" id="langToggleBtn" data-i18n="switchLangBtn">切换英文</button>
+        <span class="status-badge" id="statusBadge" data-i18n="statusNew">新草稿</span>
+        <span class="doc-info" id="docInfo" hidden></span>
+      </div>
+    </header>
+
+    <div id="alertBanner" class="alert-banner hidden" role="status"></div>
+    <button type="button" class="btn btn-secondary hidden" id="retryOptionsBtn" data-i18n="retryOptionsBtn">重新加载录单选项</button>
+
+    <main class="main-content">
+      <form id="entryForm" autocomplete="off">
+        <fieldset class="header-fieldset">
+          <legend class="sr-only" data-i18n="headerLegend">单据基本信息</legend>
+          <div class="header-grid">
+            <div class="form-group">
+              <label for="companySelect"><span data-i18n="labelCompany">所属公司</span> <span class="req">*</span></label>
+              <select id="companySelect" name="companyId" required></select>
+            </div>
+
+            <div class="form-group">
+              <label for="partnerSelect" id="partnerLabel"><span data-i18n="labelSupplier">供应商</span> <span class="req">*</span></label>
+              <select id="partnerSelect" name="partnerId" required></select>
+            </div>
+
+            <div class="form-group">
+              <label for="postingDateInput"><span data-i18n="labelPostingDate">单据日期</span> <span class="req">*</span></label>
+              <input type="date" id="postingDateInput" name="postingDate" required>
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="grid-section">
+          <div class="grid-toolbar">
+            <span class="toolbar-title" data-i18n="toolbarTitle">商品明细</span>
+            <div class="toolbar-actions">
+              <div class="source-order-bar hidden" id="sourceOrderBar">
+                <select id="sourceOrderSelect" class="source-order-select" data-i18n-aria="sourceOrderAria" aria-label="选择已批准来源订单"></select>
+                <button type="button" class="btn btn-secondary" id="applySourceOrderBtn" data-i18n="applySourceOrderBtn">引入待收发明细</button>
+              </div>
+              <button type="button" class="btn btn-secondary" id="addRowBtn" data-i18n="addRowBtn">添加行</button>
+            </div>
+          </div>
+
+          <p class="scroll-hint" id="scrollHint" data-i18n="scrollHint">左右滑动可查看仓库、数量和操作。</p>
+          <div class="table-wrapper" tabindex="0" role="region" data-i18n-aria="tableRegionAria" aria-label="明细表格" aria-describedby="scrollHint">
+            <table class="dense-table" id="lineTable">
+              <thead>
+                <tr>
+                  <th class="col-seq" data-i18n="colSeq">序号</th>
+                  <th class="col-product"><span data-i18n="colProduct">商品（名称 / 编码）</span> <span class="req">*</span></th>
+                  <th class="col-spec" data-i18n="colSpec">规格 / 型号</th>
+                  <th class="col-uom" data-i18n="colUom">单位</th>
+                  <th class="col-warehouse"><span data-i18n="colWarehouse">仓库</span> <span class="req">*</span></th>
+                  <th class="col-qty"><span data-i18n="colQty">数量</span> <span class="req">*</span></th>
+                  <th class="col-op" data-i18n="colOp">操作</th>
+                </tr>
+              </thead>
+              <tbody id="lineTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="action-footer">
+          <div class="footer-left">
+            <button type="button" class="btn btn-secondary" id="newDraftBtn" data-i18n="newDraftBtn">新建草稿</button>
+            <a class="btn btn-secondary" href="/desk/hardware-workbench" data-i18n="backWorkbenchBtn">返回工作台</a>
+          </div>
+          <div class="footer-right">
+            <span class="total-summary" id="totalSummary">商品 0 行</span>
+            <button type="button" class="btn btn-primary" id="saveDraftBtn" data-i18n="saveDraftBtn">保存草稿</button>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loadingText" data-i18n="loadingDefault">数据加载中…</div>
+  </div>
+
+  <script src="/assets/erpnext_zh/w6/app.js" defer></script>
+</body>
+</html>

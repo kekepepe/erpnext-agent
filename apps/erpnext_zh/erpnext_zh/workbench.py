@@ -7,8 +7,17 @@ CATALOG = json.loads(Path(__file__).with_name("workbench_catalog.json").read_tex
 
 PRICE_TIERS = json.loads(Path(__file__).with_name("price_tiers.json").read_text())
 
+def _is_english():
+    lang = getattr(getattr(frappe, "local", None), "lang", None) or "zh"
+    return str(lang).lower().startswith("en")
+
+
 def allowed_catalog():
+    from hardware_erp.statement_invoice.profiles import ALLOWED_ROLES
+
     groups = []
+    roles = set(frappe.get_roles())
+    use_en = _is_english()
     can_manage_imports = frappe.has_permission("Data Import", "create")
     for group in CATALOG:
         if group["id"] == "settings" and "System Manager" not in frappe.get_roles():
@@ -16,7 +25,12 @@ def allowed_catalog():
         items = []
         for source in group["items"]:
             item = dict(source)
-            if "report" in item:
+            if use_en and item.get("label_en"):
+                item["label"] = item["label_en"]
+            if item.get("route") == "/statement-invoice":
+                if not ALLOWED_ROLES.intersection(roles):
+                    continue
+            elif "report" in item:
                 report = frappe.get_doc("Report", item["report"])
                 if report.disabled or not report.is_permitted():
                     continue
@@ -40,8 +54,22 @@ def allowed_catalog():
                     item["can_print"] = bool(frappe.has_permission(dt, "print"))
             items.append(item)
         if items:
-            groups.append(dict(id=group["id"], label=group["label"], items=items))
+            group_label = group.get("label_en") if (use_en and group.get("label_en")) else group["label"]
+            groups.append(dict(id=group["id"], label=group_label, items=items))
     return groups
+
+
+@frappe.whitelist()
+def set_language(lang: str):
+    """Allow an authenticated System User to switch their own UI language (zh / en)."""
+    if frappe.session.user == "Guest":
+        frappe.throw("请先登录", frappe.PermissionError)
+    if frappe.db.get_value("User", frappe.session.user, "user_type") != "System User":
+        frappe.throw("仅系统用户可以切换界面语言", frappe.PermissionError)
+    normalized = "en" if str(lang or "").lower().startswith("en") else "zh"
+    frappe.db.set_value("User", frappe.session.user, "language", normalized)
+    frappe.clear_cache(user=frappe.session.user)
+    return {"language": normalized, "html_lang": "en" if normalized == "en" else "zh-CN"}
 
 @frappe.whitelist()
 def get_context():
