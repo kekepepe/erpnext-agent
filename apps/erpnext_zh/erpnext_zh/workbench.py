@@ -136,6 +136,66 @@ def commerce_context():
     }
 
 
+def export_compat_context():
+    """Return session-scoped compatibility Excel report metadata using native permissions."""
+    stock_doctypes = (
+        "Purchase Receipt",
+        "Delivery Note",
+        "Stock Entry",
+        "Stock Reconciliation",
+        "Sales Invoice",
+        "Purchase Invoice",
+    )
+    sales_read = bool(frappe.has_permission("Sales Order", "read"))
+    purchase_read = bool(frappe.has_permission("Purchase Order", "read"))
+    stock_read = any(bool(frappe.has_permission(dt, "read")) for dt in stock_doctypes)
+    reports = []
+    if sales_read:
+        reports.append({
+            "id": "sales_order_management",
+            "label": "销售订单管理",
+            "label_en": "Sales Order Management",
+            "can_read": True,
+            "can_export": bool(frappe.has_permission("Sales Order", "export")),
+            "api_path": "/api/business/v1/reports/sales-order-management",
+            "xlsx_path": "/api/business/v1/reports/sales-order-management/xlsx",
+            "native_doctype": "Sales Order",
+            "native_report": "Sales Analytics",
+        })
+    if purchase_read:
+        reports.append({
+            "id": "purchase_item_summary",
+            "label": "采购订单统计－商品汇总",
+            "label_en": "Purchase Order Item Summary",
+            "can_read": True,
+            "can_export": bool(frappe.has_permission("Purchase Order", "export")),
+            "api_path": "/api/business/v1/reports/purchase-item-summary",
+            "xlsx_path": "/api/business/v1/reports/purchase-item-summary/xlsx",
+            "native_doctype": "Purchase Order",
+            "native_report": "Purchase Analytics",
+        })
+    if stock_read:
+        reports.append({
+            "id": "stock_movement_documents",
+            "label": "库存变动单据查询",
+            "label_en": "Stock Movement Documents",
+            "can_read": True,
+            "can_export": any(
+                bool(frappe.has_permission(dt, "read") and frappe.has_permission(dt, "export"))
+                for dt in stock_doctypes
+            ),
+            "api_path": "/api/business/v1/reports/stock-movement-documents",
+            "xlsx_path": "/api/business/v1/reports/stock-movement-documents/xlsx",
+            "native_doctype": "Stock Entry",
+            "native_report": "Stock Ledger",
+        })
+    return {
+        "enabled": bool(reports),
+        "options_endpoint": "/api/business/v1/reports/export-compat-options",
+        "reports": reports,
+    }
+
+
 @frappe.whitelist()
 def get_context():
     if frappe.session.user == "Guest":
@@ -162,6 +222,9 @@ def get_context():
     recent.sort(key=lambda doc: str(doc["modified"]), reverse=True)
     context = dict(user=frappe.session.user, groups=groups, recent=recent[:12], price_tiers=PRICE_TIERS,
                    can_view_actions=bool(frappe.has_permission("Workflow Action", "read")))
+    export_compat = export_compat_context()
+    if export_compat.get("enabled"):
+        context["export_compat"] = export_compat
     expansion = expansion_context()
     if expansion.get("enabled"):
         context["expansion"] = expansion

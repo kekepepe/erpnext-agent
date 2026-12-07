@@ -2,11 +2,15 @@
 (() => {
   if (frappe.boot?.lang === "zh" && frappe._messages) frappe._messages["Product Inventory"] = "库存状况表－商品库存";
   const escape = value => frappe.utils.escape_html(String(value ?? ""));
-  const state = {context: null, pending: null, lastPage: null, commerceInstance: null};
+  const state = {context: null, pending: null, lastPage: null, commerceInstance: null, exportCompatInstance: null};
   const disabled = () => sessionStorage.getItem("hardware-workbench-off") === "1";
   const isCommerceView = () => {
     const params = new URLSearchParams(window.location.search);
     return params.get("view") === "commerce" || params.get("panel") === "commerce_admin";
+  };
+  const isExportCompatView = () => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("view") === "export-compat";
   };
   function destroyCommerce() {
     if (state.commerceInstance && typeof state.commerceInstance.destroy === "function") {
@@ -14,9 +18,34 @@
     }
     state.commerceInstance = null;
   }
+  function destroyExportCompat() {
+    if (state.exportCompatInstance && typeof state.exportCompatInstance.destroy === "function") {
+      try { state.exportCompatInstance.destroy(); } catch (_) { /* ignore */ }
+    }
+    state.exportCompatInstance = null;
+  }
+  function openExportCompat(reportId, selectedIds, selectedParam) {
+    return navigate(() => {
+      state.selected = null;
+      destroyCommerce();
+      const params = new URLSearchParams({ view: "export-compat" });
+      if (reportId) params.set("report", reportId);
+      if (Array.isArray(selectedIds) && selectedIds.length) {
+        params.set("selected", selectedIds.join(","));
+        if (selectedParam) params.set("selected_param", selectedParam);
+      }
+      const target = "/desk/hardware-workbench?" + params.toString();
+      if (frappe.get_route()[0] === "hardware-workbench" && state.lastPage) {
+        window.history.pushState(null, "", target);
+        return render(state.lastPage);
+      }
+      return window.location.assign(target);
+    });
+  }
   function openCommerce(tab) {
     return navigate(() => {
       state.selected = null;
+      destroyExportCompat();
       const target = "/desk/hardware-workbench?view=commerce" + (tab ? "&tab=" + encodeURIComponent(tab) : "");
       if (frappe.get_route()[0] === "hardware-workbench" && state.lastPage) {
         window.history.pushState(null, "", target);
@@ -29,6 +58,7 @@
     return navigate(() => {
       state.selected = null;
       destroyCommerce();
+      destroyExportCompat();
       if (frappe.get_route()[0] === "hardware-workbench" && state.lastPage) {
         window.history.pushState(null, "", "/desk/hardware-workbench");
         return render(state.lastPage);
@@ -85,8 +115,23 @@
     nav.innerHTML = `<div class="hw-brand"><b>五金业务工作台</b><small>采购 · 库存 · 销售 · 收付款</small></div><button class="hw-home">工作台</button>`;
     const tools = document.createElement("button");
     tools.textContent = "资料工具";
-    tools.onclick = () => {destroyCommerce(); navigate(() => frappe.set_route("hardware-data-tools")); document.body.classList.remove("hw-menu-open");};
+    tools.onclick = () => {destroyCommerce(); destroyExportCompat(); navigate(() => frappe.set_route("hardware-data-tools")); document.body.classList.remove("hw-menu-open");};
     nav.append(tools);
+    if (data.export_compat?.enabled && Array.isArray(data.export_compat.reports) && data.export_compat.reports.length) {
+      const ecSection = document.createElement("details");
+      ecSection.dataset.group = "export-compat";
+      const ecTitle = document.createElement("summary");
+      ecTitle.textContent = "兼容 Excel 导出";
+      ecSection.append(ecTitle);
+      data.export_compat.reports.forEach(rep => {
+        const btn = document.createElement("button");
+        btn.textContent = rep.label;
+        btn.dataset.exportCompat = rep.id;
+        btn.onclick = () => {openExportCompat(rep.id); document.body.classList.remove("hw-menu-open");};
+        ecSection.append(btn);
+      });
+      nav.append(ecSection);
+    }
     if (data.commerce?.enabled) {
       const commerceBtn = document.createElement("button");
       commerceBtn.className = "hw-commerce-nav";
@@ -119,9 +164,13 @@
     const route = frappe.get_route();
     const onWorkbench = route[0] === "hardware-workbench";
     const onCommerce = onWorkbench && isCommerceView();
+    const onExportCompat = onWorkbench && isExportCompatView();
+    const activeEcReport = onExportCompat
+      ? (new URLSearchParams(window.location.search).get("report") || "sales_order_management")
+      : null;
     const homeBtn = document.querySelector(".hw-nav .hw-home");
     if (homeBtn) {
-      const activeHome = onWorkbench && !onCommerce;
+      const activeHome = onWorkbench && !onCommerce && !onExportCompat;
       homeBtn.classList.toggle("active", activeHome);
       if (activeHome) homeBtn.setAttribute("aria-current", "page");
       else homeBtn.removeAttribute("aria-current");
@@ -132,12 +181,18 @@
       if (onCommerce) commerceBtn.setAttribute("aria-current", "page");
       else commerceBtn.removeAttribute("aria-current");
     }
+    document.querySelectorAll(".hw-nav [data-export-compat]").forEach(button => {
+      const active = onExportCompat && button.dataset.exportCompat === activeEcReport;
+      button.classList.toggle("active", active);
+      if (active) {button.setAttribute("aria-current", "page"); button.parentElement.open = true;}
+      else button.removeAttribute("aria-current");
+    });
     const matches = state.context?.groups.flatMap(g => g.items).filter(i =>
       i.report ? route[0] === "query-report" && route[1] === i.report : ["List", "Form"].includes(route[0]) && route[1] === i.doctype) || [];
     // Avoid falsely labelling a return or a payment purpose after direct navigation/refresh.
     const selected = matches.find(i => i.id === state.selected) || (matches.length === 1 ? matches[0] : null);
     document.querySelectorAll(".hw-nav [data-item]").forEach(button => {
-      const active = !onCommerce && button.dataset.item === selected?.id;
+      const active = !onCommerce && !onExportCompat && button.dataset.item === selected?.id;
       button.classList.toggle("active", active);
       if (active) {button.setAttribute("aria-current", "page"); button.parentElement.open = true;}
       else button.removeAttribute("aria-current");
@@ -150,7 +205,39 @@
     host.innerHTML = '<div class="hw-state" role="status">正在读取业务工作台…</div>';
     try {
       const data = await context(true); shell(data);
+      if (isExportCompatView()) {
+        destroyCommerce();
+        destroyExportCompat();
+        if (window.hardware_export_compat) {
+          const params = new URLSearchParams(window.location.search);
+          const selectedRaw = params.get("selected") || "";
+          const selectedIds = selectedRaw ? selectedRaw.split(",").map(s => s.trim()).filter(Boolean) : [];
+          state.exportCompatInstance = window.hardware_export_compat.mount(host, {
+            initialReport: params.get("report") || (data.export_compat?.reports?.[0]?.id) || "sales_order_management",
+            selectedIds,
+            selectedParam: params.get("selected_param") || null,
+            lang: frappe.boot?.lang || "zh",
+            onBackWorkbench: () => openHome(),
+            onReportChange: reportId => {
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.set("view", "export-compat");
+                url.searchParams.set("report", reportId);
+                url.searchParams.delete("selected");
+                url.searchParams.delete("selected_param");
+                window.history.replaceState(null, "", url.pathname + url.search);
+                highlight();
+              } catch (_) { /* ignore */ }
+            },
+          });
+        } else {
+          host.innerHTML = '<div class="hw-state" role="alert">兼容 Excel 导出模块未加载。</div>';
+        }
+        highlight();
+        return;
+      }
       if (isCommerceView()) {
+        destroyExportCompat();
         destroyCommerce();
         if (window.hardware_expansion_commerce) {
           state.commerceInstance = window.hardware_expansion_commerce.mount(host, {
@@ -174,6 +261,7 @@
         return;
       }
       destroyCommerce();
+      destroyExportCompat();
       host.innerHTML = `<section class="hw-intro"><div><h2>业务工作台</h2><p>从左侧选择业务，或直接打开下方单据与报表。</p></div><span>当前账号：${escape(data.user)}</span></section>
         <section class="hw-expansion-host" id="hwExpansionHome" hidden></section>
         <div class="hw-note">发票单据用于采购、销售记账，不代表已开具税务发票。退款请核对收付方向；退货从原单办理。</div>
@@ -208,12 +296,36 @@
       tools.textContent = "资料工具";
       tools.onclick = () => frappe.set_route("hardware-data-tools");
       host.querySelector(".hw-actions").append(tools);
+      if (data.export_compat?.enabled && data.export_compat.reports?.length) {
+        const ecBtn = document.createElement("button");
+        ecBtn.className = "btn btn-default";
+        ecBtn.dataset.testid = "hw-open-export-compat";
+        ecBtn.textContent = "兼容 Excel 导出";
+        ecBtn.onclick = () => openExportCompat(data.export_compat.reports[0].id);
+        host.querySelector(".hw-actions").append(ecBtn);
+      }
       if (data.can_view_actions) {
         const b = document.createElement("button"); b.className="btn btn-default"; b.textContent="查看审批任务";
         b.onclick=()=> {frappe.route_options={status:"Open"}; frappe.set_route("List","Workflow Action");};
         host.querySelector(".hw-actions").append(b);
       }
-      if (!data.groups.length) host.querySelector(".hw-grid").textContent="当前账号暂无首版业务权限，请联系管理员。";
+      if (!data.groups.length && !data.export_compat?.enabled) host.querySelector(".hw-grid").textContent="当前账号暂无首版业务权限，请联系管理员。";
+      if (data.export_compat?.enabled && data.export_compat.reports?.length) {
+        const ecCard = document.createElement("section");
+        ecCard.className = "hw-card hw-export-compat-card";
+        ecCard.dataset.testid = "hw-export-compat-card";
+        const ecH = document.createElement("h3");
+        ecH.textContent = "兼容 Excel 导出";
+        ecCard.append(ecH);
+        data.export_compat.reports.forEach(rep => {
+          const btn = document.createElement("button");
+          btn.textContent = rep.label;
+          btn.dataset.exportCompatCard = rep.id;
+          btn.onclick = () => openExportCompat(rep.id);
+          ecCard.append(btn);
+        });
+        host.querySelector(".hw-grid").append(ecCard);
+      }
       data.groups.forEach(group => {
         const card = document.createElement("section"); card.className="hw-card";
         const h = document.createElement("h3"); h.textContent=group.label; card.append(h);
@@ -249,11 +361,11 @@
     highlight();
     window.hardware_data_tools?.formActions(frm, matches[0]);
   }
-  window.hardware_workbench={render, sync_list, sync_form, context, go, openCommerce};
+  window.hardware_workbench={render, sync_list, sync_form, context, go, openCommerce, openExportCompat};
   $(document).on("app_ready",()=>{
     context().then(shell).catch(()=>{/* Native Desk remains usable if workbench loading fails. */});
     frappe.router.on("change", () => {
-      if (frappe.get_route()[0] !== "hardware-workbench") destroyCommerce();
+      if (frappe.get_route()[0] !== "hardware-workbench") {destroyCommerce(); destroyExportCompat();}
       highlight();
     });
     window.addEventListener("popstate", () => {

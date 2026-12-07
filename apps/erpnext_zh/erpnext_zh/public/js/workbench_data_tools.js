@@ -40,6 +40,15 @@
     new frappe.ui.BulkOperations({doctype: list.doctype}).print(rows);
   }
 
+  const COMPAT_LIST_MAP = {
+    "Sales Order": { report: "sales_order_management", param: "order_ids", label: "兼容 Excel（销售订单管理）" },
+    "Purchase Order": { report: "purchase_item_summary", param: "order_ids", label: "兼容 Excel（采购商品汇总）" },
+    "Purchase Receipt": { report: "stock_movement_documents", param: "document_ids", label: "兼容 Excel（库存变动单据）" },
+    "Delivery Note": { report: "stock_movement_documents", param: "document_ids", label: "兼容 Excel（库存变动单据）" },
+    "Stock Entry": { report: "stock_movement_documents", param: "document_ids", label: "兼容 Excel（库存变动单据）" },
+    "Stock Reconciliation": { report: "stock_movement_documents", param: "document_ids", label: "兼容 Excel（库存变动单据）" },
+  };
+
   function listActions(list, item) {
     if (!item || listPages.has(list.page)) return;
     listPages.add(list.page);
@@ -49,6 +58,13 @@
     }
     if (item.can_export) {
       list.page.add_inner_button("导出数据", () => exportList(list), groupLabel);
+    }
+    const compat = COMPAT_LIST_MAP[list.doctype];
+    if (compat && window.hardware_workbench?.openExportCompat) {
+      list.page.add_inner_button(compat.label, () => {
+        const selected = list.get_checked_items(true);
+        window.hardware_workbench.openExportCompat(compat.report, selected, compat.param);
+      }, groupLabel);
     }
     if (item.can_print) {
       list.page.add_inner_button("批量下载 PDF / 打印", () => bulkPrint(list), groupLabel);
@@ -101,6 +117,34 @@
       intro.className = "text-muted";
       intro.textContent = "按业务类型打开单据、导入文件、下载模板或导出数据。打印和批量 PDF 可在列表勾选单据后办理。";
       host.append(intro);
+      if (data.export_compat?.enabled && Array.isArray(data.export_compat.reports) && data.export_compat.reports.length) {
+        const ecSection = document.createElement("section");
+        ecSection.dataset.testid = "hw-data-tools-export-compat";
+        const ecHeading = document.createElement("h3");
+        ecHeading.textContent = "兼容 Excel 导出（v1 模板）";
+        ecSection.append(ecHeading);
+        for (const rep of data.export_compat.reports) {
+          const row = document.createElement("div");
+          row.className = "hw-data-row";
+          const title = document.createElement("span");
+          title.textContent = rep.label;
+          row.append(title);
+          const buttons = document.createElement("div");
+          buttons.className = "hw-data-buttons";
+          button(buttons, "打开兼容导出", () => hardware_workbench.openExportCompat(rep.id));
+          if (rep.can_export) {
+            button(buttons, "原生导出", () => openExporter(rep.native_doctype, []));
+          } else {
+            const note = document.createElement("span");
+            note.className = "text-muted";
+            note.textContent = "仅预览（无导出权限）";
+            buttons.append(note);
+          }
+          row.append(buttons);
+          ecSection.append(row);
+        }
+        host.append(ecSection);
+      }
       for (const group of groups) {
         const section = document.createElement("section");
         const heading = document.createElement("h3");
@@ -146,5 +190,5 @@
     }
   }
 
-  window.hardware_data_tools = {render, listActions, formActions};
+  window.hardware_data_tools = {render, listActions, formActions, openExporter};
 })();
