@@ -28,6 +28,7 @@ after_install = [
     "hardware_erp.trade_fields.after_install",
     "hardware_erp.data_import.configure",
     "hardware_erp.business_api_setup.configure",
+    "hardware_erp.patches.configure_statement_invoice.execute",
 ]
 
 for _doctype in _trade_documents:
@@ -43,3 +44,8 @@ for _doctype in _trade_documents:
 doc_events["Item"] = {"after_insert": "hardware_erp.trade_fields.create_initial_prices"}
 
 doc_events["Data Import"] = {"before_validate": "hardware_erp.data_import.keep_draft"}
+
+
+scheduler_events = {"daily": ["hardware_erp.statement_invoice.service.expire_batches"]}
+
+after_request = ["hardware_erp.statement_invoice.service.normalize_csrf_response"]

@@ -1,0 +1,71 @@
+{
+  "profileId": "standard-po-v1",
+  "name": "通用采购单",
+  "poPattern": "(?<![a-z0-9])[a-z]{3,4}-\\d{7}-\\d+(?![0-9])",
+  "statementPoTokenPattern": "(?<![a-z0-9])[a-z]{3,4}-\\d{7}(?:-\\d+)?(?![0-9])",
+  "stripBaseRevisionSuffix": "-1",
+  "pdfRules": {
+    "footerMarginPt": 48,
+    "lineTolerancePt": 3.0,
+    "lineNoMaxX": 45,
+    "lineNoPattern": "\\d+\\.\\d{2}",
+    "descMinX": 200,
+    "descFirstLineMaxX": 370,
+    "descContinuationMaxX": 590,
+    "qtyMinX": 370,
+    "qtyMaxX": 407,
+    "unitMinX": 407,
+    "unitMaxX": 440,
+    "priceMinX": 440,
+    "priceMaxX": 520,
+    "amountMinX": 520,
+    "vesselRegex": "Customer name:\\s*(.*?)\\s+Delivery address:",
+    "totalRegex": "\\bTotal\\s+(-?[\\d,]+\\.\\d{2})",
+    "currencyAmountRegex": "\\bAmount\\s+CNY\\s+(-?[\\d,]+\\.\\d{2})",
+    "fallbackStopRegex": "\\bTime of delivery:",
+    "appendDiscountLabel": "Discount: ",
+    "skipLinePrefixes": [
+      "TOTAL",
+      "AMOUNT CNY",
+      "TIME OF DELIVERY",
+      "TERMS OF DELIVERY"
+    ]
+  },
+  "statementRules": {
+    "sequenceCol": 1,
+    "poCol": 2,
+    "vesselCol": 3,
+    "amountCol": 5,
+    "breakdownPoCol": 12,
+    "breakdownAmountCol": 13
+  },
+  "templateRules": {
+    "dateCell": "B8",
+    "invoiceNoCell": "F8",
+    "vesselCell": "B9",
+    "poCell": "F9",
+    "headerRow": 11,
+    "firstItemRow": 12,
+    "insertAtRow": 13,
+    "totalLabelCol": 5,
+    "totalLabelText": "合计：",
+    "totalAmountCol": 6,
+    "printTitleRows": "11:11",
+    "descriptionWrapWidth": 29,
+    "columnWidths": {
+      "A": 12.75,
+      "B": 31.0,
+      "C": 7.5,
+      "D": 7.5,
+      "E": 8.5,
+      "F": 12.5
+    }
+  },
+  "namingRules": {
+    "filePattern": "{batch_tag}--{seq}.xlsx",
+    "multiPoFilePattern": "{batch_tag}--{seq}-{sub:02d}.xlsx",
+    "invoiceNoPattern": "{prefix}{seq:03d}",
+    "multiPoInvoiceNoPattern": "{prefix}{seq:03d}-{sub:02d}"
+  },
+  "nameEn": "Standard Purchase Order"
+}
