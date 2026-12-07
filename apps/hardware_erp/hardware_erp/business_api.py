@@ -96,6 +96,14 @@ def parse_route(route: str | None) -> tuple[str, str | None] | None:
         return ("realtime_actions", None)
     if cleaned == "reports/query":
         return ("report_query", None)
+    if cleaned == "reports/export-compat-options":
+        return ("export_compat_options", None)
+    if cleaned in {"reports/sales-order-management", "reports/sales-order-management/xlsx"}:
+        return ("sales_order_management", cleaned)
+    if cleaned in {"reports/purchase-item-summary", "reports/purchase-item-summary/xlsx"}:
+        return ("purchase_item_summary", cleaned)
+    if cleaned in {"reports/stock-movement-documents", "reports/stock-movement-documents/xlsx"}:
+        return ("stock_movement_documents", cleaned)
     if cleaned == "drafts":
         return ("drafts", None)
     if cleaned.startswith("drafts/"):
@@ -859,6 +867,32 @@ def dispatch(**kwargs):
         if parsed is None:
             raise ApiError(404, "NOT_FOUND", "找不到此功能。")
         action, draft_id = parsed
+
+        if method == "GET" and action == "sales_order_management":
+            from hardware_erp.sales_order_export import sales_order_export
+
+            download = draft_id.endswith("/xlsx")
+            result = sales_order_export(frappe.request.args, download)
+            return result if download else _json_response(200, {"data": result})
+
+        if method == "GET" and action == "purchase_item_summary":
+            from hardware_erp.purchase_item_export import purchase_item_export
+
+            download = draft_id.endswith("/xlsx")
+            result = purchase_item_export(frappe.request.args, download)
+            return result if download else _json_response(200, {"data": result})
+
+        if method == "GET" and action == "export_compat_options":
+            from hardware_erp.export_access import export_compat_options
+
+            return _json_response(200, {"data": export_compat_options()})
+
+        if method == "GET" and action == "stock_movement_documents":
+            from hardware_erp.stock_movement_export import stock_movement_export
+
+            download = draft_id.endswith("/xlsx")
+            result = stock_movement_export(frappe.request.args, download)
+            return result if download else _json_response(200, {"data": result})
 
         if method == "POST" and action == "realtime_subscription":
             from hardware_erp.expansion_realtime import RefreshError
