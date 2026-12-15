@@ -11,6 +11,7 @@ import { ScreenshotPurchasePanel } from "./components/ScreenshotPurchasePanel";
 import { SidebarNav, type WorkspaceTab } from "./components/SidebarNav";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { useSession } from "./state/session";
+import { formatOperatorName } from "./utils/zhLabels";
 import type {
   ChatQuotationResult,
   CustomerOption,
@@ -39,6 +40,7 @@ export default function App() {
   const [history, setHistory] = useState<QuotationRecordSummary[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [quoteWide, setQuoteWide] = useState(false);
 
   const refreshState = useCallback(async () => {
     try {
@@ -243,7 +245,7 @@ export default function App() {
         {
           id: `cnf-${Date.now()}`,
           role: "assistant",
-          content: `报价单 ${updated.erpQuotationId} 已由 ${updated.confirmedBy} 正式确认定稿，固定模板 .xlsx 与 .pdf 已更新。`,
+          content: `报价单 ${updated.erpQuotationId} 已由 ${formatOperatorName(updated.confirmedBy)} 正式确认定稿，固定模板表格与 PDF 已更新。`,
         },
       ]);
       await refreshState();
@@ -291,14 +293,16 @@ export default function App() {
           onOpenAlerts={() => setTab("alerts")}
         />
         {tab === "quotation" ? (
-          <main className="workspace-split">
-            <ChatPane
-              messages={messages}
-              customers={customers}
-              busy={chatBusy}
-              onSend={handleSendChat}
-              onUploadFile={handleUploadFile}
-            />
+          <main className={`workspace-split ${quoteWide ? "expanded-artifact" : ""}`}>
+            {!quoteWide && (
+              <ChatPane
+                messages={messages}
+                customers={customers}
+                busy={chatBusy}
+                onSend={handleSendChat}
+                onUploadFile={handleUploadFile}
+              />
+            )}
             <QuotationArtifactCard
               activeResult={activeResult}
               history={history}
@@ -306,6 +310,8 @@ export default function App() {
               products={products}
               actionBusy={actionBusy}
               actionError={actionError}
+              isWide={quoteWide}
+              onToggleWide={() => setQuoteWide((v) => !v)}
               onSelectHistory={handleSelectHistory}
               onSaveEdits={handleSaveEdits}
               onSwitchModeOrOption={handleSwitchModeOrOption}

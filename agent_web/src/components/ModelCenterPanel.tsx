@@ -106,8 +106,8 @@ export const ModelCenterPanel: React.FC<ModelCenterPanelProps> = ({ onChanged })
     <div style={{ display: "grid", gap: 18, maxWidth: 980 }}>
       <section className="panel">
         <div className="panel-header">
-          <h2>添加自带模型（BYOK — DeepSeek API / MiniMax Coding Plan）</h2>
-          <span className="badge ok">Fernet 加密存储 · 脱敏展示</span>
+          <h2>添加自有大模型（支持 DeepSeek / MiniMax 编程套餐）</h2>
+          <span className="badge ok">服务端加密存储 · 界面脱敏展示</span>
         </div>
         <div className="panel-body">
           <div className="quick-chips" style={{ marginBottom: 14 }}>

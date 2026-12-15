@@ -2,6 +2,14 @@ import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
 import type { AuditLogRecord, CustomerOption, ProductOption, SkuAliasRecord } from "../types/api";
+import {
+  formatActorDisplay,
+  formatAuditAction,
+  formatAuditResult,
+  formatAuditTarget,
+  formatLocalDateTime,
+  formatOperatorName,
+} from "../utils/zhLabels";
 
 interface ApprovalGovernancePanelProps {
   customers: CustomerOption[];
@@ -148,36 +156,43 @@ export const ApprovalGovernancePanel: React.FC<ApprovalGovernancePanelProps> = (
               暂无别名记录。人工在报价单中保存修改或提交确认时，系统会自动把原始询价叫法沉淀到这里。
             </div>
           ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>原始描述</th>
-                  <th>映射标准 SKU</th>
-                  <th>范围</th>
-                  <th>确认次数</th>
-                  <th>最近确认人</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {aliases.map((al) => (
-                  <tr key={al.id}>
-                    <td>{al.rawText}</td>
-                    <td>
-                      <code>{al.productId}</code>
-                    </td>
-                    <td>{al.customerId || "全局"}</td>
-                    <td>{al.confirmCount}</td>
-                    <td>{al.lastConfirmedBy || "-"}</td>
-                    <td>
-                      <button type="button" className="btn danger" onClick={() => void handleDeleteAlias(al.id)}>
-                        删除
-                      </button>
-                    </td>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>原始描述</th>
+                    <th>映射标准商品</th>
+                    <th>适用客户</th>
+                    <th>确认次数</th>
+                    <th>最近确认人</th>
+                    <th>操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {aliases.map((al) => {
+                    const matchedProd = products.find((p) => p.id === al.productId);
+                    const matchedCust = customers.find((c) => c.id === al.customerId);
+                    return (
+                      <tr key={al.id}>
+                        <td>{al.rawText}</td>
+                        <td>
+                          <div>{matchedProd ? matchedProd.label : al.productId}</div>
+                          {matchedProd && <div className="sub-en">{al.productId}</div>}
+                        </td>
+                        <td>{al.customerId ? matchedCust?.label || al.customerId : "全局适用"}</td>
+                        <td>{al.confirmCount}</td>
+                        <td>{formatOperatorName(al.lastConfirmedBy)}</td>
+                        <td>
+                          <button type="button" className="btn danger" onClick={() => void handleDeleteAlias(al.id)}>
+                            删除
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </section>
@@ -188,36 +203,35 @@ export const ApprovalGovernancePanel: React.FC<ApprovalGovernancePanelProps> = (
           <span className="badge">{logs.length} 条</span>
         </div>
         <div className="panel-body">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>时间 (UTC)</th>
-                <th>操作人 / 角色</th>
-                <th>动作</th>
-                <th>目标单据</th>
-                <th>结果</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.slice(0, 20).map((lg) => (
-                <tr key={lg.id}>
-                  <td style={{ fontSize: 12 }}>{lg.createdAt}</td>
-                  <td>
-                    {lg.operator} ({lg.role})
-                  </td>
-                  <td>
-                    <code>{lg.action}</code>
-                  </td>
-                  <td>
-                    {lg.targetType} {lg.targetId}
-                  </td>
-                  <td>
-                    <span className={`badge ${lg.status === "OK" ? "ok" : "danger"}`}>{lg.status}</span>
-                  </td>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>操作时间</th>
+                  <th>操作人 / 角色</th>
+                  <th>操作动作</th>
+                  <th>目标单据</th>
+                  <th>结果</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {logs.slice(0, 20).map((lg) => {
+                  const res = formatAuditResult(lg.status);
+                  return (
+                    <tr key={lg.id}>
+                      <td style={{ fontSize: 12, whiteSpace: "nowrap" }}>{formatLocalDateTime(lg.createdAt)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{formatActorDisplay(lg.operator, lg.role)}</td>
+                      <td>{formatAuditAction(lg.action)}</td>
+                      <td>{formatAuditTarget(lg.targetType, lg.targetId)}</td>
+                      <td>
+                        <span className={`badge ${res.tone}`}>{res.text}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </div>

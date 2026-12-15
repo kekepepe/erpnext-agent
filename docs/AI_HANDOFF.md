@@ -11,6 +11,13 @@ updated_by: Antigravity
 
 ## Current Objective
 
+### 2026-12-15 AI-Native ERP v1.0 用户实测修复（模式 3 方案价格隔离 + 报价工作区排版返工）
+
+- **修复模式 3 方案反复切换叠加 95 折问题**：在 [approval_engine.py](../agent_service/app/workflows/approval_engine.py) 与 [quotation_flow.py](../agent_service/app/workflows/quotation_flow.py) 中，生成草稿或人工手动保存修改时基于当前基准草稿计算并冻结 `decisionOptions`（方案 A 含完整基准还原行与原价格来源，方案 B/C 均严格锚定基准）；在 `apply_decision_option_flow` 切换模式或反复套用方案 A/B/C 时透传 `preserve_decision_options`，绝不基于折后价二次重算，且重复点击已套用方案幂等不递增版本号；新增回归单测 `test_mode3_option_isolation_no_compound_discount`（[test_batch2.py](../agent_service/tests/test_batch2.py)）。
+- **返工前端排版与表格拥挤问题**：重构 [tokens.css](../agent_web/src/styles/tokens.css)、[QuotationArtifactCard.tsx](../agent_web/src/components/QuotationArtifactCard.tsx)、[App.tsx](../agent_web/src/App.tsx) 与 [OrdersWorkbenchPanel.tsx](../agent_web/src/components/OrdersWorkbenchPanel.tsx)：取消被极度挤压的第 8 列「风险/来源」，改为商品行下方横向展示的来源与风险标签条（`.tag-strip` / `.meta-tag`）；全局为 `.btn` 与 `.badge` 增加 `white-space: nowrap` 防止下载按钮和「保单让利」徽标竖排断行；将左右分栏从 `42% / 58%` 调整为 `34% / 66%` 并缩窄侧栏、新增一键「宽屏专注编辑」切换与 1180px 自动堆叠响应式断点。
+- **全站界面中文化与样式统一**：新增统一中文映射工具 [zhLabels.ts](../agent_web/src/utils/zhLabels.ts)，将审计日志、别名库、演练身份切换、单据制单/审批人、解析通道、侧栏标签、主动预警规则与时间戳全部转为自然中文（同时修复 `success` 状态误标红的问题及 `AlertCenterPanel` 按钮样式类不一致问题），底层 HTTP 请求头保持 ASCII 安全且保留中英对照销售单的英文品名。
+- **验证通过**：`.venv-agent/bin/python scripts/validate-v1-batch.py --all` 退出码 0（Batch 1–6 全绿，含新增防折上折单测与 `npm run build` 0 报错）。本地改动尚未提交或推送。
+
 ### 2026-12-15 AI-Native ERP v1.0 Batch 6（主动预警提醒引擎 + v1.0 全量回归与收尾封板）完成验收
 
 - **Batch 5 推送完成**：`0ac945c87e7cdbfe67d0fe9452dd390ff693d57b` 已核验推送至 `origin/feat/agent-erp-v1`。

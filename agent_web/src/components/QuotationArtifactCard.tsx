@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
+import { formatOperatorName } from "../utils/zhLabels";
 import type {
   ChatQuotationResult,
   CustomerOption,
@@ -44,6 +45,8 @@ interface QuotationArtifactCardProps {
   onRejectToDraft: (quotationId: string, reason: string) => Promise<void>;
   onConfirmFinal: (quotationId: string, note: string) => Promise<void>;
   onQuickProductCreated: (product: ProductOption, rawItem: UnmatchedInquiryItem | null) => Promise<void>;
+  isWide?: boolean;
+  onToggleWide?: () => void;
 }
 
 const STAGE_LABELS: Record<string, { text: string; tone: string }> = {
@@ -66,6 +69,8 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
   onRejectToDraft,
   onConfirmFinal,
   onQuickProductCreated,
+  isWide = false,
+  onToggleWide,
 }) => {
   const { actor } = useSession();
 
@@ -310,7 +315,12 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
           <span className={`badge ${stageMeta.tone}`}>{stageMeta.text}</span>
           <span className="badge">版本 v{q.revision || 1}</span>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {onToggleWide && (
+            <button type="button" className="btn" onClick={onToggleWide}>
+              {isWide ? "恢复对话分栏" : "宽屏专注编辑"}
+            </button>
+          )}
           <a className="btn" href={activeResult.exportUrl} download={`${q.id}.xlsx`}>
             下载 .xlsx
           </a>
@@ -467,16 +477,26 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
           <div className="meta-box">
             <div className="label">制单 / 提交 / 确认</div>
             <div className="value" style={{ fontSize: 12 }}>
-              {q.createdBy} / {activeResult.submittedBy || "-"} / {q.confirmedBy || "待确认"}
+              {formatOperatorName(q.createdBy)} / {activeResult.submittedBy ? formatOperatorName(activeResult.submittedBy) : "-"} /{" "}
+              {q.confirmedBy ? formatOperatorName(q.confirmedBy) : "待确认"}
             </div>
           </div>
         </div>
 
         {/* Editable Lines Table */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-          <strong style={{ fontSize: 13 }}>报价明细（{isDraft ? "可直接人工修改任意字段" : "当前状态已锁定"}）</strong>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 8,
+          }}
+        >
+          <strong style={{ fontSize: 13.5 }}>报价明细（{isDraft ? "可直接人工修改任意字段" : "当前状态已锁定"}）</strong>
           {isDraft && (
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={() => openQuickCreate(null)}>
                 + 快捷建品
               </button>
@@ -490,18 +510,17 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
           )}
         </div>
 
-        <div style={{ overflowX: "auto" }}>
-          <table className="data-table">
+        <div className="table-scroll">
+          <table className="data-table" style={{ minWidth: 620 }}>
             <thead>
               <tr>
-                <th>#</th>
-                <th style={{ minWidth: 190 }}>商品（中英对照）</th>
-                <th style={{ width: 80 }}>数量</th>
-                <th style={{ width: 88 }}>单位</th>
-                <th style={{ width: 96 }}>单价</th>
-                <th className="num">金额</th>
-                <th>风险 / 来源</th>
-                {isDraft && <th style={{ width: 48 }}>删</th>}
+                <th style={{ width: 34 }}>#</th>
+                <th style={{ minWidth: 260 }}>商品（中英对照）与价格来源 / 风险</th>
+                <th style={{ width: 84 }} className="num">数量</th>
+                <th style={{ width: 78 }}>单位</th>
+                <th style={{ width: 96 }} className="num">单价</th>
+                <th style={{ width: 100 }} className="num">小计</th>
+                {isDraft && <th style={{ width: 44, textAlign: "center" }}>删</th>}
               </tr>
             </thead>
             <tbody>
@@ -511,7 +530,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
                 const uomChoices = Object.keys(prod?.uomConversions || { [prod?.uom || ln.uom || "件"]: "1" });
                 return (
                   <tr key={idx}>
-                    <td>{idx + 1}</td>
+                    <td style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>{idx + 1}</td>
                     <td>
                       {isDraft ? (
                         <select
@@ -526,10 +545,26 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
                           ))}
                         </select>
                       ) : (
-                        <div>{srvLine?.productName || ln.productId}</div>
+                        <div style={{ fontWeight: 500 }}>{srvLine?.productName || ln.productId}</div>
                       )}
                       {srvLine?.englishName && <div className="sub-en">{srvLine.englishName}</div>}
                       {ln.rawText && <div className="sub-en">原询价：{ln.rawText}</div>}
+                      {/* Horizontal price source & risk tags — never squeezed into a narrow vertical column */}
+                      <div className="tag-strip">
+                        <span className="meta-tag brand">
+                          来源：{srvLine?.priceSource || ln.priceSource || "档位价"}
+                        </span>
+                        {srvLine?.belowMinimumSale && (
+                          <span className="meta-tag danger">破底价（参考 ¥{srvLine.minimumSaleRate}）</span>
+                        )}
+                        {srvLine?.stockShortage && (
+                          <span className="meta-tag warn">现货不足（现存 {srvLine.stockQty}）</span>
+                        )}
+                        {srvLine?.matchSource === "alias_memory" && (
+                          <span className="meta-tag ok">别名库命中</span>
+                        )}
+                        {srvLine?.uomWarning && <span className="meta-tag danger">单位换算待核对</span>}
+                      </div>
                     </td>
                     <td>
                       {isDraft ? (
@@ -539,7 +574,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
                           onChange={(e) => updateLineField(idx, { quantity: e.target.value })}
                         />
                       ) : (
-                        ln.quantity
+                        <div style={{ textAlign: "right", fontFamily: "var(--font-mono)" }}>{ln.quantity}</div>
                       )}
                     </td>
                     <td>
@@ -573,29 +608,14 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
                           onChange={(e) => updateLineField(idx, { rate: e.target.value, priceSource: "人工手工改价" })}
                         />
                       ) : (
-                        `¥${ln.rate}`
+                        <div style={{ textAlign: "right", fontFamily: "var(--font-mono)" }}>¥{ln.rate}</div>
                       )}
                     </td>
                     <td className="num">
                       <strong>¥{srvLine?.amount || "-"}</strong>
                     </td>
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                        <span className="badge">{srvLine?.priceSource || ln.priceSource || "档位价"}</span>
-                        {srvLine?.belowMinimumSale && (
-                          <span className="badge danger">破底价(参考 ¥{srvLine.minimumSaleRate})</span>
-                        )}
-                        {srvLine?.stockShortage && (
-                          <span className="badge warn">现货不足(现存 {srvLine.stockQty})</span>
-                        )}
-                        {srvLine?.matchSource === "alias_memory" && (
-                          <span className="badge ok">别名库命中</span>
-                        )}
-                        {srvLine?.uomWarning && <span className="badge danger">单位换算待核对</span>}
-                      </div>
-                    </td>
                     {isDraft && (
-                      <td>
+                      <td style={{ textAlign: "center" }}>
                         <button
                           type="button"
                           className="btn danger"
@@ -686,38 +706,45 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
           )}
 
           {activeResult.approvalMode === 3 && (
-            <div className="decision-grid">
-              {(activeResult.decisionOptions || []).map((opt) => {
-                const chosen = activeResult.selectedOptionId === opt.id;
-                return (
-                  <div key={opt.id} className={`decision-card ${chosen ? "selected" : ""}`}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <strong style={{ fontSize: 13 }}>{opt.title}</strong>
-                      <span className={`badge ${opt.recommended ? "ok" : ""}`}>{opt.tag}</span>
+            <>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
+                以下方案价格均基于基准草稿锁定计算，反复切换方案仅在固定方案间切换、绝不叠加折上折；如需重新基准化，请手工改价后点击「保存修改并重算」。
+              </div>
+              <div className="decision-grid">
+                {(activeResult.decisionOptions || []).map((opt) => {
+                  const chosen = activeResult.selectedOptionId === opt.id;
+                  return (
+                    <div key={opt.id} className={`decision-card ${chosen ? "selected" : ""}`}>
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                          <strong style={{ fontSize: 13.5, lineHeight: 1.4 }}>{opt.title}</strong>
+                          <span className={`badge ${opt.recommended ? "ok" : ""}`}>{opt.tag}</span>
+                        </div>
+                        <div style={{ fontSize: 13.5, margin: "8px 0" }}>
+                          合计 <strong style={{ color: "var(--brand)" }}>¥{opt.grandTotal}</strong> · 预估毛利{" "}
+                          <strong>{opt.estimatedMarginPct}%</strong>
+                        </div>
+                        <div style={{ fontSize: 12.2, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                          <div>交期：{opt.deliveryImpact}</div>
+                          <div>风险：{opt.riskNote}</div>
+                        </div>
+                      </div>
+                      {isDraft && (
+                        <button
+                          type="button"
+                          className={`btn ${chosen ? "success" : "primary"}`}
+                          style={{ width: "100%", justifyContent: "center" }}
+                          disabled={actionBusy || chosen}
+                          onClick={() => void onSwitchModeOrOption(q.id, 3, opt.id)}
+                        >
+                          {chosen ? "✓ 已套用此方案" : "套用此方案至草稿"}
+                        </button>
+                      )}
                     </div>
-                    <div style={{ fontSize: 13, margin: "8px 0" }}>
-                      合计 <strong>¥{opt.grandTotal}</strong> · 预估毛利 <strong>{opt.estimatedMarginPct}%</strong>
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                      交期：{opt.deliveryImpact}
-                      <br />
-                      风险：{opt.riskNote}
-                    </div>
-                    {isDraft && (
-                      <button
-                        type="button"
-                        className={`btn ${chosen ? "success" : "primary"}`}
-                        style={{ marginTop: 10, width: "100%", justifyContent: "center" }}
-                        disabled={actionBusy}
-                        onClick={() => void onSwitchModeOrOption(q.id, 3, opt.id)}
-                      >
-                        {chosen ? "已套用此方案" : "套用此方案至草稿"}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
 
@@ -736,7 +763,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
 
           {isConfirmed ? (
             <div style={{ fontSize: 13 }}>
-              已由 <strong>{q.confirmedBy}</strong> 正式确认，固定模板 `.xlsx` 与 `.pdf` 已更新签字信息。
+              已由 <strong>{formatOperatorName(q.confirmedBy)}</strong> 正式确认，固定模板表格与 PDF 已更新签字信息。
               {q.confirmNote ? `（备注：${q.confirmNote}）` : ""}
             </div>
           ) : isDraft ? (
@@ -777,7 +804,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
           ) : isPendingMgr ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                已由经办人 <strong>{activeResult.submittedBy || q.createdBy}</strong> 核对提交。请切换右上角身份为「销售经理」执行批准确认或退回修改。
+                已由经办人 <strong>{formatOperatorName(activeResult.submittedBy || q.createdBy)}</strong> 核对提交。请切换右上角身份为「销售经理」执行批准确认或退回修改。
               </div>
               <div className="composer-row">
                 <input

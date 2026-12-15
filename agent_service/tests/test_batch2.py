@@ -293,3 +293,75 @@ def test_batch2_three_modes_inline_edit_diff_two_stage_and_toggle(tmp_path: Path
     assert self_confirm_ok.status_code == 200
     assert self_confirm_ok.json()["data"]["stage"] == "confirmed"
     assert self_confirm_ok.json()["data"]["confirmedBy"] == "sales_clerk_01"
+
+
+def test_mode3_option_isolation_no_compound_discount(tmp_path: Path) -> None:
+    """Switching back and forth between Option A and Option B must NEVER compound 95% discounts."""
+    client = TestClient(create_app(settings=_make_settings(tmp_path), erp_adapter=SyntheticErpAdapter()))
+    clerk = {"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"}
+
+    resp = client.post(
+        "/api/v1/chat/quotation",
+        headers={**clerk, "Idempotency-Key": "b2-iso-1"},
+        json={"message": "客户A询价 100件 M8x30内六角螺栓 和 10把 14mm梅花扳手", "approvalMode": 3},
+    )
+    assert resp.status_code == 200, resp.text
+    d0 = resp.json()["data"]
+    qid = d0["erpQuotationId"]
+
+    opt_a0 = next(o for o in d0["decisionOptions"] if o["id"] == "opt_current")
+    opt_b0 = next(o for o in d0["decisionOptions"] if o["id"] == "opt_safe_discount")
+    base_total = opt_a0["grandTotal"]
+    disc_total = opt_b0["grandTotal"]
+    assert base_total == "365.00"
+    assert disc_total != base_total
+
+    # Toggle B -> A -> B -> A -> B repeatedly
+    for target_opt, expected_total in [
+        ("opt_safe_discount", disc_total),
+        ("opt_current", base_total),
+        ("opt_safe_discount", disc_total),
+        ("opt_safe_discount", disc_total),  # idempotent repeat
+        ("opt_current", base_total),
+        ("opt_safe_discount", disc_total),
+    ]:
+        sw = client.post(
+            f"/api/v1/quotations/{qid}/approval-mode",
+            headers=clerk,
+            json={"approvalMode": 3, "selectedOptionId": target_opt},
+        )
+        assert sw.status_code == 200, sw.text
+        sd = sw.json()["data"]
+        assert sd["quotation"]["grandTotal"] == expected_total
+        assert sd["selectedOptionId"] == target_opt
+        # Frozen option prices MUST remain identical every single time!
+        cur_a = next(o for o in sd["decisionOptions"] if o["id"] == "opt_current")
+        cur_b = next(o for o in sd["decisionOptions"] if o["id"] == "opt_safe_discount")
+        assert cur_a["grandTotal"] == base_total
+        assert cur_b["grandTotal"] == disc_total
+
+    # Mode switch (3 -> 2 -> 3) must also preserve frozen options without re-discounting!
+    m2 = client.post(f"/api/v1/quotations/{qid}/approval-mode", headers=clerk, json={"approvalMode": 2})
+    assert m2.status_code == 200
+    m3 = client.post(f"/api/v1/quotations/{qid}/approval-mode", headers=clerk, json={"approvalMode": 3})
+    assert m3.status_code == 200
+    assert next(o for o in m3.json()["data"]["decisionOptions"] if o["id"] == "opt_safe_discount")["grandTotal"] == disc_total
+
+    # Manual human edit cleanly re-anchors decision options to the new manual baseline and clears selectedOptionId
+    edit = client.put(
+        f"/api/v1/quotations/{qid}",
+        headers=clerk,
+        json={
+            "customerId": "CUST-A",
+            "approvalMode": 3,
+            "lines": [
+                {"productId": "HW-BOLT-M8X30", "quantity": "100", "uom": "件", "rate": "1.00"},
+                {"productId": "HW-WRENCH-14", "quantity": "10", "uom": "把", "rate": "30.00"},
+            ],
+        },
+    )
+    assert edit.status_code == 200, edit.text
+    ed = edit.json()["data"]
+    assert ed["selectedOptionId"] == ""
+    assert next(o for o in ed["decisionOptions"] if o["id"] == "opt_current")["grandTotal"] == "400.00"
+    assert next(o for o in ed["decisionOptions"] if o["id"] == "opt_safe_discount")["grandTotal"] == "380.00"

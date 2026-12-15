@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
+import { formatOperatorName, formatParseMode } from "../utils/zhLabels";
 import type { ProductOption, ScreenshotPurchaseRecord, WakeupTodoRecord } from "../types/api";
 
 const SAMPLE_TAOBAO_TEXT = `淘宝订单详情
@@ -90,7 +91,7 @@ export const ScreenshotPurchasePanel: React.FC = () => {
       setFallbackText("");
       if (fileRef.current) fileRef.current.value = "";
       setOkMsg(
-        `已完成截图识别（通道：${created.parseTrack}，平台单号：${created.externalOrderNo}）。` +
+        `已完成截图识别（通道：${formatParseMode(created.parseTrack)}，平台单号：${created.externalOrderNo}）。` +
           (created.mathBalanced ? "算术平账核验通过。" : "检测到算术差额，已标红请人工核对！"),
       );
       await refresh();
@@ -138,7 +139,7 @@ export const ScreenshotPurchasePanel: React.FC = () => {
       <section className="panel">
         <div className="panel-header">
           <h2>淘宝 / 1688 采购截图转入库</h2>
-          <span className="badge ok">本地 RapidOCR + BYOK 双轨</span>
+          <span className="badge ok">本地文字识别 + 大模型双轨</span>
         </div>
 
         <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -284,7 +285,7 @@ export const ScreenshotPurchasePanel: React.FC = () => {
             <p style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.75 }}>
               发一张淘宝 / 1688 / 京东 / 拼多多采购截图，系统自动完成：
               <br />
-              1. <strong>本地 RapidOCR 版面提取 + BYOK 模型/规则抽取</strong>（不依赖付费视觉 API）；
+              1. <strong>本地文字识别版面提取 + 自有大模型/规则抽取</strong>（不依赖付费视觉接口）；
               <br />
               2. <strong>平台订单号全局防重</strong>（重复上传同一订单直接 409 拦截）；
               <br />
@@ -488,7 +489,7 @@ export const ScreenshotPurchasePanel: React.FC = () => {
 
                 {isDone ? (
                   <div style={{ fontSize: 13 }}>
-                    已由 <strong>{active.confirmedBy}</strong> 确认过账（采购单 `{active.linkedPoId}`，入库单 `{active.receiptId || "仅采购"}`）。
+                    已由 <strong>{formatOperatorName(active.confirmedBy)}</strong> 确认过账（采购单 {active.linkedPoId}，入库单 {active.receiptId || "仅采购"}）。
                   </div>
                 ) : isDraft ? (
                   <div className="composer-row">

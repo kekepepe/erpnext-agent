@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
 import type { AlertInboxData, AlertRecord, AlertRules } from "../types/api";
+import { formatLocalDateTime, formatOperatorName, formatRoleName } from "../utils/zhLabels";
 import type { WorkspaceTab } from "./SidebarNav";
 
 interface AlertCenterPanelProps {
@@ -183,16 +184,16 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
       <div className="panel" style={{ padding: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 18 }}>主动预警提醒中心（Batch 6 · 热销低库存 + 加急/超时 SLA）</h2>
+            <h2 style={{ margin: 0, fontSize: 18 }}>主动预警提醒中心（热销低库存预警 + 加急/超时订单提醒）</h2>
             <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--text-muted)" }}>
-              自动按可用库存（现存 + 在途 - 已占）监控 A/B 类热销与常用件安全阈值，一键让 Agent 草拟采购单；实时捕获加急/超时未处理单据与逾期补发，支持指纹防刷屏、暂缓与条件解除自动闭环。
+              自动按可用库存（现存 + 在途 - 已占）监控 A/B 类热销与常用件安全阈值，一键让智能助手草拟采购单；实时捕获加急/超时未处理单据与逾期补发，支持防刷屏去重、暂缓与条件解除自动闭环。
             </p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn-secondary" onClick={() => setShowRules((v) => !v)} disabled={busy}>
-              {showRules ? "收起预警规则" : "配置阈值与 SLA 规则"}
+            <button className="btn" onClick={() => setShowRules((v) => !v)} disabled={busy}>
+              {showRules ? "收起预警规则" : "配置阈值与时效规则"}
             </button>
-            <button className="btn-primary" onClick={handleScanNow} disabled={busy}>
+            <button className="btn primary" onClick={handleScanNow} disabled={busy}>
               {busy ? "巡检中..." : "立即全量巡检"}
             </button>
           </div>
@@ -207,7 +208,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
             marginTop: 14,
           }}
         >
-          <div className="panel" style={{ padding: 12, background: "var(--surface-subtle)" }}>
+          <div className="panel" style={{ padding: 12, background: "var(--bg-subtle)" }}>
             <div style={{ fontSize: 12, color: "var(--text-muted)" }}>待处理预警总数</div>
             <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{summary?.badgeTotal ?? 0}</div>
           </div>
@@ -275,11 +276,11 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
               marginTop: 14,
               padding: 14,
               borderRadius: 10,
-              background: "var(--surface-subtle)",
-              border: "1px solid var(--border)",
+              background: "var(--bg-subtle)",
+              border: "1px solid var(--border-subtle)",
             }}
           >
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>主动预警阈值与 SLA 规则</div>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>主动预警阈值与处理时效规则</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
               <label style={{ fontSize: 12.5 }}>
                 安全库存缓冲天数
@@ -304,7 +305,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                 />
               </label>
               <label style={{ fontSize: 12.5 }}>
-                加急订单 SLA（小时）
+                加急订单处理时限（小时）
                 <input
                   type="number"
                   step={0.5}
@@ -316,7 +317,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                 />
               </label>
               <label style={{ fontSize: 12.5 }}>
-                待经理审批 SLA（小时）
+                待经理审批处理时限（小时）
                 <input
                   type="number"
                   step={0.5}
@@ -328,7 +329,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                 />
               </label>
               <label style={{ fontSize: 12.5 }}>
-                常规未处理 SLA（小时）
+                常规未处理时限（小时）
                 <input
                   type="number"
                   min={1}
@@ -348,7 +349,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
               </label>
             </div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "flex-end" }}>
-              <button className="btn-primary" onClick={handleSaveRules} disabled={busy}>
+              <button className="btn primary" onClick={handleSaveRules} disabled={busy}>
                 保存规则并立即重新巡检
               </button>
             </div>
@@ -371,7 +372,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
         ).map(([key, label]) => (
           <button
             key={key}
-            className={filter === key ? "btn-primary" : "btn-secondary"}
+            className={filter === key ? "btn primary" : "btn"}
             style={{ fontSize: 12.5, padding: "6px 12px" }}
             onClick={() => setFilter(key)}
           >
@@ -416,10 +417,10 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                       }
                       style={{ width: 200 }}
                     />
-                    <button className="btn-primary" onClick={() => handleReshipWakeup(todo.id)} disabled={busy}>
+                    <button className="btn primary" onClick={() => handleReshipWakeup(todo.id)} disabled={busy}>
                       一键补发并生成装箱单
                     </button>
-                    <button className="btn-secondary" onClick={() => onNavigateTab("fulfillment")}>
+                    <button className="btn" onClick={() => onNavigateTab("fulfillment")}>
                       前往欠货补发池
                     </button>
                   </div>
@@ -474,7 +475,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                       <strong style={{ fontSize: 14.5 }}>{alert.title}</strong>
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      责任角色：{ROLE_LABELS[alert.targetRole] || alert.targetRole} · 指纹 <code>{alert.fingerprint}</code>
+                      责任角色：{ROLE_LABELS[alert.targetRole] || formatRoleName(alert.targetRole)} · 预警编号 {alert.id}
                     </div>
                   </div>
 
@@ -489,7 +490,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                         fontSize: 12.5,
                         padding: "8px 10px",
                         borderRadius: 8,
-                        background: "var(--surface-subtle)",
+                        background: "var(--bg-subtle)",
                         marginBottom: 10,
                       }}
                     >
@@ -497,7 +498,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                       <span>现存：<strong>{String(p.stockQty || 0)}</strong></span>
                       <span>在途：<strong>{String(p.onOrderQty || 0)}</strong></span>
                       <span>已占：<strong>{String(p.committedQty || 0)}</strong></span>
-                      <span>可用 ATP：<strong>{String(p.availableQty || 0)}</strong></span>
+                      <span>可用库存：<strong>{String(p.availableQty || 0)}</strong></span>
                       <span>安全阈值：<strong>{String(p.thresholdQty || 0)}</strong></span>
                       <span>可售天数：<strong>{String(p.daysOfCover || "-")} 天</strong></span>
                       <span>推荐供应商：<strong>{String(p.preferredSupplierName || "-")}</strong></span>
@@ -512,13 +513,14 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
 
                   {alert.status === "snoozed" && (
                     <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginBottom: 8 }}>
-                      暂缓至：{alert.snoozedUntil} · 原因：{alert.snoozeReason}
+                      暂缓至：{formatLocalDateTime(alert.snoozedUntil)} · 原因：{alert.snoozeReason}
                     </div>
                   )}
 
                   {alert.status === "resolved" && (
                     <div style={{ fontSize: 12.5, color: "#15803d" }}>
-                      解除原因：{alert.resolvedReason}（处理人：{alert.resolvedBy || "system"} · {alert.resolvedAt}）
+                      解除原因：{alert.resolvedReason}（处理人：{formatOperatorName(alert.resolvedBy || "system")} ·{" "}
+                      {formatLocalDateTime(alert.resolvedAt)}）
                     </div>
                   )}
 
@@ -536,14 +538,14 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                               style={{ width: 88 }}
                             />
                           </label>
-                          <button className="btn-primary" onClick={() => handleDraftPo(alert)} disabled={busy}>
+                          <button className="btn primary" onClick={() => handleDraftPo(alert)} disabled={busy}>
                             一键让 Agent 草拟采购单
                           </button>
                         </>
                       )}
 
                       {alert.category !== "low_stock" && (
-                        <button className="btn-primary" onClick={() => onNavigateTab(targetTab)}>
+                        <button className="btn primary" onClick={() => onNavigateTab(targetTab)}>
                           一键前往处理
                         </button>
                       )}
@@ -554,10 +556,10 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
                         onChange={(e) => setSnoozeReasons({ ...snoozeReasons, [alert.id]: e.target.value })}
                         style={{ width: 170, fontSize: 12.5 }}
                       />
-                      <button className="btn-secondary" onClick={() => handleSnooze(alert, 24)} disabled={busy}>
+                      <button className="btn" onClick={() => handleSnooze(alert, 24)} disabled={busy}>
                         暂缓 24h
                       </button>
-                      <button className="btn-secondary" onClick={() => handleResolve(alert)} disabled={busy}>
+                      <button className="btn" onClick={() => handleResolve(alert)} disabled={busy}>
                         标记已处理
                       </button>
                     </div>

@@ -231,11 +231,11 @@ def build_approval_analysis(
     # Mode 3 Multi-Option Decision Matrix (exact Decimal arithmetic)
     decision_options: list[dict[str, Any]] = []
 
-    # Option A: Keep current draft as-is (Standard / Current)
+    # Option A: Keep baseline draft as-is (Standard / Baseline)
     decision_options.append(
         {
             "id": "opt_current",
-            "title": "方案 A：维持当前报价与数量",
+            "title": "方案 A：维持基准报价与数量",
             "tag": "标准基准",
             "grandTotal": _fmt(grand_total),
             "estimatedMarginPct": margin_pct,
@@ -243,7 +243,15 @@ def build_approval_analysis(
             "riskNote": "仍有破底价行需特批" if below_min_lines else "符合常规价格政策",
             "recommended": not below_min_lines and not shortage_lines,
             "lineOverrides": [
-                {"lineNo": ln["lineNo"], "productId": ln["productId"], "quantity": ln["quantity"], "uom": ln["uom"], "rate": ln["rate"]}
+                {
+                    "lineNo": ln["lineNo"],
+                    "productId": ln["productId"],
+                    "quantity": ln["quantity"],
+                    "uom": ln["uom"],
+                    "rate": ln["rate"],
+                    "priceSource": ln.get("priceSource", ""),
+                    "remark": ln.get("remark", ""),
+                }
                 for ln in lines
             ],
         }
@@ -261,7 +269,15 @@ def build_approval_analysis(
         safe_rate = max(disc_rate, min_unit) if min_unit > 0 else disc_rate
         opt_b_total += (qty * safe_rate).quantize(Decimal("0.01"))
         opt_b_lines.append(
-            {"lineNo": ln["lineNo"], "productId": ln["productId"], "quantity": ln["quantity"], "uom": ln["uom"], "rate": _fmt(safe_rate)}
+            {
+                "lineNo": ln["lineNo"],
+                "productId": ln["productId"],
+                "quantity": ln["quantity"],
+                "uom": ln["uom"],
+                "rate": _fmt(safe_rate),
+                "priceSource": "方案 B：95折保成交价（守底价）",
+                "remark": ln.get("remark", ""),
+            }
         )
         opt_b_sim.append({**ln, "rate": _fmt(safe_rate)})
     opt_b_margin = _calc_margin_pct(opt_b_sim)
@@ -291,7 +307,15 @@ def build_approval_analysis(
             fixed_rate = max(_d(ln["rate"]), min_unit)
             opt_c_total += (qty * fixed_rate).quantize(Decimal("0.01"))
             opt_c_lines.append(
-                {"lineNo": ln["lineNo"], "productId": ln["productId"], "quantity": ln["quantity"], "uom": ln["uom"], "rate": _fmt(fixed_rate)}
+                {
+                    "lineNo": ln["lineNo"],
+                    "productId": ln["productId"],
+                    "quantity": ln["quantity"],
+                    "uom": ln["uom"],
+                    "rate": _fmt(fixed_rate),
+                    "priceSource": "方案 C：回调至最低售价红线",
+                    "remark": ln.get("remark", ""),
+                }
             )
             opt_c_sim.append({**ln, "rate": _fmt(fixed_rate)})
         decision_options.append(

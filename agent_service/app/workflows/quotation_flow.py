@@ -509,6 +509,7 @@ def update_quotation_draft_flow(
     erp: ErpAdapter,
     store: AgentStore,
     export_dir: Path,
+    preserve_decision_options: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     existing = store.get_quotation_record(quotation_id)
     if existing is None:
@@ -542,6 +543,19 @@ def update_quotation_draft_flow(
     human_diff = compute_human_diff(ai_original, updated_doc)
     policy = store.get_approval_policy()
 
+    # Preserve frozen decision options when applying an option/switching mode;
+    # regenerate fresh baseline options & clear selection only on manual human edits.
+    effective_options = (
+        preserve_decision_options
+        if preserve_decision_options is not None and len(preserve_decision_options) > 0
+        else analysis["decisionOptions"]
+    )
+    effective_selected_opt = (
+        payload.get("selectedOptionId", "")
+        if preserve_decision_options is not None
+        else ""
+    )
+
     saved = store.save_quotation_record(
         {
             "id": existing["id"],
@@ -569,8 +583,8 @@ def update_quotation_draft_flow(
             "aiOriginal": ai_original,
             "humanDiff": human_diff,
             "advisory": analysis["advisory"],
-            "decisionOptions": analysis["decisionOptions"],
-            "selectedOptionId": payload.get("selectedOptionId", prev_pkg.get("selectedOptionId", "") if prev_pkg else ""),
+            "decisionOptions": effective_options,
+            "selectedOptionId": effective_selected_opt,
             "submittedBy": "",
             "submittedAt": "",
             "confirmedBy": "",
@@ -617,51 +631,68 @@ def apply_decision_option_flow(
         raise ErpAdapterError(404, "NOT_FOUND", "找不到审批分析包。")
 
     doc = existing["payload"]
-    new_lines = copy.deepcopy(doc["lines"])
-    chosen_opt = selected_option_id or pkg.get("selectedOptionId", "")
-
-    if selected_option_id:
-        option = next((o for o in (pkg.get("decisionOptions") or []) if o["id"] == selected_option_id), None)
-        if not option:
-            raise ErpAdapterError(422, "OPTION_NOT_FOUND", f"未找到决策方案：{selected_option_id}")
-        overrides_by_no = {ov["lineNo"]: ov for ov in (option.get("lineOverrides") or [])}
-        for ln in new_lines:
-            ov = overrides_by_no.get(ln["lineNo"])
-            if ov:
-                ln["quantity"] = ov["quantity"]
-                ln["uom"] = ov["uom"]
-                ln["rate"] = ov["rate"]
-                if "remark" in ov:
-                    ln["remark"] = ov["remark"]
-
+    frozen_options = copy.deepcopy(pkg.get("decisionOptions") or [])
     target_mode = approval_mode if approval_mode in (1, 2, 3) else pkg["approvalMode"]
-    if doc["status"] == "draft":
-        return update_quotation_draft_flow(
-            quotation_id=erp_id,
-            payload={
-                "customerId": doc["customerId"],
-                "transactionDate": doc["transactionDate"],
-                "validTill": doc.get("validTill", ""),
-                "remarks": doc.get("remarks", ""),
-                "approvalMode": target_mode,
-                "selectedOptionId": chosen_opt,
-                "lines": new_lines,
-            },
-            operator=operator,
-            role=role,
-            erp=erp,
-            store=store,
-            export_dir=export_dir,
-        )
 
-    # When already pending_manager, allow switching display mode (1/2/3) only without mutating locked business lines
-    if selected_option_id:
+    # Pure display-mode switch (1/2/3) without choosing a decision option:
+    # never mutate lines, bump revision, or re-discount frozen decisionOptions!
+    if not selected_option_id:
+        analysis = build_approval_analysis(doc, requested_mode=target_mode)
+        doc["approvalMode"] = analysis["approvalMode"]
+        eff_options = frozen_options if frozen_options else analysis["decisionOptions"]
+        pkg = store.save_approval_package(
+            {
+                **pkg,
+                "approvalMode": analysis["approvalMode"],
+                "advisory": analysis["advisory"],
+                "decisionOptions": eff_options,
+            }
+        )
+        saved = store.save_quotation_record({**existing, "approvalMode": analysis["approvalMode"], "payload": doc})
+        return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
+
+    if doc["status"] != "draft":
         raise ErpAdapterError(409, "DRAFT_LOCKED", "待经理审批状态已锁定单据内容；如需套用决策方案改价/改量，请先退回草稿。")
-    analysis = build_approval_analysis(doc, requested_mode=target_mode)
-    doc["approvalMode"] = analysis["approvalMode"]
-    pkg = store.save_approval_package({**pkg, "approvalMode": analysis["approvalMode"], "advisory": analysis["advisory"], "decisionOptions": analysis["decisionOptions"]})
-    saved = store.save_quotation_record({**existing, "approvalMode": analysis["approvalMode"], "payload": doc})
-    return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
+
+    # Idempotent guard: clicking the already-applied option in the same mode does nothing
+    if selected_option_id == pkg.get("selectedOptionId") and target_mode == pkg.get("approvalMode"):
+        return _compose_quotation_response(saved=existing, pkg=pkg, erp_mode=erp.mode_name)
+
+    option = next((o for o in frozen_options if o["id"] == selected_option_id), None)
+    if not option:
+        raise ErpAdapterError(422, "OPTION_NOT_FOUND", f"未找到决策方案：{selected_option_id}")
+
+    new_lines = copy.deepcopy(doc["lines"])
+    overrides_by_no = {ov["lineNo"]: ov for ov in (option.get("lineOverrides") or [])}
+    for ln in new_lines:
+        ov = overrides_by_no.get(ln["lineNo"])
+        if ov:
+            ln["quantity"] = ov["quantity"]
+            ln["uom"] = ov["uom"]
+            ln["rate"] = ov["rate"]
+            if ov.get("priceSource"):
+                ln["priceSource"] = ov["priceSource"]
+            if "remark" in ov:
+                ln["remark"] = ov["remark"]
+
+    return update_quotation_draft_flow(
+        quotation_id=erp_id,
+        payload={
+            "customerId": doc["customerId"],
+            "transactionDate": doc["transactionDate"],
+            "validTill": doc.get("validTill", ""),
+            "remarks": doc.get("remarks", ""),
+            "approvalMode": target_mode,
+            "selectedOptionId": selected_option_id,
+            "lines": new_lines,
+        },
+        operator=operator,
+        role=role,
+        erp=erp,
+        store=store,
+        export_dir=export_dir,
+        preserve_decision_options=frozen_options,
+    )
 
 
 def submit_quotation_for_manager_flow(
@@ -717,7 +748,7 @@ def submit_quotation_for_manager_flow(
             "aiOriginal": ai_original,
             "humanDiff": human_diff,
             "advisory": analysis["advisory"],
-            "decisionOptions": analysis["decisionOptions"],
+            "decisionOptions": (prev_pkg.get("decisionOptions") if prev_pkg and prev_pkg.get("decisionOptions") else analysis["decisionOptions"]),
             "selectedOptionId": prev_pkg.get("selectedOptionId", "") if prev_pkg else "",
             "submittedBy": operator,
             "submittedAt": utc_now_iso(),

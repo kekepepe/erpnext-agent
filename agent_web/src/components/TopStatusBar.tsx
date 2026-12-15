@@ -32,7 +32,7 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({
         <button className={`badge ${health?.activeModel ? "brand" : "warn"}`} onClick={onOpenModels} style={{ cursor: "pointer" }}>
           {health?.activeModel
             ? `模型：${health.activeModel.name} (${health.activeModel.modelId})`
-            : "未配 BYOK 模型（点击添加）"}
+            : "未配置大模型（点击添加）"}
         </button>
         <button
           className={`badge ${criticalCount > 0 ? "danger" : alertTotal > 0 ? "warn" : "ok"}`}

@@ -23,8 +23,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <h1>AI-Native ERP</h1>
-        <p>v1.0 完整版 · 全六切片闭环</p>
+        <h1>智能企业 ERP</h1>
+        <p>v1.0 完整版 · 全流程闭环</p>
       </div>
 
       <div>
@@ -34,29 +34,29 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             className={`nav-item ${activeTab === "quotation" ? "active" : ""}`}
             onClick={() => onSelectTab("quotation")}
           >
-            <span>AI 询价报价工作台</span>
-            <span className="nav-tag">B1+B2</span>
+            <span>智能询价报价工作台</span>
+            <span className="nav-tag">报价</span>
           </button>
           <button
             className={`nav-item ${activeTab === "orders" ? "active" : ""}`}
             onClick={() => onSelectTab("orders")}
           >
             <span>中英销售单与采购单</span>
-            <span className="nav-tag">B3</span>
+            <span className="nav-tag">采销</span>
           </button>
           <button
             className={`nav-item ${activeTab === "fulfillment" ? "active" : ""}`}
             onClick={() => onSelectTab("fulfillment")}
           >
             <span>欠货补发池与多快递</span>
-            <span className="nav-tag">B4</span>
+            <span className="nav-tag">发货</span>
           </button>
           <button
             className={`nav-item ${activeTab === "screenshot" ? "active" : ""}`}
             onClick={() => onSelectTab("screenshot")}
           >
             <span>淘宝截图转采购入库</span>
-            <span className="nav-tag">B5</span>
+            <span className="nav-tag">截图</span>
           </button>
           <button
             className={`nav-item ${activeTab === "alerts" ? "active" : ""}`}
@@ -71,7 +71,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   : undefined
               }
             >
-              {alertBadgeCount > 0 ? alertBadgeCount : "B6"}
+              {alertBadgeCount > 0 ? alertBadgeCount : "预警"}
             </span>
           </button>
         </div>
@@ -91,7 +91,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             className={`nav-item ${activeTab === "models" ? "active" : ""}`}
             onClick={() => onSelectTab("models")}
           >
-            <span>BYOK 模型与密钥</span>
+            <span>自有模型与密钥</span>
             <span className="nav-tag">模型</span>
           </button>
         </div>

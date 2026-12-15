@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
+import { formatOperatorName, formatParseMode } from "../utils/zhLabels";
 import type {
   AmendmentPreview,
   OrderPartnerOption,
@@ -372,7 +373,7 @@ export const OrdersWorkbenchPanel: React.FC = () => {
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h2>{active ? `${active.order.orderType === "sales_order" ? "固定中英销售单" : "采购订单"} ${active.erpOrderId}` : "固定格式订单工作区"}</h2>
             {active && <span className="badge brand">v{active.order.revision}</span>}
-            {active && <span className="badge">解析：{active.parseMode}</span>}
+            {active && <span className="badge">解析：{formatParseMode(active.parseMode)}</span>}
           </div>
           {active && (
             <div style={{ display: "flex", gap: 6 }}>
@@ -459,96 +460,98 @@ export const OrdersWorkbenchPanel: React.FC = () => {
                 </div>
               </div>
 
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>商品名（中英对照）</th>
-                    <th>规格型号</th>
-                    <th className="num">数量 / 已发</th>
-                    <th className="num">单价</th>
-                    <th className="num">小计</th>
-                    <th>英文特殊要求</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {editLines.map((ln, idx) => {
-                    const srv = active.order.lines[idx];
-                    return (
-                      <tr key={idx}>
-                        <td>{idx + 1}</td>
-                        <td>
-                          {isDraft ? (
-                            <select
-                              className="inline-input"
-                              value={ln.productId}
-                              onChange={(e) => {
-                                setEditLines((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, productId: e.target.value } : x)),
-                                );
-                                setDirty(true);
-                              }}
-                            >
-                              {products.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label} / {p.englishName}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <>
-                              <div>{srv?.productName}</div>
-                              <div className="sub-en">{srv?.englishName}</div>
-                            </>
-                          )}
-                        </td>
-                        <td>{srv ? `${srv.specification} / ${srv.model}` : "-"}</td>
-                        <td className="num">
-                          {isDraft ? (
-                            <input
-                              className="inline-input num"
-                              style={{ width: 72 }}
-                              value={ln.quantity}
-                              onChange={(e) => {
-                                setEditLines((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)),
-                                );
-                                setDirty(true);
-                              }}
-                            />
-                          ) : (
-                            `${ln.quantity} ${ln.uom}`
-                          )}
-                          {srv && Number(srv.shippedQty) > 0 && (
-                            <div className="sub-en">已发 {srv.shippedQty}</div>
-                          )}
-                        </td>
-                        <td className="num">
-                          {isDraft ? (
-                            <input
-                              className="inline-input num"
-                              style={{ width: 78 }}
-                              value={ln.rate}
-                              onChange={(e) => {
-                                setEditLines((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)),
-                                );
-                                setDirty(true);
-                              }}
-                            />
-                          ) : (
-                            `¥${ln.rate}`
-                          )}
-                        </td>
-                        <td className="num">
-                          <strong>¥{srv?.amount || "-"}</strong>
-                        </td>
-                        <td style={{ fontSize: 12 }}>{srv?.englishRequirement || ln.englishRequirement || "-"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="table-scroll">
+                <table className="data-table" style={{ minWidth: 620 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: 32 }}>#</th>
+                      <th style={{ minWidth: 220 }}>商品名（中英对照）</th>
+                      <th style={{ minWidth: 110 }}>规格型号</th>
+                      <th className="num" style={{ width: 92 }}>数量 / 已发</th>
+                      <th className="num" style={{ width: 92 }}>单价</th>
+                      <th className="num" style={{ width: 96 }}>小计</th>
+                      <th style={{ minWidth: 120 }}>英文特殊要求</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {editLines.map((ln, idx) => {
+                      const srv = active.order.lines[idx];
+                      return (
+                        <tr key={idx}>
+                          <td>{idx + 1}</td>
+                          <td>
+                            {isDraft ? (
+                              <select
+                                className="inline-input"
+                                value={ln.productId}
+                                onChange={(e) => {
+                                  setEditLines((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, productId: e.target.value } : x)),
+                                  );
+                                  setDirty(true);
+                                }}
+                              >
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.label} / {p.englishName}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <>
+                                <div>{srv?.productName}</div>
+                                <div className="sub-en">{srv?.englishName}</div>
+                              </>
+                            )}
+                          </td>
+                          <td>{srv ? `${srv.specification} / ${srv.model}` : "-"}</td>
+                          <td className="num">
+                            {isDraft ? (
+                              <input
+                                className="inline-input num"
+                                style={{ width: 72 }}
+                                value={ln.quantity}
+                                onChange={(e) => {
+                                  setEditLines((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)),
+                                  );
+                                  setDirty(true);
+                                }}
+                              />
+                            ) : (
+                              `${ln.quantity} ${ln.uom}`
+                            )}
+                            {srv && Number(srv.shippedQty) > 0 && (
+                              <div className="sub-en">已发 {srv.shippedQty}</div>
+                            )}
+                          </td>
+                          <td className="num">
+                            {isDraft ? (
+                              <input
+                                className="inline-input num"
+                                style={{ width: 78 }}
+                                value={ln.rate}
+                                onChange={(e) => {
+                                  setEditLines((prev) =>
+                                    prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)),
+                                  );
+                                  setDirty(true);
+                                }}
+                              />
+                            ) : (
+                              `¥${ln.rate}`
+                            )}
+                          </td>
+                          <td className="num">
+                            <strong>¥{srv?.amount || "-"}</strong>
+                          </td>
+                          <td style={{ fontSize: 12 }}>{srv?.englishRequirement || ln.englishRequirement || "-"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
               {/* Customer Amendment Diff Drawer */}
               {amendOpen && (
@@ -650,7 +653,7 @@ export const OrdersWorkbenchPanel: React.FC = () => {
 
                 {isConfirmed ? (
                   <div style={{ fontSize: 13 }}>
-                    已由 <strong>{active.confirmedBy}</strong> 正式确认定稿。
+                    已由 <strong>{formatOperatorName(active.confirmedBy)}</strong> 正式确认定稿。
                   </div>
                 ) : isDraft ? (
                   <div className="composer-row">

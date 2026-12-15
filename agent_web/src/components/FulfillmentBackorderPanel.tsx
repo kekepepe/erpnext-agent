@@ -319,7 +319,7 @@ export const FulfillmentBackorderPanel: React.FC = () => {
             onChange={(e) => setSelectedSoId(e.target.value)}
           >
             {salesOrders.length === 0 ? (
-              <option value="">暂无销售单（请先在 B3 创建）</option>
+              <option value="">暂无销售单（请先在「中英销售单与采购单」创建）</option>
             ) : (
               salesOrders.map((o) => (
                 <option key={o.erpOrderId} value={o.erpOrderId}>
@@ -433,7 +433,7 @@ export const FulfillmentBackorderPanel: React.FC = () => {
                 </>
               ) : (
                 <div style={{ fontSize: 13.5, color: "var(--text-muted)" }}>
-                  请先在左侧菜单「中英销售单与采购单 (B3)」创建一笔销售订单，再回到这里体验分批发货与欠货补发池。
+                  请先在左侧菜单「中英销售单与采购单」创建一笔销售订单，再回到这里体验分批发货与欠货补发池。
                 </div>
               )}
             </div>
