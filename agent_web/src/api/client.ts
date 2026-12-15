@@ -1,17 +1,22 @@
 import type {
+  AfterSalesRecord,
   AmendmentPreview,
   ApprovalPolicy,
   AuditLogRecord,
+  BackorderRecord,
   ChatQuotationResult,
   HealthResponse,
   ModelPreset,
   ModelProvider,
+  OperationalQAResponse,
   OrderPartnerOption,
   OrderResult,
   OrderSummary,
+  ParcelRecord,
   ProductOption,
   QuotationOptions,
   QuotationRecordSummary,
+  ShipmentRecord,
   SkuAliasRecord,
 } from "../types/api";
 
@@ -502,6 +507,140 @@ export const apiClient = {
         actor,
       },
     );
+    return res.data;
+  },
+
+  // --- Batch 4: Partial Shipments, Backorder Pool, Multi-Tracking Parcels, After-Sales & Tier-R Q&A ---
+
+  createPartialShipment: async (
+    orderId: string,
+    payload: {
+      autoSplitByStock?: boolean;
+      shipQuantities?: Record<string, string>;
+      shortageReason?: string;
+      expectedReshipDate?: string;
+      parcels?: { carrierName: string; trackingNo: string; packedItemsSummary?: string }[];
+      remark?: string;
+    },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{
+      data: {
+        shipment: ShipmentRecord;
+        openBackorders: BackorderRecord[];
+        parcels: ParcelRecord[];
+        packingListXlsxUrl: string;
+        packingListPdfUrl: string;
+      };
+    }>(`/api/v1/orders/${encodeURIComponent(orderId)}/shipments`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  listShipments: async (salesOrderId?: string) => {
+    const qs = salesOrderId ? `?salesOrderId=${encodeURIComponent(salesOrderId)}` : "";
+    const res = await requestJson<{ data: { shipments: ShipmentRecord[] } }>(`/api/v1/shipments${qs}`);
+    return res.data.shipments;
+  },
+
+  listBackorders: async (onlyOpen = true) => {
+    const res = await requestJson<{ data: { backorders: BackorderRecord[] } }>(
+      `/api/v1/backorders?onlyOpen=${onlyOpen ? "true" : "false"}`,
+    );
+    return res.data.backorders;
+  },
+
+  closeBackorder: async (backorderId: string, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: BackorderRecord }>(
+      `/api/v1/backorders/${encodeURIComponent(backorderId)}/close`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  addOrderParcels: async (
+    orderId: string,
+    parcels: { carrierName: string; trackingNo: string; packedItemsSummary?: string; remark?: string }[],
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: { parcels: ParcelRecord[] } }>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}/parcels`,
+      {
+        method: "POST",
+        body: JSON.stringify({ parcels }),
+        actor,
+      },
+    );
+    return res.data.parcels;
+  },
+
+  listOrderParcels: async (orderId: string) => {
+    const res = await requestJson<{ data: { parcels: ParcelRecord[] } }>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}/parcels`,
+    );
+    return res.data.parcels;
+  },
+
+  deleteParcel: async (parcelId: string) => {
+    await requestJson(`/api/v1/parcels/${encodeURIComponent(parcelId)}`, { method: "DELETE" });
+  },
+
+  lookupTracking: async (trackingNo: string) => {
+    const res = await requestJson<{
+      data: {
+        query: string;
+        count: number;
+        matches: {
+          parcel: ParcelRecord;
+          salesOrder: { id: string; customerName: string; orderDate: string; externalPoNo: string } | null;
+        }[];
+      };
+    }>(`/api/v1/tracking/lookup?trackingNo=${encodeURIComponent(trackingNo)}`);
+    return res.data;
+  },
+
+  createAfterSales: async (
+    orderId: string,
+    payload: {
+      recordType: "free_reship" | "sales_return";
+      productId: string;
+      quantity: string;
+      reason: string;
+      carrierName?: string;
+      trackingNo?: string;
+    },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: AfterSalesRecord }>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}/after-sales`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  listAfterSales: async (salesOrderId?: string) => {
+    const qs = salesOrderId ? `?salesOrderId=${encodeURIComponent(salesOrderId)}` : "";
+    const res = await requestJson<{ data: { records: AfterSalesRecord[] } }>(`/api/v1/after-sales${qs}`);
+    return res.data.records;
+  },
+
+  askOperationalQA: async (question: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: OperationalQAResponse }>("/api/v1/chat/qa", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+      actor,
+    });
     return res.data;
   },
 };

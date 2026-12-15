@@ -357,3 +357,79 @@ export interface AmendmentPreview {
   removed: { productId: string; bilingualName: string; oldQty: string; shippedQty: string; uom: string }[];
   blocked: { productId: string; bilingualName: string; code: string; message: string }[];
 }
+
+export interface BackorderRecord {
+  id: string;
+  salesOrderId: string;
+  orderDate: string;
+  customerId: string;
+  customerName: string;
+  productId: string;
+  productName: string;
+  englishName: string;
+  specification: string;
+  uom: string;
+  orderedQty: string;
+  shippedQty: string;
+  backorderQty: string;
+  cancelledQty: string;
+  status: string;
+  shortageReason: string;
+  expectedReshipDate: string;
+  linkedPoId: string;
+}
+
+export interface ShipmentRecord {
+  id: string;
+  salesOrderId: string;
+  batchNo: number;
+  shipmentType: string;
+  shipDate: string;
+  operator: string;
+  items: {
+    productId: string;
+    productName: string;
+    englishName?: string;
+    uom: string;
+    orderedQty: string;
+    shipQty: string;
+    totalShippedQty: string;
+    remainingQty: string;
+  }[];
+  remark: string;
+}
+
+export interface ParcelRecord {
+  id: string;
+  salesOrderId: string;
+  shipmentId: string;
+  carrierName: string;
+  trackingNo: string;
+  parcelSeq: string;
+  packedItemsSummary: string;
+  shippingFee: string;
+  shippedAt: string;
+  remark: string;
+}
+
+export interface AfterSalesRecord {
+  id: string;
+  salesOrderId: string;
+  recordType: string;
+  productId: string;
+  productName: string;
+  quantity: string;
+  uom: string;
+  reason: string;
+  carrierName: string;
+  trackingNo: string;
+  operator: string;
+  createdAt: string;
+}
+
+export interface OperationalQAResponse {
+  intent: string;
+  toolUsed: string;
+  answer: string;
+  records: Record<string, unknown>[];
+}

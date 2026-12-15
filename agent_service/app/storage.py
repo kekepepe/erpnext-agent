@@ -177,6 +177,78 @@ class AgentStore:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS sales_order_backorders (
+                    id TEXT PRIMARY KEY,
+                    sales_order_id TEXT NOT NULL,
+                    order_date TEXT NOT NULL,
+                    customer_id TEXT NOT NULL,
+                    customer_name TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    product_name TEXT NOT NULL,
+                    english_name TEXT NOT NULL DEFAULT '',
+                    specification TEXT NOT NULL DEFAULT '',
+                    uom TEXT NOT NULL DEFAULT '件',
+                    ordered_qty TEXT NOT NULL,
+                    shipped_qty TEXT NOT NULL DEFAULT '0',
+                    backorder_qty TEXT NOT NULL,
+                    cancelled_qty TEXT NOT NULL DEFAULT '0',
+                    status TEXT NOT NULL DEFAULT 'waiting_restock',
+                    shortage_reason TEXT NOT NULL DEFAULT '仓库现货不足，准备后续补货再发',
+                    expected_reship_date TEXT NOT NULL DEFAULT '',
+                    linked_po_id TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(sales_order_id, product_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS order_shipments (
+                    id TEXT PRIMARY KEY,
+                    sales_order_id TEXT NOT NULL,
+                    batch_no INTEGER NOT NULL DEFAULT 1,
+                    shipment_type TEXT NOT NULL DEFAULT 'partial_initial',
+                    ship_date TEXT NOT NULL,
+                    operator TEXT NOT NULL,
+                    items_json TEXT NOT NULL,
+                    packing_list_xlsx_path TEXT NOT NULL DEFAULT '',
+                    packing_list_pdf_path TEXT NOT NULL DEFAULT '',
+                    remark TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS shipment_parcels (
+                    id TEXT PRIMARY KEY,
+                    sales_order_id TEXT NOT NULL,
+                    shipment_id TEXT NOT NULL DEFAULT '',
+                    carrier_name TEXT NOT NULL,
+                    tracking_no TEXT NOT NULL,
+                    parcel_seq TEXT NOT NULL DEFAULT '1/1',
+                    packed_items_summary TEXT NOT NULL DEFAULT '',
+                    shipping_fee TEXT NOT NULL DEFAULT '0.00',
+                    shipped_at TEXT NOT NULL,
+                    remark TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_shipment_parcels_tracking ON shipment_parcels(tracking_no);
+                CREATE INDEX IF NOT EXISTS idx_shipment_parcels_so ON shipment_parcels(sales_order_id);
+
+                CREATE TABLE IF NOT EXISTS after_sales_records (
+                    id TEXT PRIMARY KEY,
+                    sales_order_id TEXT NOT NULL,
+                    original_shipment_id TEXT NOT NULL DEFAULT '',
+                    record_type TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    product_name TEXT NOT NULL,
+                    quantity TEXT NOT NULL,
+                    uom TEXT NOT NULL DEFAULT '件',
+                    reason TEXT NOT NULL DEFAULT '',
+                    carrier_name TEXT NOT NULL DEFAULT '',
+                    tracking_no TEXT NOT NULL DEFAULT '',
+                    operator TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -928,4 +1000,308 @@ class AgentStore:
             "rejectReason": row["reject_reason"],
             "amendmentHistory": json.loads(row["amendment_history_json"]),
             "updatedAt": row["updated_at"],
+        }
+
+    # --- Batch 4: Backorder Pool, Shipments, Multi-Tracking Parcels & After-Sales ---
+
+    def upsert_backorder(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT id, created_at FROM sales_order_backorders WHERE sales_order_id = ? AND product_id = ? LIMIT 1",
+                (rec["salesOrderId"], rec["productId"]),
+            ).fetchone()
+            bid = existing["id"] if existing else rec["id"]
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO sales_order_backorders (
+                    id, sales_order_id, order_date, customer_id, customer_name,
+                    product_id, product_name, english_name, specification, uom,
+                    ordered_qty, shipped_qty, backorder_qty, cancelled_qty,
+                    status, shortage_reason, expected_reship_date, linked_po_id,
+                    updated_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    bid,
+                    rec["salesOrderId"],
+                    rec["orderDate"],
+                    rec["customerId"],
+                    rec["customerName"],
+                    rec["productId"],
+                    rec["productName"],
+                    rec.get("englishName", ""),
+                    rec.get("specification", ""),
+                    rec.get("uom", "件"),
+                    str(rec["orderedQty"]),
+                    str(rec.get("shippedQty", "0")),
+                    str(rec["backorderQty"]),
+                    str(rec.get("cancelledQty", "0")),
+                    rec.get("status", "waiting_restock"),
+                    rec.get("shortageReason", "仓库现货不足，准备后续补货再发"),
+                    rec.get("expectedReshipDate", ""),
+                    rec.get("linkedPoId", ""),
+                    rec.get("updatedBy", ""),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM sales_order_backorders WHERE id = ?", (bid,)).fetchone()
+        return self._backorder_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_backorder(self, backorder_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM sales_order_backorders WHERE id = ? LIMIT 1", (backorder_id,)).fetchone()
+        return self._backorder_row_to_dict(row) if row else None
+
+    def query_backorders(
+        self,
+        *,
+        sales_order_id: str | None = None,
+        customer_id: str | None = None,
+        order_date: str | None = None,
+        month_day: str | None = None,
+        product_id: str | None = None,
+        only_open: bool = False,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses = ["1=1"]
+        params: list[Any] = []
+        if sales_order_id:
+            clauses.append("sales_order_id = ?")
+            params.append(sales_order_id)
+        if customer_id:
+            clauses.append("(customer_id = ? OR customer_name LIKE ?)")
+            params.extend([customer_id, f"%{customer_id}%"])
+        if order_date:
+            clauses.append("order_date = ?")
+            params.append(order_date)
+        if month_day:
+            clauses.append("order_date LIKE ?")
+            params.append(f"%-{month_day}")
+        if product_id:
+            clauses.append("product_id = ?")
+            params.append(product_id)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        if only_open:
+            clauses.append("status IN ('waiting_restock', 'po_in_transit', 'ready_to_reship')")
+
+        sql = f"SELECT * FROM sales_order_backorders WHERE {' AND '.join(clauses)} ORDER BY order_date DESC, updated_at DESC"
+        with self._connect() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        return [self._backorder_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _backorder_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "salesOrderId": row["sales_order_id"],
+            "orderDate": row["order_date"],
+            "customerId": row["customer_id"],
+            "customerName": row["customer_name"],
+            "productId": row["product_id"],
+            "productName": row["product_name"],
+            "englishName": row["english_name"],
+            "specification": row["specification"],
+            "uom": row["uom"],
+            "orderedQty": row["ordered_qty"],
+            "shippedQty": row["shipped_qty"],
+            "backorderQty": row["backorder_qty"],
+            "cancelledQty": row["cancelled_qty"],
+            "status": row["status"],
+            "shortageReason": row["shortage_reason"],
+            "expectedReshipDate": row["expected_reship_date"],
+            "linkedPoId": row["linked_po_id"],
+            "updatedBy": row["updated_by"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_shipment(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO order_shipments (
+                    id, sales_order_id, batch_no, shipment_type, ship_date, operator,
+                    items_json, packing_list_xlsx_path, packing_list_pdf_path, remark, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["salesOrderId"],
+                    int(rec.get("batchNo", 1)),
+                    rec.get("shipmentType", "partial_initial"),
+                    rec["shipDate"],
+                    rec["operator"],
+                    json.dumps(rec.get("items", []), ensure_ascii=False),
+                    rec.get("packingListXlsxPath", ""),
+                    rec.get("packingListPdfPath", ""),
+                    rec.get("remark", ""),
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM order_shipments WHERE id = ?", (rec["id"],)).fetchone()
+        return self._shipment_row_to_dict(row)  # type: ignore[arg-type]
+
+    def list_shipments(self, sales_order_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if sales_order_id:
+                rows = conn.execute(
+                    "SELECT * FROM order_shipments WHERE sales_order_id = ? ORDER BY batch_no ASC, created_at ASC",
+                    (sales_order_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM order_shipments ORDER BY created_at DESC LIMIT 100").fetchall()
+        return [self._shipment_row_to_dict(r) for r in rows]
+
+    def get_shipment(self, shipment_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM order_shipments WHERE id = ? LIMIT 1", (shipment_id,)).fetchone()
+        return self._shipment_row_to_dict(row) if row else None
+
+    @staticmethod
+    def _shipment_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "salesOrderId": row["sales_order_id"],
+            "batchNo": int(row["batch_no"]),
+            "shipmentType": row["shipment_type"],
+            "shipDate": row["ship_date"],
+            "operator": row["operator"],
+            "items": json.loads(row["items_json"]),
+            "packingListXlsxPath": row["packing_list_xlsx_path"],
+            "packingListPdfPath": row["packing_list_pdf_path"],
+            "remark": row["remark"],
+            "createdAt": row["created_at"],
+        }
+
+    def add_parcel(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO shipment_parcels (
+                    id, sales_order_id, shipment_id, carrier_name, tracking_no,
+                    parcel_seq, packed_items_summary, shipping_fee, shipped_at,
+                    remark, created_by, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["salesOrderId"],
+                    rec.get("shipmentId", ""),
+                    rec["carrierName"],
+                    rec["trackingNo"].strip(),
+                    rec.get("parcelSeq", "1/1"),
+                    rec.get("packedItemsSummary", ""),
+                    str(rec.get("shippingFee", "0.00")),
+                    rec.get("shippedAt", now[:10]),
+                    rec.get("remark", ""),
+                    rec.get("createdBy", ""),
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM shipment_parcels WHERE id = ?", (rec["id"],)).fetchone()
+        return self._parcel_row_to_dict(row)  # type: ignore[arg-type]
+
+    def list_parcels(self, *, sales_order_id: str | None = None, tracking_no: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if tracking_no:
+                needle = tracking_no.strip()
+                rows = conn.execute(
+                    "SELECT * FROM shipment_parcels WHERE UPPER(tracking_no) = UPPER(?) OR tracking_no LIKE ? ORDER BY created_at DESC",
+                    (needle, f"%{needle}%"),
+                ).fetchall()
+            elif sales_order_id:
+                rows = conn.execute(
+                    "SELECT * FROM shipment_parcels WHERE sales_order_id = ? ORDER BY created_at ASC",
+                    (sales_order_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM shipment_parcels ORDER BY created_at DESC LIMIT 100").fetchall()
+        return [self._parcel_row_to_dict(r) for r in rows]
+
+    def delete_parcel(self, parcel_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM shipment_parcels WHERE id = ?", (parcel_id,))
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _parcel_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "salesOrderId": row["sales_order_id"],
+            "shipmentId": row["shipment_id"],
+            "carrierName": row["carrier_name"],
+            "trackingNo": row["tracking_no"],
+            "parcelSeq": row["parcel_seq"],
+            "packedItemsSummary": row["packed_items_summary"],
+            "shippingFee": row["shipping_fee"],
+            "shippedAt": row["shipped_at"],
+            "remark": row["remark"],
+            "createdBy": row["created_by"],
+            "createdAt": row["created_at"],
+        }
+
+    def add_after_sales_record(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO after_sales_records (
+                    id, sales_order_id, original_shipment_id, record_type,
+                    product_id, product_name, quantity, uom, reason,
+                    carrier_name, tracking_no, operator, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["salesOrderId"],
+                    rec.get("originalShipmentId", ""),
+                    rec["recordType"],
+                    rec["productId"],
+                    rec["productName"],
+                    str(rec["quantity"]),
+                    rec.get("uom", "件"),
+                    rec.get("reason", ""),
+                    rec.get("carrierName", ""),
+                    rec.get("trackingNo", ""),
+                    rec["operator"],
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM after_sales_records WHERE id = ?", (rec["id"],)).fetchone()
+        return self._after_sales_row_to_dict(row)  # type: ignore[arg-type]
+
+    def list_after_sales_records(self, sales_order_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if sales_order_id:
+                rows = conn.execute(
+                    "SELECT * FROM after_sales_records WHERE sales_order_id = ? ORDER BY created_at DESC",
+                    (sales_order_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM after_sales_records ORDER BY created_at DESC LIMIT 100").fetchall()
+        return [self._after_sales_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _after_sales_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "salesOrderId": row["sales_order_id"],
+            "originalShipmentId": row["original_shipment_id"],
+            "recordType": row["record_type"],
+            "productId": row["product_id"],
+            "productName": row["product_name"],
+            "quantity": row["quantity"],
+            "uom": row["uom"],
+            "reason": row["reason"],
+            "carrierName": row["carrier_name"],
+            "trackingNo": row["tracking_no"],
+            "operator": row["operator"],
+            "createdAt": row["created_at"],
         }

@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
-current_task: Batch 3 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 4 start
+current_task: Batch 4 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 5 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,18 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v1.0 Batch 4（分批发货 + 欠货补发池 + 一单多快递隔离 + 历史欠货精准问答）完成验收
+
+- **Batch 3 推送完成**：`1991a32904b909d0d0c2176a671e79d6442a7735` 已核验推送至 `origin/feat/agent-erp-v1`。
+- **分批发货、欠货补发池与随箱装箱单**：在 [storage.py](../agent_service/app/storage.py) 新增 `sales_order_backorders`、`order_shipments`、`shipment_parcels`、`after_sales_records` 四张独立台账表；在 [fulfillment_flow.py](../agent_service/app/workflows/fulfillment_flow.py) 实现一键按现货拆批发货（自动扣减合成库存、将缺货行连同原因和预计补发日写入欠货补发池、支持取消余量结案）与轻量售后 0 元补损/退货登记；新增 [packing_list.py](../agent_service/app/templates/packing_list.py) 生成同时列出「本批实发」与「原单尚欠待补发」的随箱装箱单（`.xlsx` + `.pdf`）。
+- **一单多快递独立关联（严禁印在销售单上）**：支持单笔销售单挂载多个不同快递公司与快递单号（表单或聊天录入）、按快递单号双向秒反查销售单/客户（`GET /api/v1/tracking/lookup`），并测试确认销售单导出 `.xlsx` 零快递单号泄露。
+- **Tier-R 零幻觉历史欠货对话精准问答**：新增 [qa_flow.py](../agent_service/app/workflows/qa_flow.py)（`POST /api/v1/chat/qa`），精准解析日期（如“12月3号”）、客户与单号，直接基于欠货池与物流台账回答“几月几号哪一笔有什么物品没发、准备后续再发”及快递反查，并支持聊天直接绑定多个快递单号。
+- **前端工作区落地**：新增 [FulfillmentBackorderPanel.tsx](../agent_web/src/components/FulfillmentBackorderPanel.tsx)（解锁侧栏 B4「欠货补发池与多快递」），整合精准问答对话、单号反查条、分批拆单与装箱单下载、欠货池管理和一单多快递/售后登记。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v1-batch.py --all` 退出码 0（Batch 1–4 全部 PASS；涵盖 [test_batch4.py](../agent_service/tests/test_batch4.py)、`npm run build` 0 报错、以及临时端口实跑端到端：12 月 3 日缺货单拆批 85 发 / 65 入欠货池 + 挂 3 个顺丰/德邦快递号 + 销售单模板零泄露 + 按单号反查订单 + 12 月 3 号欠货精准问答零幻觉命中）。
+  - 全量回归通过：`compileall`、74 项既有 Python 单测、6 项 Node i18n 单测、`git diff --check`、敏感信息扫描 0 命中。
+- **分支与下一步**：Batch 4 已提交至本地 `feat/agent-erp-v1`，待用户确认推送至 `origin/feat/agent-erp-v1` 后进入 **Batch 5（淘宝等采购截图转采购入库：本地 OCR + LLM 双轨、防重、算术平账、原图挂账 + 到货自动唤醒欠货补发）**。
 
 ### 2026-12-15 AI-Native ERP v1.0 Batch 3（多格式/纯英文客户来单 → 固定中英对照销售单 + 采购单同构 + 客户改单 Diff）完成验收
 

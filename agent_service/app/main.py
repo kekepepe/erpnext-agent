@@ -20,6 +20,13 @@ from .llm.gateway import BYOKGateway, LLMGatewayError
 from .llm.presets import PROVIDER_PRESETS, SUPPORTED_PROTOCOLS, SUPPORTED_PROVIDER_TYPES
 from .security import SecretVault, mask_api_key
 from .storage import AgentStore
+from .workflows.fulfillment_flow import (
+    add_parcels_flow,
+    close_backorder_remaining_flow,
+    create_after_sales_flow,
+    create_partial_shipment_flow,
+    lookup_tracking_flow,
+)
 from .workflows.order_flow import (
     apply_order_amendment_flow,
     confirm_order_flow,
@@ -30,6 +37,7 @@ from .workflows.order_flow import (
     submit_order_flow,
     update_order_draft_flow,
 )
+from .workflows.qa_flow import answer_operational_question
 from .workflows.quotation_flow import (
     apply_decision_option_flow,
     confirm_quotation_mode1_flow,
@@ -161,6 +169,7 @@ class ChatOrderRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000)
     partnerId: str | None = None
     externalPoNo: str = ""
+    transactionDate: str = ""
     approvalMode: int = Field(default=0, ge=0, le=3)
 
 
@@ -194,6 +203,49 @@ class OrderAmendmentRequest(BaseModel):
 
 class OrderShippedQtyRequest(BaseModel):
     shippedByProduct: dict[str, str]
+
+
+class ParcelInputItem(BaseModel):
+    carrierName: str = Field(..., min_length=1, max_length=60)
+    trackingNo: str = Field(..., min_length=2, max_length=80)
+    shipmentId: str = ""
+    parcelSeq: str = ""
+    packedItemsSummary: str = ""
+    shippingFee: str = "0.00"
+    shippedAt: str = ""
+    remark: str = ""
+
+
+class CreateShipmentRequest(BaseModel):
+    shipQuantities: dict[str, str] | None = None
+    autoSplitByStock: bool = True
+    shortageReason: str = "现货不足，准备后续补货再发"
+    expectedReshipDate: str = ""
+    parcels: list[ParcelInputItem] = Field(default_factory=list)
+    remark: str = ""
+
+
+class AddParcelsRequest(BaseModel):
+    shipmentId: str = ""
+    parcels: list[ParcelInputItem] = Field(..., min_length=1, max_length=30)
+
+
+class CloseBackorderRequest(BaseModel):
+    reason: str = "客户确认取消剩余未发数量"
+
+
+class AfterSalesCreateRequest(BaseModel):
+    recordType: str = Field(..., description="free_reship | sales_return")
+    productId: str = Field(..., min_length=1)
+    quantity: str = Field(..., min_length=1)
+    reason: str = ""
+    carrierName: str = ""
+    trackingNo: str = ""
+    originalShipmentId: str = ""
+
+
+class OperationalQARequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -860,6 +912,7 @@ def create_app(
                 partner_id_override=req.partnerId,
                 requested_approval_mode=mode_arg,
                 external_po_no_override=req.externalPoNo,
+                transaction_date_override=req.transactionDate,
             )
         except ErpAdapterError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
@@ -1103,6 +1156,180 @@ def create_app(
         if not path.exists():
             raise HTTPException(status_code=404, detail="原始来单附件不存在。")
         return FileResponse(path=str(path), filename=rec.get("sourceFilename") or path.name)
+
+    # --- Batch 4: Partial Shipments, Backorder Pool, Multi-Tracking Parcels, After-Sales & Tier-R Q&A ---
+
+    @app.post("/api/v1/orders/{order_id}/shipments")
+    def create_order_shipment(
+        order_id: str,
+        req: CreateShipmentRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = create_partial_shipment_flow(
+                sales_order_id=order_id,
+                ship_quantities=req.shipQuantities,
+                auto_split_by_stock=req.autoSplitByStock,
+                shortage_reason=req.shortageReason,
+                expected_reship_date=req.expectedReshipDate,
+                parcels=[p.model_dump() for p in req.parcels],
+                remark=req.remark,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/shipments")
+    def list_shipments(salesOrderId: str | None = None) -> dict[str, Any]:
+        return {"data": {"shipments": store.list_shipments(sales_order_id=salesOrderId)}}
+
+    @app.get("/api/v1/shipments/{shipment_id}/packing-list.xlsx")
+    def download_packing_list_xlsx(shipment_id: str):
+        shp = store.get_shipment(shipment_id)
+        if not shp or not shp.get("packingListXlsxPath"):
+            raise HTTPException(status_code=404, detail="分批装箱单 Excel 文件不存在。")
+        path = Path(shp["packingListXlsxPath"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="分批装箱单 Excel 文件不存在。")
+        return FileResponse(
+            path=str(path),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename=f"{shipment_id}_packing_list.xlsx",
+        )
+
+    @app.get("/api/v1/shipments/{shipment_id}/packing-list.pdf")
+    def download_packing_list_pdf(shipment_id: str):
+        shp = store.get_shipment(shipment_id)
+        if not shp or not shp.get("packingListPdfPath"):
+            raise HTTPException(status_code=404, detail="分批装箱单 PDF 文件不存在。")
+        path = Path(shp["packingListPdfPath"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="分批装箱单 PDF 文件不存在。")
+        return FileResponse(path=str(path), media_type="application/pdf", filename=f"{shipment_id}_packing_list.pdf")
+
+    @app.get("/api/v1/backorders")
+    def list_backorders(
+        salesOrderId: str | None = None,
+        customerId: str | None = None,
+        onlyOpen: bool = True,
+    ) -> dict[str, Any]:
+        rows = store.query_backorders(sales_order_id=salesOrderId, customer_id=customerId, only_open=onlyOpen)
+        return {"data": {"backorders": rows}}
+
+    @app.post("/api/v1/backorders/{backorder_id}/close")
+    def close_backorder(
+        backorder_id: str,
+        req: CloseBackorderRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = close_backorder_remaining_flow(
+                backorder_id=backorder_id,
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/parcels")
+    def add_order_parcels(
+        order_id: str,
+        req: AddParcelsRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            created = add_parcels_flow(
+                sales_order_id=order_id,
+                shipment_id=req.shipmentId,
+                parcels=[p.model_dump() for p in req.parcels],
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": {"parcels": created}}
+
+    @app.get("/api/v1/orders/{order_id}/parcels")
+    def list_order_parcels(order_id: str) -> dict[str, Any]:
+        return {"data": {"parcels": store.list_parcels(sales_order_id=order_id)}}
+
+    @app.delete("/api/v1/parcels/{parcel_id}")
+    def delete_parcel(parcel_id: str) -> dict[str, Any]:
+        if not store.delete_parcel(parcel_id):
+            raise HTTPException(status_code=404, detail="找不到该快递记录。")
+        return {"data": {"deleted": True, "id": parcel_id}}
+
+    @app.get("/api/v1/tracking/lookup")
+    def lookup_tracking(trackingNo: str) -> dict[str, Any]:
+        try:
+            data = lookup_tracking_flow(tracking_no=trackingNo, store=store)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/after-sales")
+    def create_after_sales(
+        order_id: str,
+        req: AfterSalesCreateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = create_after_sales_flow(
+                sales_order_id=order_id,
+                record_type=req.recordType,
+                product_id=req.productId,
+                quantity=req.quantity,
+                reason=req.reason,
+                carrier_name=req.carrierName,
+                tracking_no=req.trackingNo,
+                original_shipment_id=req.originalShipmentId,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/after-sales")
+    def list_after_sales(salesOrderId: str | None = None) -> dict[str, Any]:
+        return {"data": {"records": store.list_after_sales_records(sales_order_id=salesOrderId)}}
+
+    @app.post("/api/v1/chat/qa")
+    def chat_operational_qa(
+        req: OperationalQARequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = answer_operational_question(
+                question=req.question,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():

@@ -1098,6 +1098,16 @@ class SyntheticErpAdapter(ErpAdapter):
                 ln["remainingQty"] = _fmt_qty(qty - shipped)
         return dict(doc)
 
+    def adjust_product_stock(self, product_id: str, delta_stock_qty: Decimal) -> str:
+        """Adjust in-memory synthetic stock balance (negative on shipment, positive on restock receipt)."""
+        prod = next((p for p in self._products if p["id"] == product_id), None)
+        if not prod:
+            raise ErpAdapterError(404, "PRODUCT_NOT_FOUND", f"未找到商品：{product_id}")
+        cur = Decimal(str(prod.get("stockQty") or "0"))
+        nxt = max(Decimal("0"), cur + delta_stock_qty)
+        prod["stockQty"] = _fmt_qty(nxt)
+        return prod["stockQty"]
+
     def apply_order_amendment(
         self,
         *,

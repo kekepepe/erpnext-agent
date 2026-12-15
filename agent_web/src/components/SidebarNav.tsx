@@ -1,6 +1,6 @@
 import React from "react";
 
-export type WorkspaceTab = "quotation" | "orders" | "governance" | "models";
+export type WorkspaceTab = "quotation" | "orders" | "fulfillment" | "governance" | "models";
 
 interface SidebarNavProps {
   activeTab: WorkspaceTab;
@@ -12,7 +12,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ activeTab, onSelectTab }
     <aside className="sidebar">
       <div className="sidebar-brand">
         <h1>AI-Native ERP</h1>
-        <p>v1.0 Batch 3 · 中英订单与改单Diff</p>
+        <p>v1.0 Batch 4 · 欠货补发与多快递</p>
       </div>
 
       <div>
@@ -31,6 +31,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ activeTab, onSelectTab }
           >
             <span>中英销售单与采购单</span>
             <span className="nav-tag">B3</span>
+          </button>
+          <button
+            className={`nav-item ${activeTab === "fulfillment" ? "active" : ""}`}
+            onClick={() => onSelectTab("fulfillment")}
+          >
+            <span>欠货补发池与多快递</span>
+            <span className="nav-tag">B4</span>
           </button>
           <button
             className={`nav-item ${activeTab === "governance" ? "active" : ""}`}
@@ -52,10 +59,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ activeTab, onSelectTab }
       <div>
         <div className="nav-group-label">后续切片（已锁定路线）</div>
         <div className="nav-list">
-          <button className="nav-item" disabled>
-            <span>欠货补发池与多快递</span>
-            <span className="nav-tag">B4</span>
-          </button>
           <button className="nav-item" disabled>
             <span>淘宝截图转采购入库</span>
             <span className="nav-tag">B5</span>

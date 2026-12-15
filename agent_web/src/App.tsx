@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api/client";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
+import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
 import { QuotationArtifactCard } from "./components/QuotationArtifactCard";
@@ -309,6 +310,8 @@ export default function App() {
           </main>
         ) : tab === "orders" ? (
           <OrdersWorkbenchPanel />
+        ) : tab === "fulfillment" ? (
+          <FulfillmentBackorderPanel />
         ) : tab === "governance" ? (
           <main className="workspace-single">
             <ApprovalGovernancePanel

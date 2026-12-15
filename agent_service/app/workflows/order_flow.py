@@ -150,6 +150,7 @@ def create_order_flow(
     partner_id_override: str | None = None,
     requested_approval_mode: int | None = None,
     external_po_no_override: str = "",
+    transaction_date_override: str = "",
     file_name: str = "",
     file_bytes: bytes | None = None,
 ) -> dict[str, Any]:
@@ -341,7 +342,7 @@ def create_order_flow(
         "companyId": options["defaults"]["companyId"],
         "partnerId": partner_id,
         "externalPoNo": external_po_no,
-        "transactionDate": options["defaults"]["transactionDate"],
+        "transactionDate": transaction_date_override.strip() or options["defaults"]["transactionDate"],
         "deliveryDate": delivery_date,
         "currency": currency,
         "lines": matched_lines,

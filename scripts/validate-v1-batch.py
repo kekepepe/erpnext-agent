@@ -360,10 +360,122 @@ def validate_batch_3() -> None:
     print("=== Batch 3 验收门禁全部通过（PASS） ===")
 
 
+def validate_batch_4() -> None:
+    print("=== Batch 4 验收门禁：分批发货 + 欠货补发池 + 一单多快递(隔离打印) + 历史欠货精准问答 ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_batch4.py"], env=env, label="Agent Service Batch 4 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 Batch 4 编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-b4-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("Batch 4 agent_service 启动超时。")
+
+            # 1. Create SO dated 2026-12-03 with wrench qty 150 > stock 85
+            so_r = httpx.post(
+                f"{base_url}/api/v1/orders/chat",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk", "Idempotency-Key": "gate-b4-so"},
+                json={
+                    "orderType": "sales_order",
+                    "partnerId": "CUST-A",
+                    "transactionDate": "2026-12-03",
+                    "message": "客户A下单 200件 M8x30内六角螺栓，150把 14mm梅花扳手",
+                },
+                timeout=10.0,
+            )
+            if so_r.status_code != 200:
+                raise RuntimeError(f"Batch 4 创建销售单失败：{so_r.status_code}")
+            so_id = so_r.json()["data"]["erpOrderId"]
+
+            # 2. Split ship + attach 3 tracking numbers across 2 carriers
+            shp_r = httpx.post(
+                f"{base_url}/api/v1/orders/{so_id}/shipments",
+                headers={"X-Operator": "wh_clerk_01", "X-Role": "warehouse_clerk"},
+                json={
+                    "autoSplitByStock": True,
+                    "shortageReason": "库存不足，剩余65把准备后续补货再发",
+                    "expectedReshipDate": "2026-12-20",
+                    "parcels": [
+                        {"carrierName": "顺丰速运", "trackingNo": "SF90001"},
+                        {"carrierName": "顺丰速运", "trackingNo": "SF90002"},
+                        {"carrierName": "德邦快递", "trackingNo": "DB90003"},
+                    ],
+                },
+                timeout=10.0,
+            )
+            if shp_r.status_code != 200:
+                raise RuntimeError(f"分批发货失败：{shp_r.status_code} {shp_r.text}")
+
+            # 3. Verify zero courier tracking leak on Sales Order Excel template
+            so_xlsx = httpx.get(f"{base_url}/api/v1/orders/{so_id}/export.xlsx", timeout=10.0)
+            p_so = Path(tmpdir) / "so.xlsx"
+            p_so.write_bytes(so_xlsx.content)
+            wb = openpyxl.load_workbook(str(p_so))
+            so_text = "\n".join(str(c.value or "") for row in wb.active.iter_rows() for c in row)
+            if any(trk in so_text for trk in ("SF90001", "SF90002", "DB90003")):
+                raise RuntimeError("销售单固定模板泄露了快递单号！")
+
+            # 4. Reverse lookup tracking -> SO
+            rev = httpx.get(f"{base_url}/api/v1/tracking/lookup?trackingNo=DB90003", timeout=10.0)
+            if rev.status_code != 200 or rev.json()["data"]["matches"][0]["salesOrder"]["id"] != so_id:
+                raise RuntimeError("按快递单号反查销售单失败！")
+
+            # 5. Natural language Q&A on dated unshipped backorder
+            qa = httpx.post(
+                f"{base_url}/api/v1/chat/qa",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                json={"question": "12月3号客户A那一笔里面有什么物品当时是没发货的，是准备后续再发货的？"},
+                timeout=10.0,
+            )
+            if qa.status_code != 200:
+                raise RuntimeError(f"精准问答接口失败：{qa.status_code}")
+            qdata = qa.json()["data"]
+            if not qdata["records"] or qdata["records"][0]["backorderQty"] != "65" or "HW-WRENCH-14" != qdata["records"][0]["productId"]:
+                raise RuntimeError(f"历史欠货问答结果不准确：{qdata}")
+            print(f"[OK] Batch 4 实跑端到端链路通过：{so_id}（欠货65把入池 + 3快递号隔离打印 + 反查订单 + 12月3号欠货零幻觉问答）")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== Batch 4 验收门禁全部通过（PASS） ===")
+
+
 BATCH_RUNNERS = {
     1: validate_batch_1,
     2: validate_batch_2,
     3: validate_batch_3,
+    4: validate_batch_4,
 }
 
 
