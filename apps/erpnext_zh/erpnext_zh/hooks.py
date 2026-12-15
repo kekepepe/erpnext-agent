@@ -17,10 +17,10 @@ app_email = "localization@example.invalid"
 app_license = "MIT"
 required_apps = ["erpnext"]
 boot_session = "erpnext_zh.boot.localize_titles"
-app_include_js = [_asset("js/" + name + ".js") for name in ["presentation", "form_display", "workbench", "workbench_data_tools", "workbench_form", "trade_forms"]]
+app_include_js = [_asset("js/" + name + ".js") for name in ["presentation", "form_display", "workbench", "workbench_data_tools", "workbench_form", "trade_forms", "copilot_embed"]]
 jinja = {"methods": ["erpnext_zh.printing.chinese_money", "erpnext_zh.printing.business_title"]}
 
-app_include_css = [_asset("css/workbench.css")]
+app_include_css = [_asset("css/" + name + ".css") for name in ["workbench", "erp_v2_theme"]]
 
 website_route_rules = [
     {"from_route": "/statement-invoice", "to_route": "statement_invoice"},

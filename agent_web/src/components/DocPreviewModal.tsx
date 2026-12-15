@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { apiClient } from "../api/client";
+import { apiClient, resolveApiUrl } from "../api/client";
 import { useSession } from "../state/session";
 import type { DocLinkRef, DocumentFilePreviewData, DocumentFilesBundle } from "../types/api";
 
@@ -97,10 +97,10 @@ export const DocPreviewModal: React.FC<DocPreviewModalProps> = ({ target, onClos
   const activeFile = bundle?.files.find((f) => f.fileKey === activeKey) || null;
   const authQs = `operator=${encodeURIComponent(actor.operator)}&role=${encodeURIComponent(actor.role)}`;
   const streamSrc = activeFile
-    ? `${activeFile.streamUrl}${activeFile.streamUrl.includes("?") ? "&" : "?"}${authQs}`
+    ? resolveApiUrl(`${activeFile.streamUrl}${activeFile.streamUrl.includes("?") ? "&" : "?"}${authQs}`)
     : "";
   const downloadSrc = activeFile
-    ? `${activeFile.downloadUrl}${activeFile.downloadUrl.includes("?") ? "&" : "?"}${authQs}`
+    ? resolveApiUrl(`${activeFile.downloadUrl}${activeFile.downloadUrl.includes("?") ? "&" : "?"}${authQs}`)
     : "";
 
   const activeSheet = previewData?.sheets?.[sheetIdx] || previewData?.sheets?.[0];

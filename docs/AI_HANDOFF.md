@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2-Batch 1 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 2 start
+current_task: v2-Batch 2 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 3 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,21 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v2.0 Batch 2（全站统一现代 UI 换肤 + ERPNext 左侧下栏直嵌 AI 中枢 + 常驻悬浮助手与真实 Session 鉴权）完成验收
+
+- **v2-Batch 1 推送完成**：`4af103022c13b982ec21ab9d9b745d1efccdc0d0` 已推送并核验一致至 `origin/feat/agent-erp-v2`。
+- **ERPNext 全站无侵入现代 UI 换肤与左侧下栏直嵌融合**：新增 [erp_v2_theme.css](../apps/erpnext_zh/erpnext_zh/public/css/erp_v2_theme.css) 与 [copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js) 并注册至 [hooks.py](../apps/erpnext_zh/erpnext_zh/hooks.py)（零修改 `workbench.js` 既有改动，保留 `hardware-workbench-off=1` 一键回退原版开关）：
+  - 共享深岩蓝侧栏 `#0f172a`、浅灰画布 `#f4f6f9`、圆角卡片、品牌蓝 `#1d4ed8` 规范，统一改造 ERPNext 顶栏、左侧栏、列表页、单据表单与状态徽标；
+  - 在 ERPNext 左侧栏底部自动挂载「智能助手中枢」专区，点击「★ 智能对话中枢」直接无刷新同源展开嵌入态 AI 对话中枢（`/agent-app/?embed=main`）；浏览其他传统 ERP 页时右下角常驻悬浮助手与右侧滑出抽屉（`/agent-app/?embed=drawer`），通过 `postMessage` 实时同步当前页面上下文（`erp:context`）并支持页面导航桥接（`erp:navigate` / `erp:open_doc`）。
+- **真实 Frappe Session 鉴权与 Nginx 同源反向代理**：
+  - 在 [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 新增 `GET /api/business/v1/whoami`（[test_business_api.py](../scripts/test_business_api.py) 同步补测），在 [frappe.conf.template](../phase0/runtime/frappe.conf.template) 新增同源 `/agent-api/` 与 `/agent-app/` 代理并透传 `Cookie`；
+  - 新增 [auth.py](../agent_service/app/auth.py)（`SessionAuthResolver`）与 `GET /api/v2/auth/whoami`，检测到 ERPNext 真实 `sid` Cookie 时强制向 ERPNext 校验真实登录用户与角色，完全忽略前端伪造的 `X-Role`/`X-Operator`；前端 [TopStatusBar.tsx](../agent_web/src/components/TopStatusBar.tsx)、[FloatingDrawerView.tsx](../agent_web/src/components/FloatingDrawerView.tsx) 与 [App.tsx](../agent_web/src/App.tsx) 在真实会话态下自动隐藏演练身份下拉框并支持 `?embed=main` / `?embed=drawer` / 独立悬浮抽屉。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all` 退出码 0（`v2-Batch 1`、`v2-Batch 2` 全绿，含 `node --check copilot_embed.js`、[test_v2_batch2.py](../agent_service/tests/test_v2_batch2.py) 真实会话防伪造与主题/代理契约校验、`npm run build` 0 报错及实时 HTTP 烟测）。
+  - 全量回归通过：v1.0 `Batch 1–6` 全绿、`compileall`、74/74 既有 Python 单测、6/6 Node i18n 单测、`git diff --check`。
+  - 未验证项：本机 Docker 未运行，ERPNext 8080 实站视觉渲染待启动 `./scripts/phase0-workbench-start.sh` 后实机核对。
+- **分支与下一步**：v2-Batch 2 已提交至本地 `feat/agent-erp-v2`，待用户确认推送后进入 **v2-Batch 3（系统内置独立虚拟鼠标 Ghost Cursor + 背后 ERP 实时联动执行引擎）**。
 
 ### 2026-12-15 AI-Native ERP v2.0 Batch 1（单入口对话动态画布 + 全站订单号超链接内置 Word/PDF/Excel/图片离线预览）完成验收
 

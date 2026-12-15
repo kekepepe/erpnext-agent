@@ -47,6 +47,7 @@ api, _STUB_FRAPPE = load_business_api()
 
 class BusinessApiUnitTests(unittest.TestCase):
     def test_parse_route_handles_valid_and_invalid_paths(self):
+        self.assertEqual(api.parse_route("whoami"), ("whoami", None))
         self.assertEqual(api.parse_route("entry-options"), ("entry_options", None))
         self.assertEqual(api.parse_route("/entry-options/"), ("entry_options", None))
         self.assertEqual(api.parse_route("source-orders"), ("source_orders", None))

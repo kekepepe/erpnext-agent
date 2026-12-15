@@ -4,6 +4,7 @@ import { AlertCenterPanel } from "./components/AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
 import { DocPreviewModal } from "./components/DocPreviewModal";
+import { FloatingDrawerView } from "./components/FloatingDrawerView";
 import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
@@ -15,19 +16,33 @@ import { UnifiedCommandCenter } from "./components/UnifiedCommandCenter";
 import { useSession } from "./state/session";
 import { formatOperatorName } from "./utils/zhLabels";
 import type {
+  AuthWhoAmI,
   ChatQuotationResult,
   CustomerOption,
   DocLinkRef,
+  ErpPageContext,
   HealthResponse,
   ProductOption,
   QuotationRecordSummary,
   UnmatchedInquiryItem,
 } from "./types/api";
 
+function detectEmbedMode(): "none" | "main" | "drawer" {
+  if (typeof window === "undefined") return "none";
+  const raw = (new URLSearchParams(window.location.search).get("embed") || "").toLowerCase();
+  if (raw === "main" || raw === "1") return "main";
+  if (raw === "drawer") return "drawer";
+  return "none";
+}
+
 export default function App() {
   const { actor } = useSession();
+  const embedMode = detectEmbedMode();
   const [tab, setTab] = useState<WorkspaceTab>("command");
   const [previewDoc, setPreviewDoc] = useState<DocLinkRef | null>(null);
+  const [authInfo, setAuthInfo] = useState<AuthWhoAmI | null>(null);
+  const [erpContext, setErpContext] = useState<ErpPageContext | null>(null);
+  const [localDrawerOpen, setLocalDrawerOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [products, setProducts] = useState<ProductOption[]>([]);
@@ -48,12 +63,14 @@ export default function App() {
 
   const refreshState = useCallback(async () => {
     try {
-      const [h, list, opts] = await Promise.all([
+      const [h, who, list, opts] = await Promise.all([
         apiClient.getHealth(),
+        apiClient.getAuthWhoAmI(actor).catch(() => null),
         apiClient.listQuotations(),
         apiClient.getQuotationOptions(actor),
       ]);
       setHealth(h);
+      if (who) setAuthInfo(who);
       setHistory(list);
       setCustomers(opts.customers);
       setProducts(opts.products);
@@ -65,6 +82,23 @@ export default function App() {
   useEffect(() => {
     void refreshState();
   }, [refreshState]);
+
+  useEffect(() => {
+    if (embedMode === "none") return;
+    const onMsg = (evt: MessageEvent) => {
+      if (evt.origin !== window.location.origin) return;
+      if (evt.data && evt.data.type === "erp:context" && evt.data.data) {
+        setErpContext(evt.data.data as ErpPageContext);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    try {
+      window.parent?.postMessage({ type: "erp:get_context" }, window.location.origin);
+    } catch {
+      // Ignore standalone cross-origin
+    }
+    return () => window.removeEventListener("message", onMsg);
+  }, [embedMode]);
 
   const handleSendChat = async (text: string, approvalMode: number) => {
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", content: text }]);
@@ -282,16 +316,43 @@ export default function App() {
     await refreshState();
   };
 
+  if (embedMode === "drawer") {
+    return (
+      <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+        <FloatingDrawerView
+          authInfo={authInfo}
+          erpContext={erpContext}
+          onPreviewDoc={setPreviewDoc}
+          onExpandToMain={() => {
+            try {
+              window.parent?.postMessage({ type: "erp:expand_main" }, window.location.origin);
+            } catch {
+              setTab("command");
+            }
+          }}
+        />
+        <DocPreviewModal target={previewDoc} onClose={() => setPreviewDoc(null)} />
+      </div>
+    );
+  }
+
   return (
-    <div className="app-shell">
-      <SidebarNav
-        activeTab={tab}
-        onSelectTab={setTab}
-        alertBadgeCount={health?.alertSummary?.badgeTotal ?? 0}
-      />
+    <div
+      className="app-shell"
+      style={embedMode === "main" ? { gridTemplateColumns: "1fr" } : undefined}
+    >
+      {embedMode !== "main" && (
+        <SidebarNav
+          activeTab={tab}
+          onSelectTab={setTab}
+          alertBadgeCount={health?.alertSummary?.badgeTotal ?? 0}
+        />
+      )}
       <div className="main-column">
         <TopStatusBar
           health={health}
+          authInfo={authInfo}
+          erpContext={erpContext}
           onOpenModels={() => setTab("models")}
           onOpenGovernance={() => setTab("governance")}
           onOpenAlerts={() => setTab("alerts")}
@@ -368,6 +429,69 @@ export default function App() {
           </main>
         )}
       </div>
+      {/* Standalone floating assistant launcher when viewing individual business tabs */}
+      {embedMode === "none" && tab !== "command" && !localDrawerOpen && (
+        <button
+          type="button"
+          className="btn primary"
+          style={{
+            position: "fixed",
+            right: 22,
+            bottom: 22,
+            zIndex: 900,
+            borderRadius: 99,
+            padding: "10px 18px",
+            boxShadow: "0 10px 24px rgba(29, 78, 216, 0.32)",
+          }}
+          onClick={() => setLocalDrawerOpen(true)}
+        >
+          ✦ 悬浮智能助手
+        </button>
+      )}
+      {embedMode === "none" && localDrawerOpen && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: "min(500px, 94vw)",
+            zIndex: 950,
+            background: "#fff",
+            borderLeft: "1px solid var(--border-subtle)",
+            boxShadow: "-10px 0 32px rgba(15, 23, 42, 0.18)",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <div
+            style={{
+              padding: "10px 14px",
+              background: "var(--bg-sidebar)",
+              color: "#fff",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <strong>✦ 常驻悬浮智能助手</strong>
+            <button type="button" className="btn" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setLocalDrawerOpen(false)}>
+              收起
+            </button>
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <FloatingDrawerView
+              authInfo={authInfo}
+              erpContext={erpContext}
+              onPreviewDoc={setPreviewDoc}
+              onExpandToMain={() => {
+                setLocalDrawerOpen(false);
+                setTab("command");
+              }}
+            />
+          </div>
+        </div>
+      )}
       <DocPreviewModal target={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );

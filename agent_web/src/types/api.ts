@@ -649,3 +649,26 @@ export interface DocumentFilePreviewData extends DocumentFileEntry {
   blocks?: DocxPreviewBlock[];
   content?: string;
 }
+
+export interface AuthWhoAmI {
+  authenticated: boolean;
+  authMode: "erpnext_session" | "synthetic_demo" | string;
+  allowRoleSwitch: boolean;
+  operator: string;
+  displayName: string;
+  role: string;
+  roles: string[];
+}
+
+export interface ErpPageContext {
+  route: string[];
+  viewType: string;
+  doctype: string;
+  docname: string;
+  title: string;
+  isDirty: boolean;
+  user: string;
+  fullName: string;
+  roles: string[];
+  lang: string;
+}

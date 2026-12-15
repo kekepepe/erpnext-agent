@@ -1,0 +1,351 @@
+/* AI-Native ERP v2.0 Unified Modern Theme for ERPNext Desk
+ * Non-destructive presentation overlay scoped under body.hw-enabled.
+ * Shares exact Design Tokens with agent_web (deep slate #0f172a sidebar,
+ * #f4f6f9 canvas, crisp white rounded cards, #1d4ed8 brand blue).
+ * Set sessionStorage["hardware-workbench-off"] = "1" to restore vanilla Desk.
+ */
+
+:root {
+  --v2-bg-canvas: #f4f6f9;
+  --v2-bg-surface: #ffffff;
+  --v2-bg-subtle: #f8fafc;
+  --v2-bg-sidebar: #0f172a;
+  --v2-bg-sidebar-hover: #1e293b;
+  --v2-bg-sidebar-active: #1d4ed8;
+  --v2-text-primary: #0f172a;
+  --v2-text-secondary: #475569;
+  --v2-text-muted: #64748b;
+  --v2-text-on-dark: #e2e8f0;
+  --v2-border-subtle: #e2e8f0;
+  --v2-border-strong: #cbd5e1;
+  --v2-brand: #1d4ed8;
+  --v2-brand-hover: #1e40af;
+  --v2-brand-soft: #eff6ff;
+  --v2-ok: #059669;
+  --v2-warn: #d97706;
+  --v2-danger: #dc2626;
+  --v2-radius-sm: 6px;
+  --v2-radius-md: 10px;
+  --v2-radius-lg: 14px;
+  --v2-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --v2-shadow-md: 0 8px 28px rgba(15, 23, 42, 0.14);
+  --v2-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+/* Global canvas & typography */
+body.hw-enabled {
+  background: var(--v2-bg-canvas) !important;
+  color: var(--v2-text-primary);
+  font-family: var(--v2-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Deep Slate Modern Left Sidebar (matches agent_web SidebarNav) */
+body.hw-enabled .hw-nav {
+  width: 212px !important;
+  background: var(--v2-bg-sidebar) !important;
+  color: var(--v2-text-on-dark) !important;
+  padding: 18px 12px 16px !important;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 2px 0 16px rgba(15, 23, 42, 0.08);
+}
+
+body.hw-enabled .main-section {
+  margin-left: 212px !important;
+  width: calc(100% - 212px) !important;
+  background: var(--v2-bg-canvas) !important;
+}
+
+body.hw-enabled .hw-brand {
+  padding: 6px 10px 14px !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  margin-bottom: 10px;
+}
+
+body.hw-enabled .hw-brand b {
+  font-size: 16px !important;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+body.hw-enabled .hw-brand small {
+  color: #94a3b8 !important;
+  font-size: 11.5px !important;
+  margin-top: 4px !important;
+}
+
+body.hw-enabled .hw-nav button,
+body.hw-enabled .hw-nav summary {
+  border-radius: var(--v2-radius-sm) !important;
+  font-size: 13.5px !important;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+body.hw-enabled .hw-nav button:hover {
+  background: var(--v2-bg-sidebar-hover) !important;
+  color: #ffffff !important;
+}
+
+body.hw-enabled .hw-nav button.active {
+  background: var(--v2-bg-sidebar-active) !important;
+  color: #ffffff !important;
+  font-weight: 600;
+}
+
+/* Bottom dedicated Intelligent Assistant section inside ERPNext left sidebar */
+.hw-copilot-nav-section {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.hw-copilot-nav-label {
+  font-size: 11px;
+  letter-spacing: 0.6px;
+  color: #94a3b8;
+  padding: 0 10px;
+  margin-bottom: 6px;
+}
+
+.hw-copilot-nav-btn {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(37, 99, 235, 0.18) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  padding: 10px 12px !important;
+  border-radius: var(--v2-radius-sm) !important;
+}
+
+.hw-copilot-nav-btn.active {
+  background: var(--v2-brand) !important;
+  box-shadow: 0 0 0 1px rgba(147, 197, 253, 0.55);
+}
+
+.hw-copilot-nav-pill {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #2563eb;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+/* Top Navbar */
+body.hw-enabled .navbar {
+  background: var(--v2-bg-surface) !important;
+  border-bottom: 1px solid var(--v2-border-subtle) !important;
+  box-shadow: var(--v2-shadow-sm) !important;
+}
+
+body.hw-enabled .page-head {
+  background: var(--v2-bg-surface) !important;
+  border-bottom: 1px solid var(--v2-border-subtle) !important;
+}
+
+/* Cards, ListView & FormView modernization */
+body.hw-enabled .layout-main-section,
+body.hw-enabled .hw-card,
+body.hw-enabled .frappe-card,
+body.hw-enabled .form-layout .form-section {
+  background: var(--v2-bg-surface) !important;
+  border: 1px solid var(--v2-border-subtle) !important;
+  border-radius: var(--v2-radius-lg) !important;
+  box-shadow: var(--v2-shadow-sm) !important;
+}
+
+body.hw-enabled .form-layout .form-section {
+  margin-bottom: 14px !important;
+  padding: 16px 18px !important;
+}
+
+body.hw-enabled .list-row-head {
+  background: var(--v2-bg-subtle) !important;
+  border-bottom: 1px solid var(--v2-border-subtle) !important;
+  color: var(--v2-text-secondary) !important;
+  font-weight: 600 !important;
+}
+
+body.hw-enabled .list-row-container:hover {
+  background: var(--v2-brand-soft) !important;
+}
+
+body.hw-enabled .form-control,
+body.hw-enabled .input-with-feedback {
+  border: 1px solid var(--v2-border-strong) !important;
+  border-radius: var(--v2-radius-sm) !important;
+  background: var(--v2-bg-surface) !important;
+  color: var(--v2-text-primary) !important;
+}
+
+body.hw-enabled .form-control:focus,
+body.hw-enabled .input-with-feedback:focus {
+  border-color: var(--v2-brand) !important;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14) !important;
+}
+
+body.hw-enabled .btn-primary,
+body.hw-enabled .primary-action {
+  background: var(--v2-brand) !important;
+  border-color: var(--v2-brand) !important;
+  color: #ffffff !important;
+  border-radius: var(--v2-radius-sm) !important;
+  font-weight: 500 !important;
+}
+
+body.hw-enabled .btn-primary:hover,
+body.hw-enabled .primary-action:hover {
+  background: var(--v2-brand-hover) !important;
+}
+
+body.hw-enabled .indicator-pill {
+  border-radius: 99px !important;
+  font-weight: 500 !important;
+}
+
+/* Embedded Full-Bleed AI Command Center inside ERPNext Main Section */
+.hw-agent-embed-host {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 212px;
+  z-index: 1025;
+  background: var(--v2-bg-canvas);
+  display: none;
+  flex-direction: column;
+}
+
+.hw-agent-embed-host.open {
+  display: flex;
+}
+
+.hw-agent-embed-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--v2-bg-canvas);
+}
+
+/* Always-On Floating Assistant Orb & Slide-Out Drawer */
+.hw-copilot-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1040;
+  height: 52px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 99px;
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+  color: #ffffff;
+  font-family: var(--v2-font-sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(29, 78, 216, 0.34);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.hw-copilot-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(29, 78, 216, 0.42);
+}
+
+.hw-copilot-fab-badge {
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hw-copilot-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(540px, 94vw);
+  z-index: 1045;
+  background: var(--v2-bg-surface);
+  border-left: 1px solid var(--v2-border-subtle);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(102%);
+  transition: transform 0.22s ease;
+}
+
+.hw-copilot-drawer.open {
+  transform: translateX(0);
+}
+
+.hw-copilot-drawer-head {
+  padding: 12px 16px;
+  background: var(--v2-bg-sidebar);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hw-copilot-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-copilot-drawer-btn {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hw-copilot-drawer-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.hw-copilot-drawer-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: var(--v2-bg-canvas);
+}
+
+@media (max-width: 767px) {
+  body.hw-enabled .main-section {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+  .hw-agent-embed-host {
+    left: 0;
+  }
+}
+
+@media print {
+  .hw-copilot-fab,
+  .hw-copilot-drawer,
+  .hw-agent-embed-host {
+    display: none !important;
+  }
+}

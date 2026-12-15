@@ -7,12 +7,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .auth import SessionAuthResolver
 from .config import REPO_ROOT, Settings
 from .erp.erpnext import ErpNextBusinessApiAdapter
 from .erp.port import ErpAdapter, ErpAdapterError
@@ -373,12 +374,17 @@ def create_app(
     settings: Settings | None = None,
     erp_adapter: ErpAdapter | None = None,
     gateway: BYOKGateway | None = None,
+    auth_resolver: SessionAuthResolver | None = None,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
     store = AgentStore(cfg.db_path)
     vault = SecretVault(cfg.key_file_path, env_key=cfg.master_key_env)
     erp = erp_adapter or _select_erp_adapter(cfg, store)
     llm_gateway = gateway or BYOKGateway()
+    session_auth = auth_resolver or SessionAuthResolver(
+        erpnext_base_url=cfg.erpnext_base_url,
+        erp_mode=erp.mode_name,
+    )
 
     app = FastAPI(title="AI-Native ERP Agent Service", version="1.0.0")
     app.add_middleware(
@@ -394,11 +400,22 @@ def create_app(
     app.state.vault = vault
     app.state.erp = erp
     app.state.gateway = llm_gateway
+    app.state.auth_resolver = session_auth
 
-    def _actor(x_operator: str | None, x_role: str | None) -> tuple[str, str]:
-        operator = (x_operator or "sales_clerk_01").strip()
-        role = (x_role or "sales_clerk").strip()
-        return operator, role
+    def _actor(
+        x_operator: str | None,
+        x_role: str | None,
+        cookie_header: str | None = None,
+    ) -> tuple[str, str]:
+        try:
+            ident = session_auth.resolve(
+                cookie_header=cookie_header,
+                x_operator=x_operator,
+                x_role=x_role,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return ident["operator"], ident["role"]
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -1716,7 +1733,23 @@ def create_app(
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
         return {"data": data}
 
-    # --- v2-Batch 1: Unified Semantic Chat Dispatcher & Offline Multi-Format Document Preview ---
+    # --- v2-Batch 1 & 2: Auth WhoAmI, Unified Semantic Chat Dispatcher & Offline Multi-Format Document Preview ---
+
+    @app.get("/api/v2/auth/whoami")
+    def v2_auth_whoami(
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        try:
+            ident = session_auth.resolve(
+                cookie_header=request.headers.get("cookie"),
+                x_operator=x_operator,
+                x_role=x_role,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": ident}
 
     @app.get("/api/v2/workflows")
     def list_v2_workflows() -> dict[str, Any]:
@@ -1724,6 +1757,7 @@ def create_app(
 
     @app.post("/api/v2/chat/dispatch")
     async def v2_chat_dispatch(
+        request: Request,
         message: str = Form(default=""),
         approvalMode: int = Form(default=0),
         customerId: str = Form(default=""),
@@ -1732,7 +1766,7 @@ def create_app(
         x_role: str | None = Header(default=None),
         idempotency_key: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
         file_name = ""
         file_bytes: bytes | None = None
         if file is not None:
@@ -1764,10 +1798,11 @@ def create_app(
     def list_document_files(
         doc_type: str,
         doc_id: str,
+        request: Request,
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
         try:
             bundle = collect_document_files(
                 doc_type=doc_type,
@@ -1786,10 +1821,11 @@ def create_app(
         doc_type: str,
         doc_id: str,
         file_key: str,
+        request: Request,
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
         try:
             data = build_file_preview_payload(
                 doc_type=doc_type,
@@ -1809,13 +1845,14 @@ def create_app(
         doc_type: str,
         doc_id: str,
         file_key: str,
+        request: Request,
         download: int = 0,
         operator: str | None = None,
         role: str | None = None,
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ):
-        eff_op, eff_role = _actor(x_operator or operator, x_role or role)
+        eff_op, eff_role = _actor(x_operator or operator, x_role or role, request.headers.get("cookie"))
         try:
             path, filename, mime = resolve_authorized_file_path(
                 doc_type=doc_type,

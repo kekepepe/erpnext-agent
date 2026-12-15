@@ -104,6 +104,35 @@ server {
 		proxy_pass http://backend-server;
 	}
 
+	# v2-Batch 2: Same-origin reverse proxy for AI-Native Agent Service & embedded Command Center
+	location ^~ /agent-api/ {
+		if ($phase0_origin_allowed = 0) { return 403; }
+		client_max_body_size 32M;
+		resolver 127.0.0.11 valid=30s ipv6=off;
+		set $agent_backend "http://host.docker.internal:8096";
+		rewrite ^/agent-api/(.*)$ /$1 break;
+		proxy_http_version 1.1;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $remote_addr;
+		proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
+		proxy_set_header Cookie $http_cookie;
+		proxy_read_timeout 120s;
+		proxy_pass $agent_backend;
+	}
+
+	location ^~ /agent-app/ {
+		if ($phase0_origin_allowed = 0) { return 403; }
+		resolver 127.0.0.11 valid=30s ipv6=off;
+		set $agent_backend "http://host.docker.internal:8096";
+		rewrite ^/agent-app/(.*)$ /$1 break;
+		proxy_http_version 1.1;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $remote_addr;
+		proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
+		proxy_set_header Cookie $http_cookie;
+		proxy_pass $agent_backend;
+	}
+
 	location / {
 		rewrite ^(.+)/$ $1 permanent;
 		rewrite ^(.+)/index\.html$ $1 permanent;

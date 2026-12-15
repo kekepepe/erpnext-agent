@@ -79,6 +79,8 @@ def format_quantity(value) -> str:
 
 def parse_route(route: str | None) -> tuple[str, str | None] | None:
     cleaned = (route or "").strip("/")
+    if cleaned == "whoami":
+        return ("whoami", None)
     if cleaned == "entry-options":
         return ("entry_options", None)
     if cleaned == "source-orders":
@@ -1123,6 +1125,33 @@ def dispatch(**kwargs):
         if parsed is None:
             raise ApiError(404, "NOT_FOUND", "找不到此功能。")
         action, draft_id = parsed
+
+        if method == "GET" and action == "whoami":
+            operation = "whoami"
+            roles = sorted(set(frappe.get_roles(operator)))
+            full_name = frappe.db.get_value("User", operator, "full_name") or operator
+            role_priority = [
+                ("System Manager", "system_manager"),
+                ("R1业务负责人", "director"),
+                ("R1销售经理", "sales_manager"),
+                ("R1采购经理", "purchase_manager"),
+                ("R1销售经办", "sales_clerk"),
+                ("R1采购经办", "purchase_clerk"),
+                ("R1库存经办", "warehouse_clerk"),
+            ]
+            primary_role = next((code for r_name, code in role_priority if r_name in roles), "sales_clerk")
+            return _json_response(
+                200,
+                {
+                    "data": {
+                        "authenticated": True,
+                        "user": operator,
+                        "fullName": full_name,
+                        "roles": roles,
+                        "primaryRole": primary_role,
+                    }
+                },
+            )
 
         if method == "GET" and action == "entry_options":
             operation = "entry_options"

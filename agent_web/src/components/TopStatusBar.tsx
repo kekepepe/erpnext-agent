@@ -1,9 +1,12 @@
 import React from "react";
-import type { HealthResponse } from "../types/api";
+import type { AuthWhoAmI, ErpPageContext, HealthResponse } from "../types/api";
 import { DEMO_ACTORS, useSession } from "../state/session";
+import { formatRoleName } from "../utils/zhLabels";
 
 interface TopStatusBarProps {
   health: HealthResponse | null;
+  authInfo?: AuthWhoAmI | null;
+  erpContext?: ErpPageContext | null;
   onOpenModels: () => void;
   onOpenGovernance: () => void;
   onOpenAlerts: () => void;
@@ -11,6 +14,8 @@ interface TopStatusBarProps {
 
 export const TopStatusBar: React.FC<TopStatusBarProps> = ({
   health,
+  authInfo,
+  erpContext,
   onOpenModels,
   onOpenGovernance,
   onOpenAlerts,
@@ -19,6 +24,11 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({
   const requireMgr = health?.approvalPolicy?.requireManagerApproval ?? true;
   const alertTotal = health?.alertSummary?.badgeTotal ?? 0;
   const criticalCount = health?.alertSummary?.criticalCount ?? 0;
+  const allowSwitch = authInfo ? authInfo.allowRoleSwitch : true;
+  const ctxLabel =
+    erpContext && (erpContext.doctype || erpContext.docname)
+      ? `${erpContext.doctype}${erpContext.docname ? ` · ${erpContext.docname}` : ""}`
+      : "";
 
   return (
     <header className="topbar">
@@ -41,24 +51,33 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({
         >
           主动预警：{alertTotal > 0 ? `${alertTotal} 条待处理${criticalCount > 0 ? `（含 ${criticalCount} 加急/严重）` : ""}` : "全部正常"}
         </button>
+        {ctxLabel && <span className="badge brand">ERP 上下文：{ctxLabel}</span>}
       </div>
 
       <div className="topbar-right">
-        <label htmlFor="role-switcher" style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-          演练身份：
-        </label>
-        <select
-          id="role-switcher"
-          className="role-select"
-          value={actor.operator}
-          onChange={(e) => setActorByOperator(e.target.value)}
-        >
-          {DEMO_ACTORS.map((item) => (
-            <option key={item.operator} value={item.operator}>
-              {item.label}
-            </option>
-          ))}
-        </select>
+        {allowSwitch ? (
+          <>
+            <label htmlFor="role-switcher" style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+              演练身份：
+            </label>
+            <select
+              id="role-switcher"
+              className="role-select"
+              value={actor.operator}
+              onChange={(e) => setActorByOperator(e.target.value)}
+            >
+              {DEMO_ACTORS.map((item) => (
+                <option key={item.operator} value={item.operator}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <span className="badge ok">
+            当前登录：{authInfo?.displayName || authInfo?.operator}（{formatRoleName(authInfo?.role)} · 真实权限）
+          </span>
+        )}
       </div>
     </header>
   );

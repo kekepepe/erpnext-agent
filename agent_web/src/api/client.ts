@@ -8,6 +8,7 @@ import type {
   AmendmentPreview,
   ApprovalPolicy,
   AuditLogRecord,
+  AuthWhoAmI,
   BackorderRecord,
   ChatQuotationResult,
   DocumentFilePreviewData,
@@ -37,6 +38,20 @@ export interface ActorIdentity {
   label: string;
 }
 
+export function getApiBase(): string {
+  if (typeof window === "undefined") return "";
+  const params = new URLSearchParams(window.location.search);
+  const raw = (params.get("apiBase") || "").trim();
+  return raw ? raw.replace(/\/+$/, "") : "";
+}
+
+export function resolveApiUrl(path: string): string {
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getApiBase();
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 async function requestJson<T>(
   url: string,
   options: RequestInit & { actor?: ActorIdentity; idempotencyKey?: string } = {},
@@ -53,7 +68,7 @@ async function requestJson<T>(
   if (options.idempotencyKey) {
     headers.set("Idempotency-Key", options.idempotencyKey);
   }
-  const resp = await fetch(url, { ...options, headers });
+  const resp = await fetch(resolveApiUrl(url), { credentials: "same-origin", ...options, headers });
   const text = await resp.text();
   let parsed: any = null;
   try {
@@ -819,7 +834,12 @@ export const apiClient = {
     return res.data;
   },
 
-  // --- v2-Batch 1: Unified Semantic Chat Dispatcher & Offline Multi-Format Preview ---
+  // --- v2-Batch 1 & 2: Auth WhoAmI, Unified Semantic Chat Dispatcher & Offline Multi-Format Preview ---
+
+  getAuthWhoAmI: async (actor: ActorIdentity) => {
+    const res = await requestJson<{ data: AuthWhoAmI }>("/api/v2/auth/whoami", { actor });
+    return res.data;
+  },
 
   listV2Workflows: async () => {
     const res = await requestJson<{ data: { workflows: V2WorkflowInfo[] } }>("/api/v2/workflows");

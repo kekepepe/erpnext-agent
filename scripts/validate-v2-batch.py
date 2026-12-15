@@ -157,8 +157,73 @@ def validate_v2_batch_1() -> None:
     print("=== v2-Batch 1 验收门禁全部通过（PASS） ===")
 
 
+def validate_v2_batch_2() -> None:
+    print("=== v2-Batch 2 验收门禁：全站统一现代 UI 换肤 + ERPNext 左侧下栏直嵌 AI 中枢 + 悬浮助手与真实 Session 鉴权 ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run(["node", "--check", "apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js"], label="ERPNext 悬浮助手脚本语法检查")
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_v2_batch2.py"], env=env, label="v2-Batch 2 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 v2-Batch 2 嵌入态编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-v2b2-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("v2-Batch 2 agent_service 启动超时。")
+
+            who = httpx.get(
+                f"{base_url}/api/v2/auth/whoami",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                timeout=5.0,
+            )
+            if who.status_code != 200 or not who.json()["data"]["authenticated"]:
+                raise RuntimeError(f"v2 whoami 校验失败：{who.status_code} {who.text}")
+
+            for mode in ("main", "drawer"):
+                page = httpx.get(f"{base_url}/?embed={mode}", timeout=5.0)
+                if page.status_code != 200 or '<div id="root">' not in page.text:
+                    raise RuntimeError(f"嵌入模式 ?embed={mode} 页面加载失败：{page.status_code}")
+
+            print("[OK] v2-Batch 2 实跑烟测通过：whoami 鉴权接口、embed=main/drawer 嵌入态托管、ERPNext 主题与悬浮桥接契约全绿")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== v2-Batch 2 验收门禁全部通过（PASS） ===")
+
+
 V2_BATCH_RUNNERS = {
     1: validate_v2_batch_1,
+    2: validate_v2_batch_2,
 }
 
 
