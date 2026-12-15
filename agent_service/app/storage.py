@@ -1,8 +1,9 @@
-"""SQLite storage for Agent-side state (kept strictly decoupled from ERP accounting DB)."""
+"""SQLite storage for Agent-side state (strictly decoupled from ERP accounting DB)."""
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +12,11 @@ from typing import Any
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def normalize_alias_text(raw: str) -> str:
+    cleaned = re.sub(r"[\s\-_/.,，。;；:：()（）\[\]【】*×]+", " ", (raw or "").strip().lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 class AgentStore:
@@ -62,6 +68,54 @@ class AgentStore:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS agent_sku_aliases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    customer_id TEXT NOT NULL DEFAULT '',
+                    raw_text TEXT NOT NULL,
+                    normalized_text TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    uom TEXT NOT NULL DEFAULT '',
+                    conversion_factor TEXT NOT NULL DEFAULT '1',
+                    confirm_count INTEGER NOT NULL DEFAULT 1,
+                    last_confirmed_by TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(customer_id, normalized_text)
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_approval_packages (
+                    quotation_id TEXT PRIMARY KEY,
+                    approval_mode INTEGER NOT NULL DEFAULT 1,
+                    require_manager_approval INTEGER NOT NULL DEFAULT 1,
+                    stage TEXT NOT NULL DEFAULT 'draft',
+                    ai_original_json TEXT NOT NULL,
+                    human_diff_json TEXT NOT NULL DEFAULT '[]',
+                    advisory_json TEXT NOT NULL DEFAULT '{}',
+                    decision_options_json TEXT NOT NULL DEFAULT '[]',
+                    selected_option_id TEXT NOT NULL DEFAULT '',
+                    submitted_by TEXT NOT NULL DEFAULT '',
+                    submitted_at TEXT NOT NULL DEFAULT '',
+                    confirmed_by TEXT NOT NULL DEFAULT '',
+                    confirmed_at TEXT NOT NULL DEFAULT '',
+                    reject_reason TEXT NOT NULL DEFAULT '',
+                    export_pdf_path TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_settings (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL,
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_custom_products (
+                    id TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -75,6 +129,287 @@ class AgentStore:
                 );
                 """
             )
+
+    # --- Settings / Policies ---
+
+    def get_setting(self, key: str, default: Any = None) -> Any:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM agent_settings WHERE key = ?", (key,)).fetchone()
+        if not row:
+            return default
+        return json.loads(row["value_json"])
+
+    def set_setting(self, key: str, value: Any, operator: str = "system") -> Any:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_settings (key, value_json, updated_by, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (key, json.dumps(value, ensure_ascii=False), operator, now),
+            )
+        return value
+
+    def get_approval_policy(self) -> dict[str, Any]:
+        policy = self.get_setting("approval_policy", None)
+        if not isinstance(policy, dict):
+            return {"requireManagerApproval": True}
+        return {"requireManagerApproval": bool(policy.get("requireManagerApproval", True))}
+
+    def set_approval_policy(self, require_manager_approval: bool, operator: str) -> dict[str, Any]:
+        value = {"requireManagerApproval": bool(require_manager_approval)}
+        self.set_setting("approval_policy", value, operator=operator)
+        return value
+
+    # --- Custom Quick-Created Products ---
+
+    def save_custom_product(self, product: dict[str, Any], created_by: str) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_custom_products (id, payload_json, created_by, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (product["id"], json.dumps(product, ensure_ascii=False), created_by, now),
+            )
+        return product
+
+    def list_custom_products(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT payload_json FROM agent_custom_products ORDER BY created_at ASC").fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+
+    # --- SKU Aliases (Memory Flywheel) ---
+
+    def upsert_sku_alias(
+        self,
+        *,
+        raw_text: str,
+        product_id: str,
+        customer_id: str = "",
+        uom: str = "",
+        conversion_factor: str = "1",
+        confirmed_by: str = "",
+    ) -> dict[str, Any] | None:
+        norm = normalize_alias_text(raw_text)
+        if not norm or not product_id:
+            return None
+        now = utc_now_iso()
+        cust = (customer_id or "").strip()
+        with self._connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT * FROM agent_sku_aliases
+                WHERE customer_id = ? AND normalized_text = ?
+                LIMIT 1
+                """,
+                (cust, norm),
+            ).fetchone()
+            if existing:
+                new_count = int(existing["confirm_count"]) + 1 if existing["product_id"] == product_id else 1
+                conn.execute(
+                    """
+                    UPDATE agent_sku_aliases
+                    SET raw_text = ?, product_id = ?, uom = ?, conversion_factor = ?,
+                        confirm_count = ?, last_confirmed_by = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        raw_text.strip(),
+                        product_id,
+                        uom or existing["uom"],
+                        str(conversion_factor or existing["conversion_factor"] or "1"),
+                        new_count,
+                        confirmed_by,
+                        now,
+                        existing["id"],
+                    ),
+                )
+                alias_id = existing["id"]
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO agent_sku_aliases (
+                        customer_id, raw_text, normalized_text, product_id, uom,
+                        conversion_factor, confirm_count, last_confirmed_by, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                    """,
+                    (
+                        cust,
+                        raw_text.strip(),
+                        norm,
+                        product_id,
+                        uom or "",
+                        str(conversion_factor or "1"),
+                        confirmed_by,
+                        now,
+                        now,
+                    ),
+                )
+                alias_id = cur.lastrowid
+            row = conn.execute("SELECT * FROM agent_sku_aliases WHERE id = ?", (alias_id,)).fetchone()
+        return self._alias_row_to_dict(row) if row else None
+
+    def find_sku_alias(self, raw_text: str, customer_id: str = "") -> dict[str, Any] | None:
+        norm = normalize_alias_text(raw_text)
+        if not norm:
+            return None
+        cust = (customer_id or "").strip()
+        with self._connect() as conn:
+            if cust:
+                row = conn.execute(
+                    """
+                    SELECT * FROM agent_sku_aliases
+                    WHERE customer_id = ? AND normalized_text = ?
+                    LIMIT 1
+                    """,
+                    (cust, norm),
+                ).fetchone()
+                if row:
+                    return self._alias_row_to_dict(row)
+            row = conn.execute(
+                """
+                SELECT * FROM agent_sku_aliases
+                WHERE customer_id = '' AND normalized_text = ?
+                LIMIT 1
+                """,
+                (norm,),
+            ).fetchone()
+            if row:
+                return self._alias_row_to_dict(row)
+            # Fallback: any customer alias matching exact normalized text
+            row = conn.execute(
+                """
+                SELECT * FROM agent_sku_aliases
+                WHERE normalized_text = ?
+                ORDER BY confirm_count DESC, updated_at DESC
+                LIMIT 1
+                """,
+                (norm,),
+            ).fetchone()
+            if row:
+                return self._alias_row_to_dict(row)
+            # Substring containment fallback (e.g. chat clause includes extra words/qty around a known alias)
+            candidates = conn.execute(
+                """
+                SELECT * FROM agent_sku_aliases
+                WHERE length(normalized_text) >= 4
+                ORDER BY CASE WHEN customer_id = ? THEN 0 WHEN customer_id = '' THEN 1 ELSE 2 END,
+                         length(normalized_text) DESC,
+                         confirm_count DESC
+                LIMIT 200
+                """,
+                (cust,),
+            ).fetchall()
+            for cand in candidates:
+                if cand["normalized_text"] in norm:
+                    return self._alias_row_to_dict(cand)
+        return None
+
+    def list_sku_aliases(self, customer_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if customer_id:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM agent_sku_aliases
+                    WHERE customer_id = ? OR customer_id = ''
+                    ORDER BY confirm_count DESC, updated_at DESC LIMIT ?
+                    """,
+                    (customer_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_sku_aliases ORDER BY confirm_count DESC, updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return [self._alias_row_to_dict(r) for r in rows]
+
+    def delete_sku_alias(self, alias_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM agent_sku_aliases WHERE id = ?", (alias_id,))
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _alias_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "customerId": row["customer_id"],
+            "rawText": row["raw_text"],
+            "normalizedText": row["normalized_text"],
+            "productId": row["product_id"],
+            "uom": row["uom"],
+            "conversionFactor": row["conversion_factor"],
+            "confirmCount": int(row["confirm_count"]),
+            "lastConfirmedBy": row["last_confirmed_by"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    # --- Approval Packages (3-Mode Human-in-the-Loop) ---
+
+    def save_approval_package(self, pkg: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_approval_packages (
+                    quotation_id, approval_mode, require_manager_approval, stage,
+                    ai_original_json, human_diff_json, advisory_json, decision_options_json,
+                    selected_option_id, submitted_by, submitted_at, confirmed_by, confirmed_at,
+                    reject_reason, export_pdf_path, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pkg["quotationId"],
+                    int(pkg.get("approvalMode", 1)),
+                    1 if pkg.get("requireManagerApproval", True) else 0,
+                    pkg.get("stage", "draft"),
+                    json.dumps(pkg.get("aiOriginal", {}), ensure_ascii=False),
+                    json.dumps(pkg.get("humanDiff", []), ensure_ascii=False),
+                    json.dumps(pkg.get("advisory", {}), ensure_ascii=False),
+                    json.dumps(pkg.get("decisionOptions", []), ensure_ascii=False),
+                    pkg.get("selectedOptionId", ""),
+                    pkg.get("submittedBy", ""),
+                    pkg.get("submittedAt", ""),
+                    pkg.get("confirmedBy", ""),
+                    pkg.get("confirmedAt", ""),
+                    pkg.get("rejectReason", ""),
+                    pkg.get("exportPdfPath", ""),
+                    now,
+                ),
+            )
+        return self.get_approval_package(pkg["quotationId"])  # type: ignore[return-value]
+
+    def get_approval_package(self, quotation_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_approval_packages WHERE quotation_id = ? LIMIT 1",
+                (quotation_id,),
+            ).fetchone()
+        return self._approval_row_to_dict(row) if row else None
+
+    @staticmethod
+    def _approval_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "quotationId": row["quotation_id"],
+            "approvalMode": int(row["approval_mode"]),
+            "requireManagerApproval": bool(row["require_manager_approval"]),
+            "stage": row["stage"],
+            "aiOriginal": json.loads(row["ai_original_json"]),
+            "humanDiff": json.loads(row["human_diff_json"]),
+            "advisory": json.loads(row["advisory_json"]),
+            "decisionOptions": json.loads(row["decision_options_json"]),
+            "selectedOptionId": row["selected_option_id"],
+            "submittedBy": row["submitted_by"],
+            "submittedAt": row["submitted_at"],
+            "confirmedBy": row["confirmed_by"],
+            "confirmedAt": row["confirmed_at"],
+            "rejectReason": row["reject_reason"],
+            "exportPdfPath": row["export_pdf_path"],
+            "updatedAt": row["updated_at"],
+        }
 
     # --- Model providers ---
 

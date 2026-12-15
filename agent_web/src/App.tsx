@@ -1,136 +1,317 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api/client";
+import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { QuotationArtifactCard } from "./components/QuotationArtifactCard";
 import { SidebarNav, type WorkspaceTab } from "./components/SidebarNav";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { useSession } from "./state/session";
-import type { ChatQuotationResult, HealthResponse, QuotationRecordSummary } from "./types/api";
+import type {
+  ChatQuotationResult,
+  CustomerOption,
+  HealthResponse,
+  ProductOption,
+  QuotationRecordSummary,
+  UnmatchedInquiryItem,
+} from "./types/api";
 
 export default function App() {
   const { actor } = useSession();
   const [tab, setTab] = useState<WorkspaceTab>("quotation");
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "欢迎进入 AI-Native 企业 ERP 工作台（Batch 1 最小闭环）。\n可直接输入客户询价（例如：给客户A报价 100件 M8x30 内六角螺栓，10把 14mm 梅花扳手），我将自动匹配客户等级取价、生成 ERP 草稿并输出固定模板 .xlsx 报价单。",
+        "欢迎进入 AI-Native 企业 ERP 工作台（Batch 2 完整报价闭环 + 三模式审批）。\n可直接输入文字询价或上传 .xlsx / .csv / .txt 询价单；右侧支持全字段手动修改、行内快捷建品、模式 1/2/3 切换与「经办提交 → 经理确认/退回」流。",
     },
   ]);
   const [chatBusy, setChatBusy] = useState(false);
   const [activeResult, setActiveResult] = useState<ChatQuotationResult | null>(null);
   const [history, setHistory] = useState<QuotationRecordSummary[]>([]);
-  const [confirmBusy, setConfirmBusy] = useState(false);
-  const [confirmError, setConfirmError] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const refreshState = useCallback(async () => {
     try {
-      const [h, list] = await Promise.all([apiClient.getHealth(), apiClient.listQuotations()]);
+      const [h, list, opts] = await Promise.all([
+        apiClient.getHealth(),
+        apiClient.listQuotations(),
+        apiClient.getQuotationOptions(actor),
+      ]);
       setHealth(h);
       setHistory(list);
+      setCustomers(opts.customers);
+      setProducts(opts.products);
     } catch {
       // Backend might still be booting
     }
-  }, []);
+  }, [actor]);
 
   useEffect(() => {
     void refreshState();
   }, [refreshState]);
 
-  const handleSendChat = async (text: string) => {
-    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", content: text };
-    setMessages((prev) => [...prev, userMsg]);
+  const handleSendChat = async (text: string, approvalMode: number) => {
+    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", content: text }]);
     setChatBusy(true);
-    setConfirmError("");
+    setActionError("");
     try {
       const idemKey = `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await apiClient.sendQuotationChat(text, actor, idemKey);
+      const res = await apiClient.sendQuotationChat(text, approvalMode, actor, idemKey);
       setActiveResult(res);
-      setMessages((prev) => [
-        ...prev,
-        { id: `a-${Date.now()}`, role: "assistant", content: res.assistantReply },
-      ]);
+      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: res.assistantReply }]);
       await refreshState();
     } catch (err) {
       setMessages((prev) => [
         ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: "error",
-          content: err instanceof Error ? err.message : "生成报价失败",
-        },
+        { id: `e-${Date.now()}`, role: "error", content: err instanceof Error ? err.message : "生成报价失败" },
       ]);
     } finally {
       setChatBusy(false);
     }
   };
 
-  const handleSelectHistory = (item: QuotationRecordSummary) => {
-    setConfirmError("");
-    setActiveResult({
-      recordId: item.id,
-      erpQuotationId: item.erpQuotationId,
-      erpMode: health?.erp.mode || "synthetic",
-      parseMode: item.parseMode,
-      llmMeta: {},
-      fallbackNotice: "",
-      approvalMode: item.approvalMode,
-      approvalModeLabel: "模式 1：纯人工确认",
-      warnings: [],
-      assistantReply: "",
-      quotation: item.payload,
-      exportUrl: `/api/v1/quotations/${encodeURIComponent(item.erpQuotationId)}/export.xlsx`,
-    });
+  const handleUploadFile = async (file: File, note: string, customerId: string, approvalMode: number) => {
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: "user", content: `[上传询价文件] ${file.name}${note ? ` — ${note}` : ""}` },
+    ]);
+    setChatBusy(true);
+    setActionError("");
+    try {
+      const idemKey = `file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const res = await apiClient.uploadInquiryFile(file, note, customerId, approvalMode, actor, idemKey);
+      setActiveResult(res);
+      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: res.assistantReply }]);
+      await refreshState();
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { id: `e-${Date.now()}`, role: "error", content: err instanceof Error ? err.message : "文件解析报价失败" },
+      ]);
+    } finally {
+      setChatBusy(false);
+    }
   };
 
-  const handleConfirmMode1 = async (quotationId: string, note: string) => {
-    setConfirmBusy(true);
-    setConfirmError("");
+  const handleSelectHistory = async (item: QuotationRecordSummary) => {
+    setActionError("");
     try {
-      const res = await apiClient.confirmQuotationMode1(quotationId, note, actor);
-      setActiveResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              quotation: res.quotation,
-              exportUrl: res.exportUrl,
-            }
-          : null,
-      );
+      const detail = await apiClient.getQuotationDetail(item.erpQuotationId);
+      setActiveResult(detail);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "加载报价详情失败");
+    }
+  };
+
+  const handleSaveEdits = async (
+    quotationId: string,
+    payload: {
+      revision?: number;
+      customerId: string;
+      transactionDate: string;
+      validTill: string;
+      remarks: string;
+      approvalMode: number;
+      lines: {
+        productId: string;
+        quantity: string;
+        uom: string;
+        rate: string;
+        priceSource?: string;
+        rawText?: string;
+        remark?: string;
+      }[];
+    },
+  ) => {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      const updated = await apiClient.updateQuotationDraft(quotationId, payload, actor);
+      setActiveResult((prev) => ({
+        ...updated,
+        unmatchedItems: prev?.unmatchedItems || [],
+      }));
       setMessages((prev) => [
         ...prev,
         {
-          id: `c-${Date.now()}`,
+          id: `s-${Date.now()}`,
           role: "assistant",
-          content: `报价单 ${res.erpQuotationId} 已由 ${res.confirmedBy} 完成模式 1 人工确认，固定模板 .xlsx 已同步更新。`,
+          content: `已保存对报价单 ${updated.erpQuotationId} 的人工修改（版本 v${updated.quotation.revision}，新合计 ¥${updated.quotation.grandTotal}），改动 Diff 与别名已同步更新。`,
         },
       ]);
       await refreshState();
     } catch (err) {
-      setConfirmError(err instanceof Error ? err.message : "审批确认失败");
+      setActionError(err instanceof Error ? err.message : "保存修改失败");
     } finally {
-      setConfirmBusy(false);
+      setActionBusy(false);
     }
+  };
+
+  const handleSwitchModeOrOption = async (quotationId: string, approvalMode?: number, selectedOptionId?: string) => {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      const updated = await apiClient.switchApprovalModeOrOption(
+        quotationId,
+        { approvalMode, selectedOptionId },
+        actor,
+      );
+      setActiveResult((prev) => ({
+        ...updated,
+        unmatchedItems: prev?.unmatchedItems || [],
+      }));
+      if (selectedOptionId) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `opt-${Date.now()}`,
+            role: "assistant",
+            content: `已将模式 3 决策方案（${selectedOptionId}）套用至报价草稿 ${updated.erpQuotationId}，最新合计 ¥${updated.quotation.grandTotal}。`,
+          },
+        ]);
+      }
+      await refreshState();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "切换审批模式或套用方案失败");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSubmitToManager = async (quotationId: string, note: string) => {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      const updated = await apiClient.submitQuotationForManager(quotationId, note, actor);
+      setActiveResult(updated);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `sub-${Date.now()}`,
+          role: "assistant",
+          content: `报价单 ${updated.erpQuotationId} 已由经办人 ${actor.operator} 核对并提交经理复核（草稿已锁定）。`,
+        },
+      ]);
+      await refreshState();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "提交经理审批失败");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRejectToDraft = async (quotationId: string, reason: string) => {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      const updated = await apiClient.rejectQuotationToDraft(quotationId, reason, actor);
+      setActiveResult(updated);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `rej-${Date.now()}`,
+          role: "assistant",
+          content: `经理 ${actor.operator} 已将报价单 ${updated.erpQuotationId} 退回草稿修改（原因：${updated.rejectReason}）。`,
+        },
+      ]);
+      await refreshState();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "退回草稿失败");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConfirmFinal = async (quotationId: string, note: string) => {
+    setActionBusy(true);
+    setActionError("");
+    try {
+      const updated = await apiClient.confirmQuotation(quotationId, note, actor, true);
+      setActiveResult(updated);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `cnf-${Date.now()}`,
+          role: "assistant",
+          content: `报价单 ${updated.erpQuotationId} 已由 ${updated.confirmedBy} 正式确认定稿，固定模板 .xlsx 与 .pdf 已更新。`,
+        },
+      ]);
+      await refreshState();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "审批确认失败");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleQuickProductCreated = async (product: ProductOption, rawItem: UnmatchedInquiryItem | null) => {
+    setActiveResult((prev) =>
+      prev
+        ? {
+            ...prev,
+            unmatchedItems: rawItem
+              ? prev.unmatchedItems.filter((u) => u.rawText !== rawItem.rawText)
+              : prev.unmatchedItems,
+          }
+        : null,
+    );
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `qp-${Date.now()}`,
+        role: "assistant",
+        content: `快捷建品成功：${product.label}（${product.id}）已入库并加入当前草稿行，请点击「保存修改并重算」。`,
+      },
+    ]);
+    await refreshState();
   };
 
   return (
     <div className="app-shell">
       <SidebarNav activeTab={tab} onSelectTab={setTab} />
       <div className="main-column">
-        <TopStatusBar health={health} onOpenModels={() => setTab("models")} />
+        <TopStatusBar
+          health={health}
+          onOpenModels={() => setTab("models")}
+          onOpenGovernance={() => setTab("governance")}
+        />
         {tab === "quotation" ? (
           <main className="workspace-split">
-            <ChatPane messages={messages} busy={chatBusy} onSend={handleSendChat} />
+            <ChatPane
+              messages={messages}
+              customers={customers}
+              busy={chatBusy}
+              onSend={handleSendChat}
+              onUploadFile={handleUploadFile}
+            />
             <QuotationArtifactCard
               activeResult={activeResult}
               history={history}
-              confirmBusy={confirmBusy}
-              confirmError={confirmError}
+              customers={customers}
+              products={products}
+              actionBusy={actionBusy}
+              actionError={actionError}
               onSelectHistory={handleSelectHistory}
-              onConfirmMode1={handleConfirmMode1}
+              onSaveEdits={handleSaveEdits}
+              onSwitchModeOrOption={handleSwitchModeOrOption}
+              onSubmitToManager={handleSubmitToManager}
+              onRejectToDraft={handleRejectToDraft}
+              onConfirmFinal={handleConfirmFinal}
+              onQuickProductCreated={handleQuickProductCreated}
+            />
+          </main>
+        ) : tab === "governance" ? (
+          <main className="workspace-single">
+            <ApprovalGovernancePanel
+              customers={customers}
+              products={products}
+              onPolicyChanged={refreshState}
             />
           </main>
         ) : (

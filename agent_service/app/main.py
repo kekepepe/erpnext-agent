@@ -1,4 +1,4 @@
-"""FastAPI application for AI-Native ERP Agent Service (Batch 1 Walking Skeleton)."""
+"""FastAPI application for AI-Native ERP Agent Service (Batch 1 + Batch 2)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +20,16 @@ from .llm.gateway import BYOKGateway, LLMGatewayError
 from .llm.presets import PROVIDER_PRESETS, SUPPORTED_PROTOCOLS, SUPPORTED_PROVIDER_TYPES
 from .security import SecretVault, mask_api_key
 from .storage import AgentStore
-from .workflows.quotation_flow import confirm_quotation_mode1_flow, run_quotation_walking_skeleton
+from .workflows.quotation_flow import (
+    apply_decision_option_flow,
+    confirm_quotation_mode1_flow,
+    get_quotation_detail_flow,
+    reject_quotation_to_draft_flow,
+    run_inquiry_file_upload_flow,
+    run_quotation_walking_skeleton,
+    submit_quotation_for_manager_flow,
+    update_quotation_draft_flow,
+)
 
 
 class ModelProviderUpsertRequest(BaseModel):
@@ -46,10 +55,83 @@ class ModelConnectionTestRequest(BaseModel):
 class ChatQuotationRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     customerId: str | None = None
+    approvalMode: int | None = Field(default=1, description="0=auto, 1=manual, 2=agent-advised, 3=agent-decision-support")
+
+
+class QuotationLineEditItem(BaseModel):
+    productId: str = Field(..., min_length=1)
+    quantity: str = Field(..., min_length=1)
+    uom: str | None = None
+    rate: str = Field(..., min_length=1)
+    priceSource: str = ""
+    rawText: str = ""
+    remark: str = ""
+
+
+class QuotationUpdateRequest(BaseModel):
+    revision: int | None = None
+    customerId: str | None = None
+    transactionDate: str | None = None
+    validTill: str | None = None
+    remarks: str | None = None
+    approvalMode: int | None = None
+    selectedOptionId: str | None = None
+    lines: list[QuotationLineEditItem] = Field(..., min_length=1, max_length=100)
+
+
+class ApprovalModeSwitchRequest(BaseModel):
+    approvalMode: int | None = Field(default=None, ge=1, le=3)
+    selectedOptionId: str | None = None
+
+
+class SubmitQuotationRequest(BaseModel):
+    submitNote: str = Field(default="", max_length=500)
+
+
+class RejectQuotationRequest(BaseModel):
+    reason: str = Field(default="", max_length=500)
 
 
 class ConfirmQuotationRequest(BaseModel):
     confirmNote: str = Field(default="", max_length=500)
+    requireSubmittedStage: bool = False
+
+
+class QuickProductCreateRequest(BaseModel):
+    id: str = Field(..., min_length=2, max_length=60)
+    label: str = Field(..., min_length=1, max_length=120)
+    englishName: str = Field(default="", max_length=160)
+    specification: str = Field(default="", max_length=80)
+    model: str = Field(default="", max_length=80)
+    uom: str = Field(default="件", max_length=20)
+    boxFactor: str | None = None
+    tier2Price: str = Field(default="10.00")
+    retailPrice: str | None = None
+    minimumSale: str | None = None
+    costPrice: str | None = None
+    stockQty: str = Field(default="100")
+    bindAliasRawText: str | None = None
+    bindCustomerId: str = ""
+
+
+class AliasUpsertRequest(BaseModel):
+    rawText: str = Field(..., min_length=1, max_length=200)
+    productId: str = Field(..., min_length=1, max_length=80)
+    customerId: str = ""
+    uom: str = ""
+    conversionFactor: str = "1"
+
+
+class ApprovalPolicyUpdateRequest(BaseModel):
+    requireManagerApproval: bool
+
+
+class PriceQuoteLookupRequest(BaseModel):
+    customerId: str
+    productId: str
+    quantity: str = "1"
+    uom: str | None = None
+    proposedRate: str | None = None
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -68,7 +150,7 @@ def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _select_erp_adapter(settings: Settings) -> ErpAdapter:
+def _select_erp_adapter(settings: Settings, store: AgentStore) -> ErpAdapter:
     if settings.erp_mode == "erpnext":
         return ErpNextBusinessApiAdapter(
             settings.erpnext_base_url,
@@ -83,7 +165,7 @@ def _select_erp_adapter(settings: Settings) -> ErpAdapter:
         )
         if live.health().get("connected"):
             return live
-    return SyntheticErpAdapter()
+    return SyntheticErpAdapter(extra_products=store.list_custom_products())
 
 
 def create_app(
@@ -95,10 +177,10 @@ def create_app(
     cfg = settings or Settings.from_env()
     store = AgentStore(cfg.db_path)
     vault = SecretVault(cfg.key_file_path, env_key=cfg.master_key_env)
-    erp = erp_adapter or _select_erp_adapter(cfg)
+    erp = erp_adapter or _select_erp_adapter(cfg, store)
     llm_gateway = gateway or BYOKGateway()
 
-    app = FastAPI(title="AI-Native ERP Agent Service", version="0.1.0-batch1")
+    app = FastAPI(title="AI-Native ERP Agent Service", version="0.2.0-batch2")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -107,7 +189,6 @@ def create_app(
         allow_headers=["*"],
     )
 
-    # Expose internals on state for clean testing & Batch 2-6 extensibility
     app.state.settings = cfg
     app.state.store = store
     app.state.vault = vault
@@ -124,10 +205,36 @@ def create_app(
         active = store.get_active_provider()
         return {
             "status": "ok",
-            "version": "v1.0-batch1",
+            "version": "v1.0-batch2",
             "erp": erp.health(),
             "activeModel": _public_provider_view(active) if active else None,
+            "approvalPolicy": store.get_approval_policy(),
         }
+
+    # --- Approval Policy ---
+
+    @app.get("/api/v1/policies/approval")
+    def get_approval_policy() -> dict[str, Any]:
+        return {"data": store.get_approval_policy()}
+
+    @app.put("/api/v1/policies/approval")
+    def update_approval_policy(
+        req: ApprovalPolicyUpdateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        saved = store.set_approval_policy(req.requireManagerApproval, operator=operator)
+        store.record_audit(
+            operator=operator,
+            role=role,
+            action="update_approval_policy",
+            target_type="ApprovalPolicy",
+            target_id="default",
+            status="OK",
+            detail=saved,
+        )
+        return {"data": saved}
 
     # --- BYOK Model Center ---
 
@@ -231,7 +338,7 @@ def create_app(
             raise HTTPException(status_code=502, detail=str(exc)) from None
         return {"data": result}
 
-    # --- L3 Master Options & Batch 1 Quotation Walking Skeleton ---
+    # --- Master Options, Price Lookup, Quick Product, Alias Memory ---
 
     @app.get("/api/v1/erp/quotation-options")
     def get_quotation_options(
@@ -245,6 +352,106 @@ def create_app(
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
         return {"data": data}
 
+    @app.post("/api/v1/erp/price-quote")
+    def lookup_price_quote(
+        req: PriceQuoteLookupRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            opts = erp.get_quotation_options(operator=operator, role=role)
+            data = erp.resolve_price_quote(
+                operator=operator,
+                role=role,
+                company_id=opts["defaults"]["companyId"],
+                customer_id=req.customerId,
+                product_id=req.productId,
+                quantity=req.quantity,
+                posting_date=opts["defaults"]["transactionDate"],
+                uom=req.uom,
+                proposed_rate=req.proposedRate,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/erp/products/quick")
+    def quick_create_product(
+        req: QuickProductCreateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            product = erp.create_quick_product(
+                operator=operator,
+                role=role,
+                payload=req.model_dump(),
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+
+        store.save_custom_product(product, created_by=operator)
+        alias_saved = None
+        if req.bindAliasRawText and req.bindAliasRawText.strip():
+            alias_saved = store.upsert_sku_alias(
+                raw_text=req.bindAliasRawText,
+                product_id=product["id"],
+                customer_id=req.bindCustomerId,
+                uom=product["uom"],
+                conversion_factor="1",
+                confirmed_by=operator,
+            )
+        store.record_audit(
+            operator=operator,
+            role=role,
+            action="create_quick_product",
+            target_type="Item",
+            target_id=product["id"],
+            status="OK",
+            detail={"label": product["label"], "aliasBound": bool(alias_saved)},
+        )
+        return {"data": {"product": product, "alias": alias_saved}}
+
+    @app.get("/api/v1/aliases")
+    def list_aliases(customerId: str | None = None) -> dict[str, Any]:
+        return {"data": {"aliases": store.list_sku_aliases(customer_id=customerId, limit=100)}}
+
+    @app.post("/api/v1/aliases")
+    def upsert_alias(
+        req: AliasUpsertRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        saved = store.upsert_sku_alias(
+            raw_text=req.rawText,
+            product_id=req.productId,
+            customer_id=req.customerId,
+            uom=req.uom,
+            conversion_factor=req.conversionFactor,
+            confirmed_by=operator,
+        )
+        store.record_audit(
+            operator=operator,
+            role=role,
+            action="upsert_sku_alias",
+            target_type="SkuAlias",
+            target_id=req.productId,
+            status="OK",
+            detail={"rawText": req.rawText, "customerId": req.customerId},
+        )
+        return {"data": saved}
+
+    @app.delete("/api/v1/aliases/{alias_id}")
+    def delete_alias(alias_id: int) -> dict[str, Any]:
+        if not store.delete_sku_alias(alias_id):
+            raise HTTPException(status_code=404, detail="找不到该别名记录。")
+        return {"data": {"deleted": True, "id": alias_id}}
+
+    # --- Quotations: Chat / File Upload / Inline Edit / 3-Mode / 2-Stage Approval / Export ---
+
     @app.post("/api/v1/chat/quotation")
     def chat_create_quotation(
         req: ChatQuotationRequest,
@@ -254,6 +461,7 @@ def create_app(
     ) -> dict[str, Any]:
         operator, role = _actor(x_operator, x_role)
         idem = (idempotency_key or f"qtn-{uuid.uuid4().hex[:12]}").strip()
+        mode_arg = None if req.approvalMode in (None, 0) else req.approvalMode
         try:
             result = run_quotation_walking_skeleton(
                 message=req.message,
@@ -266,6 +474,7 @@ def create_app(
                 gateway=llm_gateway,
                 export_dir=cfg.export_dir,
                 customer_id_override=req.customerId,
+                requested_approval_mode=mode_arg,
             )
         except ErpAdapterError as exc:
             store.record_audit(
@@ -280,16 +489,178 @@ def create_app(
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
         return {"data": result}
 
+    @app.post("/api/v1/chat/quotation/upload")
+    async def upload_inquiry_quotation(
+        file: UploadFile = File(...),
+        message: str = Form(default=""),
+        customerId: str | None = Form(default=None),
+        approvalMode: int = Form(default=0),
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        idem = (idempotency_key or f"qtn-file-{uuid.uuid4().hex[:12]}").strip()
+        raw_bytes = await file.read()
+        if len(raw_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail={"code": "FILE_TOO_LARGE", "message": "询价文件不得超过 10MB。"})
+        mode_arg = None if approvalMode == 0 else approvalMode
+        try:
+            result = run_inquiry_file_upload_flow(
+                filename=file.filename or "inquiry.txt",
+                content=raw_bytes,
+                message=message,
+                operator=operator,
+                role=role,
+                idempotency_key=idem,
+                erp=erp,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+                export_dir=cfg.export_dir,
+                customer_id_override=customerId or None,
+                requested_approval_mode=mode_arg,
+            )
+        except ErpAdapterError as exc:
+            store.record_audit(
+                operator=operator,
+                role=role,
+                action="upload_inquiry_quotation",
+                target_type="Quotation",
+                target_id="",
+                status=exc.code,
+                detail={"filename": file.filename, "message": exc.message},
+            )
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": result}
+
     @app.get("/api/v1/quotations")
     def list_quotations() -> dict[str, Any]:
         return {"data": {"quotations": store.list_quotation_records(limit=30)}}
 
     @app.get("/api/v1/quotations/{quotation_id}")
     def get_quotation(quotation_id: str) -> dict[str, Any]:
-        rec = store.get_quotation_record(quotation_id)
-        if not rec:
-            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到该报价单。"})
-        return {"data": rec}
+        try:
+            data = get_quotation_detail_flow(quotation_id=quotation_id, erp=erp, store=store)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.put("/api/v1/quotations/{quotation_id}")
+    def update_quotation(
+        quotation_id: str,
+        req: QuotationUpdateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = update_quotation_draft_flow(
+                quotation_id=quotation_id,
+                payload=req.model_dump(exclude_none=True),
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            store.record_audit(
+                operator=operator,
+                role=role,
+                action="update_quotation_draft",
+                target_type="Quotation",
+                target_id=quotation_id,
+                status=exc.code,
+                detail={"message": exc.message},
+            )
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/quotations/{quotation_id}/approval-mode")
+    def switch_approval_mode_or_option(
+        quotation_id: str,
+        req: ApprovalModeSwitchRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = apply_decision_option_flow(
+                quotation_id=quotation_id,
+                approval_mode=req.approvalMode,
+                selected_option_id=req.selectedOptionId,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/quotations/{quotation_id}/submit")
+    def submit_quotation(
+        quotation_id: str,
+        req: SubmitQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = submit_quotation_for_manager_flow(
+                quotation_id=quotation_id,
+                submit_note=req.submitNote,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            store.record_audit(
+                operator=operator,
+                role=role,
+                action="submit_quotation_for_manager",
+                target_type="Quotation",
+                target_id=quotation_id,
+                status=exc.code,
+                detail={"message": exc.message},
+            )
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/quotations/{quotation_id}/reject")
+    def reject_quotation(
+        quotation_id: str,
+        req: RejectQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = reject_quotation_to_draft_flow(
+                quotation_id=quotation_id,
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            store.record_audit(
+                operator=operator,
+                role=role,
+                action="reject_quotation_to_draft",
+                target_type="Quotation",
+                target_id=quotation_id,
+                status=exc.code,
+                detail={"message": exc.message},
+            )
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
 
     @app.post("/api/v1/quotations/{quotation_id}/confirm")
     def confirm_quotation(
@@ -308,12 +679,13 @@ def create_app(
                 erp=erp,
                 store=store,
                 export_dir=cfg.export_dir,
+                require_submitted_stage=req.requireSubmittedStage,
             )
         except ErpAdapterError as exc:
             store.record_audit(
                 operator=operator,
                 role=role,
-                action="confirm_quotation_mode1",
+                action="confirm_quotation",
                 target_type="Quotation",
                 target_id=quotation_id,
                 status=exc.code,
@@ -326,14 +698,29 @@ def create_app(
     def download_quotation_xlsx(quotation_id: str):
         rec = store.get_quotation_record(quotation_id)
         if not rec or not rec.get("exportXlsxPath"):
-            raise HTTPException(status_code=404, detail="报价单模板文件不存在。")
+            raise HTTPException(status_code=404, detail="报价单 Excel 模板文件不存在。")
         path = Path(rec["exportXlsxPath"])
         if not path.exists():
-            raise HTTPException(status_code=404, detail="报价单模板文件已被清理。")
+            raise HTTPException(status_code=404, detail="报价单 Excel 模板文件已被清理。")
         return FileResponse(
             path=str(path),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             filename=f"{rec['erpQuotationId']}.xlsx",
+        )
+
+    @app.get("/api/v1/quotations/{quotation_id}/export.pdf")
+    def download_quotation_pdf(quotation_id: str):
+        rec = store.get_quotation_record(quotation_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="找不到报价记录。")
+        pkg = store.get_approval_package(rec["erpQuotationId"])
+        pdf_path = Path(pkg["exportPdfPath"]) if (pkg and pkg.get("exportPdfPath")) else (cfg.export_dir / f"{rec['erpQuotationId']}.pdf")
+        if not pdf_path.exists():
+            raise HTTPException(status_code=404, detail="报价单 PDF 文件不存在。")
+        return FileResponse(
+            path=str(pdf_path),
+            media_type="application/pdf",
+            filename=f"{rec['erpQuotationId']}.pdf",
         )
 
     @app.get("/api/v1/audit-logs")

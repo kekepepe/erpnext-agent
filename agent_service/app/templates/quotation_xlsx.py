@@ -37,7 +37,9 @@ def render_quotation_xlsx(quotation: dict[str, Any], output_path: Path) -> Path:
     ws.row_dimensions[1].height = 30
 
     ws.merge_cells("A2:I2")
-    ws["A2"] = f"报价单号：{quotation['id']}    |    状态：{quotation.get('status', 'draft')}    |    审批模式：模式{quotation.get('approvalMode', 1)}（人工确认）"
+    mode_labels = {1: "模式1（纯人工确认）", 2: "模式2（Agent建议+人工确认）", 3: "模式3（Agent辅助决策+人工确认）"}
+    mode_text = mode_labels.get(int(quotation.get("approvalMode", 1)), "模式1（纯人工确认）")
+    ws["A2"] = f"报价单号：{quotation['id']}    |    状态：{quotation.get('status', 'draft')}    |    审批方式：{mode_text}"
     ws["A2"].font = subtitle_font
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 20

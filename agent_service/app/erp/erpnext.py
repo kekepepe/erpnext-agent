@@ -80,19 +80,22 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
         product_id: str,
         quantity: str,
         posting_date: str,
+        uom: str | None = None,
+        proposed_rate: str | None = None,
     ) -> dict[str, Any]:
-        return self._request(
-            "POST",
-            "price-quote",
-            payload={
-                "kind": "sales",
-                "companyId": company_id,
-                "partnerId": customer_id,
-                "productId": product_id,
-                "quantity": quantity,
-                "postingDate": posting_date,
-            },
-        )
+        body: dict[str, Any] = {
+            "kind": "sales",
+            "companyId": company_id,
+            "partnerId": customer_id,
+            "productId": product_id,
+            "quantity": quantity,
+            "postingDate": posting_date,
+        }
+        if uom:
+            body["uom"] = uom
+        if proposed_rate is not None:
+            body["proposedRate"] = proposed_rate
+        return self._request("POST", "price-quote", payload=body)
 
     def create_quotation_draft(
         self,
@@ -104,20 +107,65 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
     ) -> dict[str, Any]:
         return self._request("POST", "quotations", payload=payload, idempotency_key=idempotency_key)
 
-    def get_quotation(self, *, operator: str, role: str, quotation_id: str) -> dict[str, Any]:
-        return self._request("GET", f"quotations/{quotation_id}")
-
-    def confirm_quotation_mode1(
+    def update_quotation_draft(
         self,
         *,
         operator: str,
         role: str,
         quotation_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        return self._request("PUT", f"quotations/{quotation_id}", payload=payload)
+
+    def get_quotation(self, *, operator: str, role: str, quotation_id: str) -> dict[str, Any]:
+        return self._request("GET", f"quotations/{quotation_id}")
+
+    def submit_quotation_for_manager(
+        self,
+        *,
+        operator: str,
+        role: str,
+        quotation_id: str,
+        submit_note: str = "",
+    ) -> dict[str, Any]:
+        doc = self.get_quotation(operator=operator, role=role, quotation_id=quotation_id)
+        doc["status"] = "pending_manager"
+        doc["submittedBy"] = operator
+        return doc
+
+    def reject_quotation_to_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        quotation_id: str,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        doc = self.get_quotation(operator=operator, role=role, quotation_id=quotation_id)
+        doc["status"] = "draft"
+        doc["rejectReason"] = reason
+        return doc
+
+    def confirm_quotation(
+        self,
+        *,
+        operator: str,
+        role: str,
+        quotation_id: str,
+        require_manager_approval: bool = True,
         confirm_note: str = "",
     ) -> dict[str, Any]:
-        # Phase 1 safety: live ERPNext submission remains guarded by native Workflow + approval.py.
         doc = self.get_quotation(operator=operator, role=role, quotation_id=quotation_id)
-        doc["status"] = "pending_erpnext_workflow_submit"
+        doc["status"] = "pending_erpnext_workflow_submit" if require_manager_approval else "confirmed"
         doc["confirmedBy"] = operator
         doc["confirmNote"] = confirm_note
         return doc
+
+    def create_quick_product(
+        self,
+        *,
+        operator: str,
+        role: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_QUICK_SKU_PENDING", "实站 ERPNext 快捷建品需先经管理员开通商品创建接口。")

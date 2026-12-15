@@ -1,0 +1,1 @@
+"""Inquiry file ingestion package."""

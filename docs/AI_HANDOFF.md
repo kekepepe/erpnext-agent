@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
-current_task: Batch 1 DONE — ready for owner review and Batch 2 (full quotation loop + 3-mode human-in-the-loop approval)
+current_task: Batch 2 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 3 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,20 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v1.0 Batch 2（报价完整闭环 + 全字段人工编辑 + 三模式与可配置两阶段审批）完成验收
+
+- **询价文件解析与 SKU 别名飞轮**：新增 [inquiry_parser.py](../agent_service/app/ingestion/inquiry_parser.py)（支持 `.xlsx / .csv / .txt` 询价文件解析）与 [sku_matcher.py](../agent_service/app/matching/sku_matcher.py)（规则精确命中 → `agent_sku_aliases` 别名库命中 → Top-3 语义候选）；人工编辑保存或提交确认时自动回写别名记忆，并支持行内快捷建品（`POST /api/v1/erp/products/quick`）与多单位换算防错（件/盒/箱自动折算与未配置单位告警）。
+- **全字段人工编辑与可配置两阶段确认流**：在 [synthetic.py](../agent_service/app/erp/synthetic.py)、[quotation_flow.py](../agent_service/app/workflows/quotation_flow.py) 与 [approval_engine.py](../agent_service/app/workflows/approval_engine.py) 实现：
+  - 草稿态全字段人工手动编辑（`PUT /api/v1/quotations/{id}`），自动对比 AI 初始草稿生成 `humanDiff` 留痕；
+  - 完整三模式人机协同审批（模式 1 纯人工 / 模式 2 Agent 建议卡+毛利规则核查 / 模式 3 Agent 多方案对比矩阵及一键套用合规/现货/让利方案）；
+  - 可配置审批流策略（`GET/PUT /api/v1/policies/approval`）：默认 `requireManagerApproval=true` 执行 **经办编辑核对 → 提交经理（锁定草稿）→ 经理批准确认或退回修改**；后续一键关闭经理复核即可切换单人自确认定稿，零代码改动。
+- **固定模板双格式导出**：新增基于 ReportLab CJK CIDFont 的正式中文 PDF 渲染器 [quotation_pdf.py](../agent_service/app/templates/quotation_pdf.py)（`GET /api/v1/quotations/{id}/export.pdf`），与 [quotation_xlsx.py](../agent_service/app/templates/quotation_xlsx.py) 同步更新签字与审批模式信息。
+- **可重构前端全面升级**：更新 [ChatPane.tsx](../agent_web/src/components/ChatPane.tsx)（文件上传 + 模式选择）、[QuotationArtifactCard.tsx](../agent_web/src/components/QuotationArtifactCard.tsx)（全字段行内表格编辑 + 快捷建品抽屉 + 人工 Diff 留痕 + 模式 1/2/3 卡片 + 两阶段/单人动态审批栏 + `.xlsx`/`.pdf` 下载），并新增 [ApprovalGovernancePanel.tsx](../agent_web/src/components/ApprovalGovernancePanel.tsx)（审批策略开关 + 别名记忆库管理 + 审计日志）。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v1-batch.py --all` 退出码 0（Batch 1 与 Batch 2 全部 PASS，涵盖 [test_batch2.py](../agent_service/tests/test_batch2.py) 2/2、`npm run build` 0 报错、以及临时端口真实 HTTP 实测：多单位盒装折算 + 人工改价破底价 Diff + 模式 3 一键回调底价 + 提交锁定 409 + 退回修改 + 经理确认 + `.pdf`/`.xlsx` 导出校验 + 单人自确认策略切换）。
+  - 全量回归通过：`compileall`、74 项既有 Python 单测、6 项 Node i18n/展示单测、`git diff --check` 全绿。
+- **分支与下一步**：Batch 2 将提交至本地 `feat/agent-erp-v1` 分支并待用户确认推送到 `origin/feat/agent-erp-v1`；下一步为 **Batch 3（多格式/纯英文客户来单 → 固定中英对照销售单 + 采购单同构 + 客户改单 Diff）**。
 
 ### 2026-12-15 AI-Native ERP v1.0 Batch 1（Walking Skeleton + 收尾前置）完成验收
 

@@ -5,6 +5,10 @@ export interface ErpHealth {
   baseUrl?: string;
 }
 
+export interface ApprovalPolicy {
+  requireManagerApproval: boolean;
+}
+
 export interface ModelPreset {
   providerType: string;
   label: string;
@@ -37,6 +41,48 @@ export interface HealthResponse {
   version: string;
   erp: ErpHealth;
   activeModel: ModelProvider | null;
+  approvalPolicy?: ApprovalPolicy;
+}
+
+export interface CustomerOption {
+  id: string;
+  label: string;
+  priceList: string;
+  tierLabel?: string;
+  customerGroup?: string;
+}
+
+export interface ProductOption {
+  id: string;
+  label: string;
+  englishName: string;
+  specification: string;
+  model: string;
+  uom: string;
+  uomConversions?: Record<string, string>;
+  minimumSale: string;
+  costPrice?: string;
+  stockQty?: string;
+}
+
+export interface QuotationOptions {
+  companies: { id: string; label: string }[];
+  customers: CustomerOption[];
+  products: ProductOption[];
+  defaults: {
+    companyId: string;
+    transactionDate: string;
+    validTill?: string;
+  };
+}
+
+export interface MatchCandidate {
+  productId: string;
+  productName?: string;
+  englishName?: string;
+  confidence: number;
+  source: string;
+  reason: string;
 }
 
 export interface QuotationLine {
@@ -47,18 +93,32 @@ export interface QuotationLine {
   specification?: string;
   model?: string;
   uom: string;
+  stockUom?: string;
+  conversionFactor?: string;
+  stockQtyRequired?: string;
+  uomWarning?: string;
   quantity: string;
   rate: string;
+  stockUomRate?: string;
   amount: string;
   priceSource?: string;
   minimumSaleRate?: string;
+  costPrice?: string;
   belowMinimumSale?: boolean;
   stockQty?: string;
+  stockShortage?: boolean;
+  rawText?: string;
+  matchConfidence?: number;
+  matchSource?: string;
+  matchReason?: string;
+  matchCandidates?: MatchCandidate[];
+  needsReview?: boolean;
   remark?: string;
 }
 
 export interface QuotationDoc {
   id: string;
+  revision?: number;
   companyId: string;
   customerId: string;
   customerName: string;
@@ -67,13 +127,59 @@ export interface QuotationDoc {
   transactionDate: string;
   validTill: string;
   currency: string;
+  remarks?: string;
   grandTotal: string;
   status: string;
   approvalMode?: number;
   createdBy: string;
+  submittedBy?: string;
   confirmedBy?: string;
   confirmNote?: string;
+  rejectReason?: string;
   lines: QuotationLine[];
+}
+
+export interface HumanDiffItem {
+  scope: string;
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface AdvisoryCheck {
+  code: string;
+  level: "ok" | "warn" | "danger";
+  title: string;
+  detail: string;
+}
+
+export interface ApprovalAdvisory {
+  recommendation?: "APPROVE" | "REVIEW" | "REJECT";
+  recommendationLabel?: string;
+  estimatedMarginPct?: string;
+  routingReason?: string;
+  summary?: string;
+  checks?: AdvisoryCheck[];
+}
+
+export interface DecisionOption {
+  id: string;
+  title: string;
+  tag: string;
+  grandTotal: string;
+  estimatedMarginPct: string;
+  deliveryImpact: string;
+  riskNote: string;
+  recommended: boolean;
+}
+
+export interface UnmatchedInquiryItem {
+  rawText: string;
+  quantity: string;
+  uom: string;
+  remark: string;
+  candidates: MatchCandidate[];
 }
 
 export interface ChatQuotationResult {
@@ -85,10 +191,23 @@ export interface ChatQuotationResult {
   fallbackNotice: string;
   approvalMode: number;
   approvalModeLabel: string;
+  requireManagerApproval: boolean;
+  stage: string;
+  humanDiff: HumanDiffItem[];
+  advisory: ApprovalAdvisory;
+  decisionOptions: DecisionOption[];
+  selectedOptionId: string;
+  submittedBy: string;
+  submittedAt: string;
+  confirmedBy: string;
+  confirmedAt: string;
+  rejectReason: string;
+  unmatchedItems: UnmatchedInquiryItem[];
   warnings: string[];
   assistantReply: string;
   quotation: QuotationDoc;
   exportUrl: string;
+  exportPdfUrl: string;
 }
 
 export interface QuotationRecordSummary {
@@ -106,4 +225,29 @@ export interface QuotationRecordSummary {
   confirmedBy: string;
   confirmedAt: string;
   updatedAt: string;
+}
+
+export interface SkuAliasRecord {
+  id: number;
+  customerId: string;
+  rawText: string;
+  normalizedText: string;
+  productId: string;
+  uom: string;
+  conversionFactor: string;
+  confirmCount: number;
+  lastConfirmedBy: string;
+  updatedAt: string;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  operator: string;
+  role: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  status: string;
+  detail: Record<string, unknown>;
+  createdAt: string;
 }

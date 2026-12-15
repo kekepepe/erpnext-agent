@@ -20,15 +20,55 @@ ROLE_ALIASES = {
 ALLOWED_QUOTATION_CREATOR_ROLES = {"R1销售经办", "R1销售经理", "System Manager"}
 ALLOWED_QUOTATION_APPROVER_ROLES = {"R1销售经理", "R1业务负责人", "System Manager"}
 
+UOM_SYNONYMS = {
+    "pcs": "件",
+    "pc": "件",
+    "piece": "件",
+    "pieces": "件",
+    "ea": "件",
+    "个": "件",
+    "件": "件",
+    "box": "盒",
+    "boxes": "盒",
+    "盒": "盒",
+    "ctn": "箱",
+    "carton": "箱",
+    "cartons": "箱",
+    "箱": "箱",
+    "set": "套",
+    "sets": "套",
+    "套": "套",
+    "把": "把",
+    "支": "支",
+    "根": "支",
+    "包": "包",
+    "pack": "包",
+}
+
 
 def normalize_role(role: str) -> str:
     raw = (role or "").strip()
     return ROLE_ALIASES.get(raw, raw)
 
 
+def normalize_uom_label(uom: str | None) -> str:
+    raw = (uom or "").strip()
+    if not raw:
+        return ""
+    return UOM_SYNONYMS.get(raw.lower(), raw)
+
+
 def _fmt_dec(val: Decimal) -> str:
     q = val.quantize(Decimal("0.01"))
     return format(q, "f")
+
+
+def _fmt_qty(val: Decimal) -> str:
+    norm = val.normalize()
+    if norm == norm.to_integral():
+        return str(norm.quantize(Decimal("1")))
+    text = format(norm, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def _canonical_digest(payload: dict[str, Any]) -> str:
@@ -37,11 +77,11 @@ def _canonical_digest(payload: dict[str, Any]) -> str:
 
 
 class SyntheticErpAdapter(ErpAdapter):
-    """In-memory synthetic ERP adapter mirroring ERPNext v16 + hardware_erp pricing & approval guards."""
+    """In-memory synthetic ERP adapter mirroring ERPNext v16 + hardware_erp pricing, UOM & approval guards."""
 
     mode_name = "synthetic"
 
-    def __init__(self) -> None:
+    def __init__(self, extra_products: list[dict[str, Any]] | None = None) -> None:
         self._companies = [
             {"id": "R1合成五金贸易有限公司", "label": "R1合成五金贸易有限公司"},
         ]
@@ -74,7 +114,7 @@ class SyntheticErpAdapter(ErpAdapter):
                 "currency": "CNY",
             },
         ]
-        self._products = [
+        self._products: list[dict[str, Any]] = [
             {
                 "id": "HW-BOLT-M8X30",
                 "label": "304不锈钢内六角螺栓 M8×30",
@@ -82,7 +122,9 @@ class SyntheticErpAdapter(ErpAdapter):
                 "specification": "M8×30",
                 "model": "DIN912-M8-30",
                 "uom": "件",
+                "uomConversions": {"件": "1", "盒": "50", "箱": "500"},
                 "minimumSale": "0.65",
+                "costPrice": "0.52",
                 "stockQty": "1200",
                 "keywords": ["内六角螺栓", "不锈钢螺栓", "螺栓", "M8*30", "M8x30", "M8×30", "DIN912", "bolt"],
                 "prices": {
@@ -102,7 +144,9 @@ class SyntheticErpAdapter(ErpAdapter):
                 "specification": "M8",
                 "model": "DIN934-M8",
                 "uom": "件",
+                "uomConversions": {"件": "1", "盒": "100", "箱": "1000"},
                 "minimumSale": "0.22",
+                "costPrice": "0.17",
                 "stockQty": "3500",
                 "keywords": ["六角螺母", "不锈钢螺母", "螺母", "M8螺母", "DIN934", "nut"],
                 "prices": {
@@ -122,7 +166,9 @@ class SyntheticErpAdapter(ErpAdapter):
                 "specification": "14mm",
                 "model": "CRV-RW-14",
                 "uom": "把",
+                "uomConversions": {"把": "1", "套": "5", "箱": "20"},
                 "minimumSale": "22.00",
+                "costPrice": "18.00",
                 "stockQty": "85",
                 "keywords": ["梅花扳手", "棘轮扳手", "扳手", "14mm", "CRV-RW-14", "wrench"],
                 "prices": {
@@ -142,7 +188,9 @@ class SyntheticErpAdapter(ErpAdapter):
                 "specification": "6.0mm",
                 "model": "M35-DB-60",
                 "uom": "支",
+                "uomConversions": {"支": "1", "盒": "10", "箱": "100"},
                 "minimumSale": "6.50",
+                "costPrice": "5.10",
                 "stockQty": "240",
                 "keywords": ["麻花钻头", "含钴钻头", "钻头", "6mm", "6.0mm", "M35", "drill"],
                 "prices": {
@@ -156,6 +204,13 @@ class SyntheticErpAdapter(ErpAdapter):
                 "partyPrices": {},
             },
         ]
+        if extra_products:
+            existing_ids = {p["id"] for p in self._products}
+            for item in extra_products:
+                if item.get("id") and item["id"] not in existing_ids:
+                    self._products.append(item)
+                    existing_ids.add(item["id"])
+
         self._quotations: dict[str, dict[str, Any]] = {}
         self._idempotency: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
         self._seq = 0
@@ -166,6 +221,20 @@ class SyntheticErpAdapter(ErpAdapter):
             "connected": True,
             "note": "本地合成 L3 适配器运行中（与 ERPNext Business API v1 契约同构）",
         }
+
+    def _resolve_uom(self, product: dict[str, Any], requested_uom: str | None) -> tuple[str, Decimal, str | None]:
+        stock_uom = product["uom"]
+        conv_map: dict[str, str] = product.get("uomConversions") or {stock_uom: "1"}
+        if not requested_uom:
+            return stock_uom, Decimal("1"), None
+        norm = normalize_uom_label(requested_uom)
+        if norm in conv_map:
+            return norm, Decimal(str(conv_map[norm])), None
+        return (
+            norm,
+            Decimal("1"),
+            f"商品 {product['id']} 未配置单位「{requested_uom}」的换算率（库存基本单位为「{stock_uom}」），暂按 1:1 估算，请人工核对换算关系！",
+        )
 
     def get_quotation_options(self, *, operator: str, role: str) -> dict[str, Any]:
         if not operator or operator == "Guest":
@@ -191,7 +260,9 @@ class SyntheticErpAdapter(ErpAdapter):
                     "specification": p["specification"],
                     "model": p["model"],
                     "uom": p["uom"],
+                    "uomConversions": p.get("uomConversions", {p["uom"]: "1"}),
                     "minimumSale": p["minimumSale"],
+                    "costPrice": p.get("costPrice", "0.00"),
                     "stockQty": p["stockQty"],
                     "keywords": p["keywords"],
                 }
@@ -214,6 +285,8 @@ class SyntheticErpAdapter(ErpAdapter):
         product_id: str,
         quantity: str,
         posting_date: str,
+        uom: str | None = None,
+        proposed_rate: str | None = None,
     ) -> dict[str, Any]:
         if not operator or operator == "Guest":
             raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
@@ -224,34 +297,42 @@ class SyntheticErpAdapter(ErpAdapter):
         if not product:
             raise ErpAdapterError(422, "PRODUCT_NOT_FOUND", f"未找到商品：{product_id}")
 
+        eff_uom, conv_factor, uom_warning = self._resolve_uom(product, uom)
+
         candidates: list[dict[str, Any]] = []
-        party_rate = product["partyPrices"].get(customer_id)
+        party_rate = product.get("partyPrices", {}).get(customer_id)
         if party_rate is not None:
+            unit_rate = (Decimal(str(party_rate)) * conv_factor).quantize(Decimal("0.01"))
             candidates.append(
                 {
                     "source": "party_price",
                     "sourceLabel": f"客户专价（{customer['label']}）",
-                    "rate": party_rate,
+                    "stockUomRate": _fmt_dec(Decimal(str(party_rate))),
+                    "rate": _fmt_dec(unit_rate),
                     "priceList": customer["priceList"],
                 }
             )
-        tier_rate = product["prices"].get(customer["priceList"])
+        tier_rate = product.get("prices", {}).get(customer["priceList"])
         if tier_rate is not None:
+            unit_rate = (Decimal(str(tier_rate)) * conv_factor).quantize(Decimal("0.01"))
             candidates.append(
                 {
                     "source": "tier_price",
                     "sourceLabel": f"客户等级档位价（{customer['priceList']}）",
-                    "rate": tier_rate,
+                    "stockUomRate": _fmt_dec(Decimal(str(tier_rate))),
+                    "rate": _fmt_dec(unit_rate),
                     "priceList": customer["priceList"],
                 }
             )
-        retail_rate = product["prices"].get("零售价")
+        retail_rate = product.get("prices", {}).get("零售价")
         if retail_rate is not None and customer["priceList"] != "零售价":
+            unit_rate = (Decimal(str(retail_rate)) * conv_factor).quantize(Decimal("0.01"))
             candidates.append(
                 {
                     "source": "item_default",
                     "sourceLabel": "默认零售价",
-                    "rate": retail_rate,
+                    "stockUomRate": _fmt_dec(Decimal(str(retail_rate))),
+                    "rate": _fmt_dec(unit_rate),
                     "priceList": "零售价",
                 }
             )
@@ -259,24 +340,95 @@ class SyntheticErpAdapter(ErpAdapter):
         selected = candidates[0] if candidates else {
             "source": "none",
             "sourceLabel": "无匹配价格",
+            "stockUomRate": "0.00",
             "rate": "0.00",
             "priceList": customer["priceList"],
         }
-        rate_dec = Decimal(str(selected["rate"]))
+
+        check_rate = Decimal(str(proposed_rate)) if proposed_rate is not None else Decimal(str(selected["rate"]))
+        stock_uom_rate = (check_rate / conv_factor).quantize(Decimal("0.0001")) if conv_factor > 0 else check_rate
         min_dec = Decimal(str(product["minimumSale"]))
-        below_min = rate_dec < min_dec
+        below_min = min_dec > 0 and stock_uom_rate < min_dec
         return {
             "productId": product["id"],
             "customerId": customer["id"],
             "priceList": customer["priceList"],
+            "uom": eff_uom,
+            "stockUom": product["uom"],
+            "conversionFactor": _fmt_qty(conv_factor),
+            "uomWarning": uom_warning,
             "selected": selected,
             "candidates": candidates,
             "minimumSaleCheck": {
                 "belowMinimumSale": below_min,
                 "minimumSaleRate": _fmt_dec(min_dec),
-                "warning": f"建议价 {_fmt_dec(rate_dec)} 低于最低售价参考 {_fmt_dec(min_dec)}" if below_min else None,
+                "stockUomRate": _fmt_dec(stock_uom_rate),
+                "warning": (
+                    f"单价折算为库存单位（{_fmt_dec(stock_uom_rate)}/{product['uom']}）低于最低售价参考 {_fmt_dec(min_dec)}/{product['uom']}"
+                    if below_min
+                    else None
+                ),
             },
         }
+
+    def _build_lines(self, customer: dict[str, Any], raw_lines: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], Decimal]:
+        lines: list[dict[str, Any]] = []
+        grand_total = Decimal("0.00")
+        for idx, item in enumerate(raw_lines):
+            product = next((p for p in self._products if p["id"] == item.get("productId")), None)
+            if not product:
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行商品不存在：{item.get('productId')}")
+            try:
+                qty_dec = Decimal(str(item["quantity"]))
+                rate_dec = Decimal(str(item["rate"]))
+            except (InvalidOperation, KeyError, TypeError):
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行数量或单价格式无效。") from None
+            if qty_dec <= 0 or rate_dec < 0:
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行数量须大于 0 且单价不能为负。")
+
+            eff_uom, conv_factor, uom_warning = self._resolve_uom(product, item.get("uom"))
+            stock_qty_needed = qty_dec * conv_factor
+            stock_available = Decimal(str(product["stockQty"]))
+            stock_uom_rate = (rate_dec / conv_factor) if conv_factor > 0 else rate_dec
+            min_dec = Decimal(str(product["minimumSale"]))
+            cost_dec = Decimal(str(product.get("costPrice", "0")))
+
+            amount_dec = (qty_dec * rate_dec).quantize(Decimal("0.01"))
+            grand_total += amount_dec
+
+            lines.append(
+                {
+                    "lineNo": idx + 1,
+                    "productId": product["id"],
+                    "productName": product["label"],
+                    "englishName": product["englishName"],
+                    "specification": product["specification"],
+                    "model": product["model"],
+                    "uom": eff_uom,
+                    "stockUom": product["uom"],
+                    "conversionFactor": _fmt_qty(conv_factor),
+                    "stockQtyRequired": _fmt_qty(stock_qty_needed),
+                    "uomWarning": uom_warning or "",
+                    "quantity": _fmt_qty(qty_dec),
+                    "rate": _fmt_dec(rate_dec),
+                    "stockUomRate": _fmt_dec(stock_uom_rate),
+                    "amount": _fmt_dec(amount_dec),
+                    "priceSource": item.get("priceSource", "") or f"客户等级档位价（{customer['priceList']}）",
+                    "minimumSaleRate": product["minimumSale"],
+                    "costPrice": _fmt_dec(cost_dec),
+                    "belowMinimumSale": min_dec > 0 and stock_uom_rate < min_dec,
+                    "stockQty": product["stockQty"],
+                    "stockShortage": stock_qty_needed > stock_available,
+                    "rawText": item.get("rawText", ""),
+                    "matchConfidence": item.get("matchConfidence", 1.0),
+                    "matchSource": item.get("matchSource", "manual"),
+                    "matchReason": item.get("matchReason", ""),
+                    "matchCandidates": item.get("matchCandidates", []),
+                    "needsReview": bool(item.get("needsReview", False)),
+                    "remark": item.get("remark", ""),
+                }
+            )
+        return lines, grand_total
 
     def create_quotation_draft(
         self,
@@ -310,40 +462,7 @@ class SyntheticErpAdapter(ErpAdapter):
         if not raw_lines:
             raise ErpAdapterError(422, "VALIDATION_ERROR", "至少需要一行报价商品。")
 
-        lines: list[dict[str, Any]] = []
-        grand_total = Decimal("0.00")
-        for idx, item in enumerate(raw_lines):
-            product = next((p for p in self._products if p["id"] == item.get("productId")), None)
-            if not product:
-                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行商品不存在：{item.get('productId')}")
-            try:
-                qty_dec = Decimal(str(item["quantity"]))
-                rate_dec = Decimal(str(item["rate"]))
-            except (InvalidOperation, KeyError, TypeError):
-                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行数量或单价格式无效。") from None
-            if qty_dec <= 0 or rate_dec < 0:
-                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行数量须大于 0 且单价不能为负。")
-            amount_dec = (qty_dec * rate_dec).quantize(Decimal("0.01"))
-            grand_total += amount_dec
-            lines.append(
-                {
-                    "lineNo": idx + 1,
-                    "productId": product["id"],
-                    "productName": product["label"],
-                    "englishName": product["englishName"],
-                    "specification": product["specification"],
-                    "model": product["model"],
-                    "uom": item.get("uom") or product["uom"],
-                    "quantity": format(qty_dec.normalize(), "f"),
-                    "rate": _fmt_dec(rate_dec),
-                    "amount": _fmt_dec(amount_dec),
-                    "priceSource": item.get("priceSource", ""),
-                    "minimumSaleRate": product["minimumSale"],
-                    "belowMinimumSale": rate_dec < Decimal(product["minimumSale"]),
-                    "stockQty": product["stockQty"],
-                    "remark": item.get("remark", ""),
-                }
-            )
+        lines, grand_total = self._build_lines(customer, raw_lines)
 
         self._seq += 1
         tx_date = payload.get("transactionDate") or date.today().isoformat()
@@ -351,6 +470,7 @@ class SyntheticErpAdapter(ErpAdapter):
         qid = f"SAL-QTN-{tx_date.replace('-', '')}-{self._seq:04d}"
         doc = {
             "id": qid,
+            "revision": 1,
             "companyId": payload.get("companyId") or self._companies[0]["id"],
             "customerId": customer["id"],
             "customerName": customer["label"],
@@ -359,15 +479,63 @@ class SyntheticErpAdapter(ErpAdapter):
             "transactionDate": tx_date,
             "validTill": valid_till,
             "currency": payload.get("currency") or customer["currency"],
+            "remarks": payload.get("remarks") or "",
             "grandTotal": _fmt_dec(grand_total),
             "status": "draft",
             "createdBy": operator,
+            "submittedBy": "",
             "confirmedBy": "",
             "confirmNote": "",
+            "rejectReason": "",
             "lines": lines,
         }
         self._quotations[qid] = doc
         self._idempotency[idem_slot] = (digest, doc)
+        return dict(doc)
+
+    def update_quotation_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        quotation_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        canonical_role = normalize_role(role)
+        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权编辑报价草稿。")
+        doc = self._quotations.get(quotation_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
+        if doc["status"] != "draft":
+            raise ErpAdapterError(409, "DRAFT_LOCKED", "报价单已提交审批或已确认，禁止直接修改；如需修改请先由经理退回草稿。")
+
+        expected_rev = payload.get("revision")
+        if expected_rev is not None and int(expected_rev) != int(doc.get("revision", 1)):
+            raise ErpAdapterError(409, "STALE_REVISION", "报价草稿已被更新，请刷新最新版本后重试。")
+
+        customer_id = payload.get("customerId") or doc["customerId"]
+        customer = next((c for c in self._customers if c["id"] == customer_id), None)
+        if not customer:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", f"客户不存在：{customer_id}")
+
+        raw_lines = payload.get("lines")
+        if not isinstance(raw_lines, list) or not raw_lines:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", "至少需要一行报价商品。")
+
+        lines, grand_total = self._build_lines(customer, raw_lines)
+        doc["customerId"] = customer["id"]
+        doc["customerName"] = customer["label"]
+        doc["tierLabel"] = customer["tierLabel"]
+        doc["priceList"] = customer["priceList"]
+        doc["transactionDate"] = payload.get("transactionDate") or doc["transactionDate"]
+        doc["validTill"] = payload.get("validTill") if payload.get("validTill") is not None else doc["validTill"]
+        doc["remarks"] = payload.get("remarks") if payload.get("remarks") is not None else doc.get("remarks", "")
+        doc["lines"] = lines
+        doc["grandTotal"] = _fmt_dec(grand_total)
+        doc["revision"] = int(doc.get("revision", 1)) + 1
         return dict(doc)
 
     def get_quotation(self, *, operator: str, role: str, quotation_id: str) -> dict[str, Any]:
@@ -378,12 +546,64 @@ class SyntheticErpAdapter(ErpAdapter):
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
         return dict(doc)
 
-    def confirm_quotation_mode1(
+    def submit_quotation_for_manager(
         self,
         *,
         operator: str,
         role: str,
         quotation_id: str,
+        submit_note: str = "",
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        canonical_role = normalize_role(role)
+        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权提交报价单。")
+        doc = self._quotations.get(quotation_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
+        if doc["status"] != "draft":
+            raise ErpAdapterError(409, "INVALID_TRANSITION", f"当前状态为 {doc['status']}，仅草稿可提交经理审批。")
+
+        doc["status"] = "pending_manager"
+        doc["submittedBy"] = operator
+        doc["rejectReason"] = ""
+        if submit_note:
+            doc["remarks"] = (f"{doc.get('remarks', '')}\n经办提交说明：{submit_note}").strip()
+        return dict(doc)
+
+    def reject_quotation_to_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        quotation_id: str,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        canonical_role = normalize_role(role)
+        if canonical_role not in ALLOWED_QUOTATION_APPROVER_ROLES:
+            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权退回审批单。")
+        doc = self._quotations.get(quotation_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
+        if doc["status"] != "pending_manager":
+            raise ErpAdapterError(409, "INVALID_TRANSITION", "仅「待经理复核」状态的报价单可退回草稿。")
+        if operator == doc.get("submittedBy") or operator == doc.get("createdBy"):
+            raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "制单/提交人不可替代经理执行退回或审批动作。")
+
+        doc["status"] = "draft"
+        doc["rejectReason"] = reason.strip() or "经理退回，请核对后重新提交。"
+        return dict(doc)
+
+    def confirm_quotation(
+        self,
+        *,
+        operator: str,
+        role: str,
+        quotation_id: str,
+        require_manager_approval: bool = True,
         confirm_note: str = "",
     ) -> dict[str, Any]:
         if not operator or operator == "Guest":
@@ -391,15 +611,94 @@ class SyntheticErpAdapter(ErpAdapter):
         doc = self._quotations.get(quotation_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
-        if doc["status"] != "draft":
+        if doc["status"] == "confirmed":
             raise ErpAdapterError(409, "ALREADY_CONFIRMED", "该报价单已确认，无法重复提交。")
+
         canonical_role = normalize_role(role)
-        if canonical_role not in ALLOWED_QUOTATION_APPROVER_ROLES:
-            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权审批确认报价单，请由销售经理或负责人确认。")
-        if operator == doc["createdBy"]:
-            raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "创建人不得审批确认自己创建的报价单（审批守卫拦截）。")
+        if require_manager_approval:
+            if canonical_role not in ALLOWED_QUOTATION_APPROVER_ROLES:
+                raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权审批确认报价单，请由销售经理或负责人确认。")
+            if operator == doc["createdBy"] or (doc.get("submittedBy") and operator == doc["submittedBy"]):
+                raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "创建人/提交人不得审批确认自己的报价单（审批守卫拦截）。")
+        else:
+            if canonical_role not in (ALLOWED_QUOTATION_CREATOR_ROLES | ALLOWED_QUOTATION_APPROVER_ROLES):
+                raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权确认报价单。")
 
         doc["status"] = "confirmed"
         doc["confirmedBy"] = operator
         doc["confirmNote"] = confirm_note
         return dict(doc)
+
+    def create_quick_product(
+        self,
+        *,
+        operator: str,
+        role: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        canonical_role = normalize_role(role)
+        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权快捷新建商品。")
+
+        code = (payload.get("id") or "").strip().upper()
+        label = (payload.get("label") or "").strip()
+        if not code or not label:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", "商品编号与中文品名均为必填。")
+        if any(p["id"] == code for p in self._products):
+            raise ErpAdapterError(409, "PRODUCT_EXISTS", f"商品编号 {code} 已存在。")
+
+        base_uom = normalize_uom_label(payload.get("uom") or "件") or "件"
+        try:
+            retail = Decimal(str(payload.get("retailPrice") or payload.get("tier2Price") or "10.00"))
+            tier2 = Decimal(str(payload.get("tier2Price") or retail))
+            min_sale = Decimal(str(payload.get("minimumSale") or (tier2 * Decimal("0.80"))))
+            cost = Decimal(str(payload.get("costPrice") or (min_sale * Decimal("0.80"))))
+            stock = Decimal(str(payload.get("stockQty") or "100"))
+        except InvalidOperation:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", "价格或库存数值格式无效。") from None
+
+        uom_conv = {base_uom: "1"}
+        if payload.get("boxFactor"):
+            try:
+                bf = Decimal(str(payload["boxFactor"]))
+                if bf > 1:
+                    uom_conv["盒"] = _fmt_qty(bf)
+            except InvalidOperation:
+                pass
+
+        product = {
+            "id": code,
+            "label": label,
+            "englishName": (payload.get("englishName") or "").strip(),
+            "specification": (payload.get("specification") or "").strip(),
+            "model": (payload.get("model") or "").strip(),
+            "uom": base_uom,
+            "uomConversions": uom_conv,
+            "minimumSale": _fmt_dec(min_sale),
+            "costPrice": _fmt_dec(cost),
+            "stockQty": _fmt_qty(stock),
+            "keywords": [
+                k
+                for k in [
+                    code,
+                    label,
+                    (payload.get("englishName") or "").strip(),
+                    (payload.get("specification") or "").strip(),
+                    (payload.get("model") or "").strip(),
+                ]
+                if k
+            ],
+            "prices": {
+                "零售价": _fmt_dec(retail),
+                "预设售价1档": _fmt_dec((tier2 * Decimal("0.92")).quantize(Decimal("0.01"))),
+                "预设售价2档": _fmt_dec(tier2),
+                "预设售价3档": _fmt_dec((tier2 * Decimal("1.08")).quantize(Decimal("0.01"))),
+                "预设售价4档": _fmt_dec((tier2 * Decimal("1.15")).quantize(Decimal("0.01"))),
+                "预设售价5档": _fmt_dec(retail),
+            },
+            "partyPrices": {},
+        }
+        self._products.append(product)
+        return dict(product)

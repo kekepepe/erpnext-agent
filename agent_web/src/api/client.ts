@@ -1,9 +1,14 @@
 import type {
+  ApprovalPolicy,
+  AuditLogRecord,
   ChatQuotationResult,
   HealthResponse,
   ModelPreset,
   ModelProvider,
+  ProductOption,
+  QuotationOptions,
   QuotationRecordSummary,
+  SkuAliasRecord,
 } from "../types/api";
 
 export interface ActorIdentity {
@@ -17,7 +22,8 @@ async function requestJson<T>(
   options: RequestInit & { actor?: ActorIdentity; idempotencyKey?: string } = {},
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
-  if (!headers.has("Content-Type") && options.body) {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (!isFormData && !headers.has("Content-Type") && options.body) {
     headers.set("Content-Type", "application/json");
   }
   if (options.actor) {
@@ -48,6 +54,98 @@ async function requestJson<T>(
 
 export const apiClient = {
   getHealth: () => requestJson<HealthResponse>("/health"),
+
+  getQuotationOptions: async (actor: ActorIdentity) => {
+    const res = await requestJson<{ data: QuotationOptions }>("/api/v1/erp/quotation-options", { actor });
+    return res.data;
+  },
+
+  lookupPriceQuote: async (
+    payload: { customerId: string; productId: string; quantity: string; uom?: string; proposedRate?: string },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{
+      data: {
+        uom: string;
+        conversionFactor: string;
+        uomWarning?: string | null;
+        selected: { rate: string; sourceLabel: string };
+      };
+    }>("/api/v1/erp/price-quote", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  quickCreateProduct: async (
+    payload: {
+      id: string;
+      label: string;
+      englishName?: string;
+      specification?: string;
+      model?: string;
+      uom?: string;
+      boxFactor?: string;
+      tier2Price: string;
+      minimumSale?: string;
+      stockQty?: string;
+      bindAliasRawText?: string;
+      bindCustomerId?: string;
+    },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: { product: ProductOption; alias: SkuAliasRecord | null } }>(
+      "/api/v1/erp/products/quick",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  getApprovalPolicy: async () => {
+    const res = await requestJson<{ data: ApprovalPolicy }>("/api/v1/policies/approval");
+    return res.data;
+  },
+
+  updateApprovalPolicy: async (requireManagerApproval: boolean, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ApprovalPolicy }>("/api/v1/policies/approval", {
+      method: "PUT",
+      body: JSON.stringify({ requireManagerApproval }),
+      actor,
+    });
+    return res.data;
+  },
+
+  listAliases: async () => {
+    const res = await requestJson<{ data: { aliases: SkuAliasRecord[] } }>("/api/v1/aliases");
+    return res.data.aliases;
+  },
+
+  upsertAlias: async (
+    payload: { rawText: string; productId: string; customerId?: string; uom?: string },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: SkuAliasRecord }>("/api/v1/aliases", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  deleteAlias: async (aliasId: number) => {
+    await requestJson(`/api/v1/aliases/${aliasId}`, { method: "DELETE" });
+  },
+
+  listAuditLogs: async () => {
+    const res = await requestJson<{ data: { logs: AuditLogRecord[] } }>("/api/v1/audit-logs");
+    return res.data.logs;
+  },
 
   getPresets: async () => {
     const res = await requestJson<{ data: { presets: ModelPreset[] } }>("/api/v1/models/presets");
@@ -109,10 +207,37 @@ export const apiClient = {
     return res.data;
   },
 
-  sendQuotationChat: async (message: string, actor: ActorIdentity, idempotencyKey: string) => {
+  sendQuotationChat: async (
+    message: string,
+    approvalMode: number,
+    actor: ActorIdentity,
+    idempotencyKey: string,
+  ) => {
     const res = await requestJson<{ data: ChatQuotationResult }>("/api/v1/chat/quotation", {
       method: "POST",
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, approvalMode }),
+      actor,
+      idempotencyKey,
+    });
+    return res.data;
+  },
+
+  uploadInquiryFile: async (
+    file: File,
+    message: string,
+    customerId: string,
+    approvalMode: number,
+    actor: ActorIdentity,
+    idempotencyKey: string,
+  ) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("message", message);
+    if (customerId) form.append("customerId", customerId);
+    form.append("approvalMode", String(approvalMode));
+    const res = await requestJson<{ data: ChatQuotationResult }>("/api/v1/chat/quotation/upload", {
+      method: "POST",
+      body: form,
       actor,
       idempotencyKey,
     });
@@ -124,22 +249,99 @@ export const apiClient = {
     return res.data.quotations;
   },
 
-  confirmQuotationMode1: async (quotationId: string, confirmNote: string, actor: ActorIdentity) => {
-    const res = await requestJson<{
-      data: {
-        recordId: string;
-        erpQuotationId: string;
-        status: string;
-        confirmedBy: string;
-        confirmedAt: string;
-        quotation: ChatQuotationResult["quotation"];
-        exportUrl: string;
-      };
-    }>(`/api/v1/quotations/${encodeURIComponent(quotationId)}/confirm`, {
-      method: "POST",
-      body: JSON.stringify({ confirmNote }),
-      actor,
-    });
+  getQuotationDetail: async (quotationId: string) => {
+    const res = await requestJson<{ data: ChatQuotationResult }>(
+      `/api/v1/quotations/${encodeURIComponent(quotationId)}`,
+    );
+    return res.data;
+  },
+
+  updateQuotationDraft: async (
+    quotationId: string,
+    payload: {
+      revision?: number;
+      customerId: string;
+      transactionDate: string;
+      validTill: string;
+      remarks: string;
+      approvalMode: number;
+      lines: {
+        productId: string;
+        quantity: string;
+        uom: string;
+        rate: string;
+        priceSource?: string;
+        rawText?: string;
+        remark?: string;
+      }[];
+    },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: ChatQuotationResult }>(
+      `/api/v1/quotations/${encodeURIComponent(quotationId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  switchApprovalModeOrOption: async (
+    quotationId: string,
+    payload: { approvalMode?: number; selectedOptionId?: string },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: ChatQuotationResult }>(
+      `/api/v1/quotations/${encodeURIComponent(quotationId)}/approval-mode`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  submitQuotationForManager: async (quotationId: string, submitNote: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ChatQuotationResult }>(
+      `/api/v1/quotations/${encodeURIComponent(quotationId)}/submit`,
+      {
+        method: "POST",
+        body: JSON.stringify({ submitNote }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  rejectQuotationToDraft: async (quotationId: string, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ChatQuotationResult }>(
+      `/api/v1/quotations/${encodeURIComponent(quotationId)}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  confirmQuotation: async (
+    quotationId: string,
+    confirmNote: string,
+    actor: ActorIdentity,
+    requireSubmittedStage = true,
+  ) => {
+    const res = await requestJson<{ data: ChatQuotationResult }>(
+      `/api/v1/quotations/${encodeURIComponent(quotationId)}/confirm`,
+      {
+        method: "POST",
+        body: JSON.stringify({ confirmNote, requireSubmittedStage }),
+        actor,
+      },
+    );
     return res.data;
   },
 };

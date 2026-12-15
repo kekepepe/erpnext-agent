@@ -1,7 +1,8 @@
-"""Batch 1 Walking Skeleton workflow: chat inquiry -> BYOK extraction -> L3 tier pricing -> ERP draft -> fixed xlsx -> Mode 1 confirm."""
+"""Batch 1 & Batch 2 Quotation workflow: chat/file inquiry -> 3-layer SKU match & alias flywheel -> UOM/tier pricing -> inline edit + Diff -> 3-mode 2-stage approval -> XLSX & PDF."""
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import uuid
@@ -10,84 +11,61 @@ from pathlib import Path
 from typing import Any
 
 from ..erp.port import ErpAdapter, ErpAdapterError
+from ..ingestion.inquiry_parser import parse_inquiry_file
 from ..llm.gateway import BYOKGateway, LLMGatewayError, parse_json_object_from_text
+from ..matching.sku_matcher import match_inquiry_item
 from ..security import SecretVault
 from ..storage import AgentStore, utc_now_iso
+from ..templates.quotation_pdf import render_quotation_pdf
 from ..templates.quotation_xlsx import render_quotation_xlsx
+from .approval_engine import MODE_LABELS, build_approval_analysis, compute_human_diff
 
 
-def _extract_locally(message: str, options: dict[str, Any]) -> dict[str, Any]:
-    """Deterministic fallback extractor so Batch 1 works offline and before API keys are configured."""
-    text = message.strip()
-    lower_text = text.lower()
-
-    # 1. Match customer
-    matched_customer = None
-    for cust in options.get("customers") or []:
+def _find_customer_from_text(text: str, customers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    lower_text = (text or "").lower()
+    for cust in customers:
         candidates = [cust["id"], cust["label"], *(cust.get("aliases") or [])]
         if any(token.lower() in lower_text for token in candidates if token):
-            matched_customer = cust
-            break
-    if matched_customer is None and options.get("customers"):
-        matched_customer = options["customers"][0]
+            return cust
+    return customers[0] if customers else None
 
-    # 2. Split into clauses and match products + quantities
+
+def _extract_clauses_locally(message: str) -> list[dict[str, Any]]:
+    """Split natural-language inquiry text into (rawText, quantity, uom) clauses."""
+    text = (message or "").strip()
     clauses = [c.strip() for c in re.split(r"[,，;；\n、]+|以及|和|and", text, flags=re.IGNORECASE) if c.strip()]
-    matched_items: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-
-    products = options.get("products") or []
-
-    def _find_qty(snippet: str) -> str:
-        # Match patterns like "100件", "50 pcs", "x 20", "数量 30", or standalone leading numbers (avoiding M8/14mm/304/6.0mm)
-        cleaned = re.sub(r"\b(?:304|316|M\d+(?:[xX×*]\d+)?|\d+(?:\.\d+)?\s*mm|DIN\d+)\b", " ", snippet, flags=re.IGNORECASE)
-        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:件|个|把|支|盒|箱|套|pcs|pc|sets?|boxes?)?", cleaned, flags=re.IGNORECASE)
+    results: list[dict[str, Any]] = []
+    for clause in clauses:
+        cleaned = re.sub(r"\b(?:304|316|M\d+(?:[xX×*]\d+)?|\d+(?:\.\d+)?\s*mm|DIN\d+)\b", " ", clause, flags=re.IGNORECASE)
+        m = re.search(
+            r"(\d+(?:\.\d+)?)\s*(件|个|把|支|盒|箱|套|包|pcs|pc|sets?|boxes?|box|ctn)?",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        qty = "10"
+        uom = ""
         if m:
             try:
                 val = Decimal(m.group(1))
                 if val > 0:
-                    return format(val.normalize(), "f")
+                    qty = format(val.normalize(), "f")
             except Exception:
                 pass
-        return "10"
-
-    for clause in clauses:
-        cl_low = clause.lower()
-        best_prod = None
-        best_score = 0
-        for prod in products:
-            tokens = [prod["id"], prod["label"], prod.get("englishName", ""), prod.get("model", ""), *(prod.get("keywords") or [])]
-            score = 0
-            for tok in tokens:
-                t = (tok or "").strip().lower()
-                if t and t in cl_low:
-                    score += len(t)
-            if score > best_score:
-                best_score = score
-                best_prod = prod
-        if best_prod and best_prod["id"] not in seen_ids:
-            seen_ids.add(best_prod["id"])
-            matched_items.append(
-                {
-                    "productId": best_prod["id"],
-                    "quantity": _find_qty(clause),
-                    "remark": "",
-                }
-            )
-
-    if not matched_items and products:
-        # Try whole-text scan for any matching product keyword
-        for prod in products:
-            tokens = [prod["id"], prod["label"], prod.get("model", ""), *(prod.get("keywords") or [])]
-            if any(tok and tok.lower() in lower_text for tok in tokens):
-                matched_items.append({"productId": prod["id"], "quantity": _find_qty(text), "remark": ""})
-        if not matched_items:
-            matched_items.append({"productId": products[0]["id"], "quantity": _find_qty(text), "remark": "默认样例匹配"})
-
-    return {
-        "customerId": matched_customer["id"] if matched_customer else "",
-        "items": matched_items,
-    }
+            uom = (m.group(2) or "").strip()
+        # Strip explicit customer inquiry prefixes (e.g. "给客户A报价：" / "Customer A needs a quote for")
+        raw_desc = re.sub(
+            r"^(?:(?:给|帮|为)?(?:客户[A-Za-z0-9]|Customer\s*[A-Za-z0-9])\s*(?:做|发|来|的)?(?:报价|询价|needs?\s+a\s+quote\s+for)|(?:给|帮|为)?(?:客户[A-Za-z0-9]|Customer\s*[A-Za-z0-9])[:：\s]+)[:：\s]*",
+            "",
+            clause,
+            flags=re.IGNORECASE,
+        ).strip()
+        if m:
+            qty_uom_span = m.group(0).strip()
+            if qty_uom_span and len(qty_uom_span) >= 2:
+                raw_desc = re.sub(re.escape(qty_uom_span), " ", raw_desc, count=1).strip()
+        raw_desc = re.sub(r"\s+", " ", raw_desc).strip(" :：,，")
+        results.append({"rawText": raw_desc or clause, "quantity": qty, "uom": uom, "remark": ""})
+    return results
 
 
 def _extract_via_llm(
@@ -114,9 +92,9 @@ def _extract_via_llm(
     ]
     system_prompt = (
         "你是五金贸易 ERP 的报价单意图解析助手。"
-        "你只负责从用户输入中识别客户ID与商品明细（productId 和 quantity），严禁编造或计算价格。"
+        "你只负责从用户输入中识别客户ID与商品明细（productId/rawText、quantity、uom），严禁编造或计算价格。"
         "只输出严格合法的 JSON 对象，格式为："
-        '{"customerId":"...","items":[{"productId":"...","quantity":"10","remark":""}]}'
+        '{"customerId":"...","items":[{"productId":"...","rawText":"...","quantity":"10","uom":"","remark":""}]}'
     )
     user_prompt = json.dumps(
         {
@@ -134,7 +112,7 @@ def _extract_via_llm(
         model_id=provider["modelId"],
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        max_tokens=512,
+        max_tokens=768,
     )
     parsed = parse_json_object_from_text(resp["text"])
     if not isinstance(parsed, dict) or not parsed.get("customerId") or not isinstance(parsed.get("items"), list):
@@ -146,6 +124,93 @@ def _extract_via_llm(
         "modelId": provider["modelId"],
         "latencyMs": resp["latencyMs"],
     }
+
+
+def _render_all_templates(erp_doc: dict[str, Any], export_dir: Path) -> tuple[Path, Path]:
+    qid = erp_doc["id"]
+    xlsx_path = export_dir / f"{qid}.xlsx"
+    pdf_path = export_dir / f"{qid}.pdf"
+    render_quotation_xlsx(erp_doc, xlsx_path)
+    render_quotation_pdf(erp_doc, pdf_path)
+    return xlsx_path, pdf_path
+
+
+def _compose_quotation_response(
+    *,
+    saved: dict[str, Any],
+    pkg: dict[str, Any],
+    erp_mode: str,
+    llm_meta: dict[str, Any] | None = None,
+    fallback_notice: str = "",
+    unmatched_items: list[dict[str, Any]] | None = None,
+    assistant_reply: str = "",
+) -> dict[str, Any]:
+    erp_doc = saved["payload"]
+    qid = saved["erpQuotationId"]
+    mode = int(pkg.get("approvalMode", 1))
+    warnings: list[str] = []
+    for ln in erp_doc.get("lines") or []:
+        if ln.get("belowMinimumSale"):
+            warnings.append(f"第{ln['lineNo']}行 {ln['productId']} 低于最低售价参考 ¥{ln.get('minimumSaleRate')}")
+        if ln.get("uomWarning"):
+            warnings.append(ln["uomWarning"])
+        if ln.get("stockShortage"):
+            warnings.append(
+                f"第{ln['lineNo']}行 {ln['productId']} 需求 {ln.get('stockQtyRequired', ln['quantity'])}{ln.get('stockUom', ln['uom'])}，超过当前现货 {ln.get('stockQty')}"
+            )
+
+    return {
+        "recordId": saved["id"],
+        "erpQuotationId": qid,
+        "erpMode": erp_mode,
+        "parseMode": saved["parseMode"],
+        "llmMeta": llm_meta or {},
+        "fallbackNotice": fallback_notice,
+        "approvalMode": mode,
+        "approvalModeLabel": MODE_LABELS.get(mode, MODE_LABELS[1]),
+        "requireManagerApproval": bool(pkg.get("requireManagerApproval", True)),
+        "stage": pkg.get("stage", erp_doc.get("status", "draft")),
+        "humanDiff": pkg.get("humanDiff") or [],
+        "advisory": pkg.get("advisory") or {},
+        "decisionOptions": pkg.get("decisionOptions") or [],
+        "selectedOptionId": pkg.get("selectedOptionId") or "",
+        "submittedBy": pkg.get("submittedBy") or "",
+        "submittedAt": pkg.get("submittedAt") or "",
+        "confirmedBy": pkg.get("confirmedBy") or "",
+        "confirmedAt": pkg.get("confirmedAt") or "",
+        "rejectReason": pkg.get("rejectReason") or erp_doc.get("rejectReason") or "",
+        "unmatchedItems": unmatched_items or [],
+        "warnings": warnings,
+        "assistantReply": assistant_reply,
+        "quotation": erp_doc,
+        "exportUrl": f"/api/v1/quotations/{qid}/export.xlsx",
+        "exportPdfUrl": f"/api/v1/quotations/{qid}/export.pdf",
+    }
+
+
+def _persist_aliases_from_lines(
+    *,
+    customer_id: str,
+    lines: list[dict[str, Any]],
+    operator: str,
+    store: AgentStore,
+) -> int:
+    written = 0
+    for ln in lines:
+        raw_text = (ln.get("rawText") or "").strip()
+        pid = (ln.get("productId") or "").strip()
+        if raw_text and pid and raw_text.lower() != pid.lower():
+            res = store.upsert_sku_alias(
+                raw_text=raw_text,
+                product_id=pid,
+                customer_id=customer_id,
+                uom=ln.get("uom") or "",
+                conversion_factor=str(ln.get("conversionFactor") or "1"),
+                confirmed_by=operator,
+            )
+            if res is not None:
+                written += 1
+    return written
 
 
 def run_quotation_walking_skeleton(
@@ -160,45 +225,64 @@ def run_quotation_walking_skeleton(
     gateway: BYOKGateway,
     export_dir: Path,
     customer_id_override: str | None = None,
+    requested_approval_mode: int | None = 1,
+    file_items: list[dict[str, Any]] | None = None,
+    file_source_label: str = "",
 ) -> dict[str, Any]:
-    if not message.strip():
-        raise ErpAdapterError(422, "EMPTY_MESSAGE", "请输入询价内容，例如：给客户A报价100件M8x30内六角螺栓。")
+    if not message.strip() and not file_items:
+        raise ErpAdapterError(422, "EMPTY_MESSAGE", "请输入询价内容或上传询价文件（.xlsx / .csv / .txt）。")
 
     options = erp.get_quotation_options(operator=operator, role=role)
-    valid_customer_ids = {c["id"] for c in (options.get("customers") or [])}
-    valid_product_ids = {p["id"] for p in (options.get("products") or [])}
+    customers = options.get("customers") or []
+    products = options.get("products") or []
+    valid_customer_ids = {c["id"] for c in customers}
+    valid_product_ids = {p["id"] for p in products}
 
-    parse_mode = "local_rule_fallback"
+    parse_mode = "file_structured" if file_items else "local_rule_fallback"
     llm_meta: dict[str, Any] = {}
     fallback_notice = ""
+    raw_items_to_match: list[dict[str, Any]] = []
+    customer_id = ""
 
-    active_provider = store.get_active_provider()
-    extracted: dict[str, Any] | None = None
-    if active_provider is not None:
-        try:
-            candidate, llm_meta = _extract_via_llm(message, options, active_provider, vault, gateway)
-            # Validate IDs returned by LLM against L3 catalog
-            clean_items = [
-                {
-                    "productId": str(it["productId"]),
-                    "quantity": str(it.get("quantity") or "1"),
-                    "remark": str(it.get("remark") or ""),
-                }
-                for it in candidate.get("items", [])
-                if isinstance(it, dict) and str(it.get("productId")) in valid_product_ids
-            ]
-            if str(candidate.get("customerId")) in valid_customer_ids and clean_items:
-                extracted = {"customerId": str(candidate["customerId"]), "items": clean_items}
-                parse_mode = "llm_byok"
-            else:
-                fallback_notice = "模型提取结果未能完全命中主数据，已自动回退规则引擎匹配。"
-        except (LLMGatewayError, ValueError, KeyError) as exc:
-            fallback_notice = f"已配置的模型调用未成功（{exc}），已自动回退本地规则匹配以保证流程可用。"
+    if file_items:
+        matched_cust = _find_customer_from_text(message, customers)
+        customer_id = matched_cust["id"] if matched_cust else ""
+        raw_items_to_match = list(file_items)
+    else:
+        active_provider = store.get_active_provider()
+        if active_provider is not None:
+            try:
+                candidate, llm_meta = _extract_via_llm(message, options, active_provider, vault, gateway)
+                clean_items = []
+                for it in candidate.get("items", []):
+                    if not isinstance(it, dict):
+                        continue
+                    pid = str(it.get("productId") or "")
+                    clean_items.append(
+                        {
+                            "productId": pid if pid in valid_product_ids else "",
+                            "rawText": str(it.get("rawText") or pid or ""),
+                            "quantity": str(it.get("quantity") or "1"),
+                            "uom": str(it.get("uom") or ""),
+                            "remark": str(it.get("remark") or ""),
+                        }
+                    )
+                if str(candidate.get("customerId")) in valid_customer_ids and clean_items:
+                    customer_id = str(candidate["customerId"])
+                    raw_items_to_match = clean_items
+                    parse_mode = "llm_byok"
+                else:
+                    fallback_notice = "模型提取结果未能完全命中主数据，已自动回退三层规则与别名引擎匹配。"
+            except (LLMGatewayError, ValueError, KeyError) as exc:
+                fallback_notice = f"已配置的模型调用未成功（{exc}），已自动回退本地三层匹配引擎以保证流程可用。"
 
-    if extracted is None:
-        extracted = _extract_locally(message, options)
+        if not raw_items_to_match:
+            matched_cust = _find_customer_from_text(message, customers)
+            customer_id = matched_cust["id"] if matched_cust else ""
+            raw_items_to_match = _extract_clauses_locally(message)
 
-    customer_id = customer_id_override if (customer_id_override and customer_id_override in valid_customer_ids) else extracted["customerId"]
+    if customer_id_override and customer_id_override in valid_customer_ids:
+        customer_id = customer_id_override
     if not customer_id or customer_id not in valid_customer_ids:
         raise ErpAdapterError(422, "CUSTOMER_NOT_RESOLVED", "未能识别有效客户，请在对话中明确客户名称。")
 
@@ -206,31 +290,113 @@ def run_quotation_walking_skeleton(
     tx_date = options["defaults"]["transactionDate"]
     valid_till = options["defaults"].get("validTill", "")
 
-    priced_lines: list[dict[str, Any]] = []
-    warnings: list[str] = []
-    for item in extracted["items"]:
+    matched_lines: list[dict[str, Any]] = []
+    unmatched_items: list[dict[str, Any]] = []
+
+    for entry in raw_items_to_match:
+        pre_pid = entry.get("productId") or ""
+        raw_text = (entry.get("rawText") or "").strip()
+        qty = str(entry.get("quantity") or "1")
+        uom = (entry.get("uom") or "").strip()
+        remark = (entry.get("remark") or "").strip()
+
+        if pre_pid and pre_pid in valid_product_ids:
+            selected_pid = pre_pid
+            match_conf = 0.95
+            match_source = "llm_byok"
+            match_reason = "BYOK 模型识别命中库存编码"
+            candidates = [{"productId": pre_pid, "confidence": 0.95, "source": "llm_byok", "reason": match_reason}]
+            needs_review = False
+        else:
+            mres = match_inquiry_item(
+                raw_text=raw_text,
+                customer_id=customer_id,
+                products=products,
+                store=store,
+            )
+            if mres["unmatched"] or not mres["selected"]:
+                unmatched_items.append(
+                    {
+                        "rawText": raw_text,
+                        "quantity": qty,
+                        "uom": uom,
+                        "remark": remark,
+                        "candidates": mres["candidates"],
+                    }
+                )
+                continue
+            selected_pid = mres["selected"]["productId"]
+            match_conf = mres["selected"]["confidence"]
+            match_source = mres["selected"]["source"]
+            match_reason = mres["selected"]["reason"]
+            candidates = mres["candidates"]
+            needs_review = bool(mres["needsReview"])
+            if not uom and mres.get("suggestedUom"):
+                uom = mres["suggestedUom"]
+
         quote = erp.resolve_price_quote(
             operator=operator,
             role=role,
             company_id=company_id,
             customer_id=customer_id,
-            product_id=item["productId"],
-            quantity=str(item["quantity"]),
+            product_id=selected_pid,
+            quantity=qty,
+            posting_date=tx_date,
+            uom=uom or None,
+        )
+        selected_price = quote["selected"]
+        matched_lines.append(
+            {
+                "productId": selected_pid,
+                "quantity": qty,
+                "uom": quote.get("uom") or uom,
+                "rate": str(selected_price.get("rate") or "0.00"),
+                "priceSource": selected_price.get("sourceLabel") or selected_price.get("source") or "",
+                "rawText": raw_text,
+                "matchConfidence": match_conf,
+                "matchSource": match_source,
+                "matchReason": match_reason,
+                "matchCandidates": candidates,
+                "needsReview": needs_review,
+                "remark": remark,
+            }
+        )
+
+    # Guarantee at least one fallback matched line if pure casual text had no direct product token
+    if not matched_lines and not unmatched_items and products:
+        fallback_prod = products[0]
+        quote = erp.resolve_price_quote(
+            operator=operator,
+            role=role,
+            company_id=company_id,
+            customer_id=customer_id,
+            product_id=fallback_prod["id"],
+            quantity="10",
             posting_date=tx_date,
         )
-        selected = quote["selected"]
-        rate_str = str(selected.get("rate") or "0.00")
-        min_check = quote.get("minimumSaleCheck") or {}
-        if min_check.get("belowMinimumSale") and min_check.get("warning"):
-            warnings.append(f"{item['productId']}: {min_check['warning']}")
-        priced_lines.append(
+        matched_lines.append(
             {
-                "productId": item["productId"],
-                "quantity": str(item["quantity"]),
-                "rate": rate_str,
-                "priceSource": selected.get("sourceLabel") or selected.get("source") or "",
-                "remark": item.get("remark", ""),
+                "productId": fallback_prod["id"],
+                "quantity": "10",
+                "uom": fallback_prod["uom"],
+                "rate": str(quote["selected"].get("rate") or "0.00"),
+                "priceSource": quote["selected"].get("sourceLabel") or "",
+                "rawText": message[:80],
+                "matchConfidence": 0.4,
+                "matchSource": "fallback",
+                "matchReason": "默认候选占位，请人工核对替换",
+                "matchCandidates": [],
+                "needsReview": True,
+                "remark": "默认样例匹配",
             }
+        )
+
+    if not matched_lines and unmatched_items:
+        # Still create a single-line placeholder or ask user to quick-create via structured 422 with unmatched list
+        raise ErpAdapterError(
+            422,
+            "ALL_ITEMS_UNMATCHED",
+            f"检测到 {len(unmatched_items)} 项未建档商品（如：{unmatched_items[0]['rawText']}），请先使用「行内快捷建品」建档后再报价。",
         )
 
     draft_payload = {
@@ -238,7 +404,7 @@ def run_quotation_walking_skeleton(
         "customerId": customer_id,
         "transactionDate": tx_date,
         "validTill": valid_till,
-        "lines": priced_lines,
+        "lines": matched_lines,
     }
     erp_doc = erp.create_quotation_draft(
         operator=operator,
@@ -246,13 +412,21 @@ def run_quotation_walking_skeleton(
         idempotency_key=idempotency_key,
         payload=draft_payload,
     )
-    erp_doc["approvalMode"] = 1
 
-    export_filename = f"{erp_doc['id']}.xlsx"
-    export_path = export_dir / export_filename
-    render_quotation_xlsx(erp_doc, export_path)
+    # Evaluate 3-mode approval analysis (None => auto-route; 1/2/3 => explicit mode)
+    analysis = build_approval_analysis(
+        erp_doc,
+        requested_mode=requested_approval_mode if requested_approval_mode in (1, 2, 3) else None,
+        unmatched_count=len(unmatched_items),
+    )
+    approval_mode = analysis["approvalMode"]
+    erp_doc["approvalMode"] = approval_mode
+    policy = store.get_approval_policy()
 
-    record_id = f"AQ-{uuid.uuid4().hex[:10].upper()}"
+    xlsx_path, pdf_path = _render_all_templates(erp_doc, export_dir)
+
+    existing_rec = store.get_quotation_record(erp_doc["id"])
+    record_id = existing_rec["id"] if existing_rec else f"AQ-{uuid.uuid4().hex[:10].upper()}"
     saved = store.save_quotation_record(
         {
             "id": record_id,
@@ -260,15 +434,33 @@ def run_quotation_walking_skeleton(
             "customerId": erp_doc["customerId"],
             "customerName": erp_doc["customerName"],
             "priceList": erp_doc.get("priceList", ""),
-            "approvalMode": 1,
+            "approvalMode": approval_mode,
             "status": erp_doc["status"],
             "parseMode": parse_mode,
-            "sourceMessage": message,
+            "sourceMessage": f"[{file_source_label}] {message}".strip() if file_source_label else message,
             "payload": erp_doc,
-            "exportXlsxPath": str(export_path),
+            "exportXlsxPath": str(xlsx_path),
             "createdBy": operator,
         }
     )
+
+    existing_pkg = store.get_approval_package(erp_doc["id"])
+    ai_original = existing_pkg["aiOriginal"] if existing_pkg else copy.deepcopy(erp_doc)
+    pkg = store.save_approval_package(
+        {
+            "quotationId": erp_doc["id"],
+            "approvalMode": approval_mode,
+            "requireManagerApproval": policy["requireManagerApproval"],
+            "stage": erp_doc["status"],
+            "aiOriginal": ai_original,
+            "humanDiff": compute_human_diff(ai_original, erp_doc),
+            "advisory": analysis["advisory"],
+            "decisionOptions": analysis["decisionOptions"],
+            "selectedOptionId": existing_pkg.get("selectedOptionId", "") if existing_pkg else "",
+            "exportPdfPath": str(pdf_path),
+        }
+    )
+
     store.record_audit(
         operator=operator,
         role=role,
@@ -279,35 +471,325 @@ def run_quotation_walking_skeleton(
         detail={
             "recordId": record_id,
             "parseMode": parse_mode,
-            "llmMeta": llm_meta,
-            "erpMode": erp.mode_name,
+            "approvalMode": approval_mode,
+            "unmatchedCount": len(unmatched_items),
             "lineCount": len(erp_doc["lines"]),
             "grandTotal": erp_doc["grandTotal"],
         },
     )
 
     reply_lines = [
-        f"已为 **{erp_doc['customerName']}**（{erp_doc.get('priceList', '默认档位')}）生成报价草稿 `{erp_doc['id']}`，共 {len(erp_doc['lines'])} 项商品，合计 **¥{erp_doc['grandTotal']}**。",
-        "价格全部来自 L3 确定性取价引擎，固定模板 `.xlsx` 报价单已生成。",
-        "当前审批方式：**模式 1（纯人工确认）**，请具备审批权限的人员在右侧核对无误后点击「确认报价单」。",
+        f"已为 **{erp_doc['customerName']}**（{erp_doc.get('priceList', '默认档位')}）生成报价草稿 `{erp_doc['id']}`，共 {len(erp_doc['lines'])} 项已匹配商品，合计 **¥{erp_doc['grandTotal']}**。",
+        f"审批方式：**{analysis['approvalModeLabel']}**（{analysis['routingReason']}）。",
+        "右侧可直接手动修改任意商品、数量、单位与单价；核对无误后"
+        + ("提交经理复核确认。" if policy["requireManagerApproval"] else "即可直接确认定稿。"),
     ]
+    if unmatched_items:
+        reply_lines.append(f"另有 {len(unmatched_items)} 项库存未建档商品，可在右侧点击「行内快捷建品」一键建档并加入报价。")
     if fallback_notice:
         reply_lines.append(f"提示：{fallback_notice}")
 
-    return {
-        "recordId": saved["id"],
-        "erpQuotationId": erp_doc["id"],
-        "erpMode": erp.mode_name,
-        "parseMode": parse_mode,
-        "llmMeta": llm_meta,
-        "fallbackNotice": fallback_notice,
-        "approvalMode": 1,
-        "approvalModeLabel": "模式 1：纯人工确认",
-        "warnings": warnings,
-        "assistantReply": "\n".join(reply_lines),
-        "quotation": erp_doc,
-        "exportUrl": f"/api/v1/quotations/{erp_doc['id']}/export.xlsx",
-    }
+    return _compose_quotation_response(
+        saved=saved,
+        pkg=pkg,
+        erp_mode=erp.mode_name,
+        llm_meta=llm_meta,
+        fallback_notice=fallback_notice,
+        unmatched_items=unmatched_items,
+        assistant_reply="\n".join(reply_lines),
+    )
+
+
+def update_quotation_draft_flow(
+    *,
+    quotation_id: str,
+    payload: dict[str, Any],
+    operator: str,
+    role: str,
+    erp: ErpAdapter,
+    store: AgentStore,
+    export_dir: Path,
+) -> dict[str, Any]:
+    existing = store.get_quotation_record(quotation_id)
+    if existing is None:
+        raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
+    erp_id = existing["erpQuotationId"]
+    prev_pkg = store.get_approval_package(erp_id)
+
+    updated_doc = erp.update_quotation_draft(
+        operator=operator,
+        role=role,
+        quotation_id=erp_id,
+        payload=payload,
+    )
+    requested_mode = payload.get("approvalMode")
+    if requested_mode not in (1, 2, 3):
+        requested_mode = prev_pkg["approvalMode"] if prev_pkg else existing["approvalMode"]
+
+    analysis = build_approval_analysis(updated_doc, requested_mode=int(requested_mode))
+    updated_doc["approvalMode"] = analysis["approvalMode"]
+    xlsx_path, pdf_path = _render_all_templates(updated_doc, export_dir)
+
+    # Alias flywheel write-back whenever human edits/confirms a line with rawText
+    aliases_written = _persist_aliases_from_lines(
+        customer_id=updated_doc["customerId"],
+        lines=updated_doc["lines"],
+        operator=operator,
+        store=store,
+    )
+
+    ai_original = prev_pkg["aiOriginal"] if prev_pkg else copy.deepcopy(existing["payload"])
+    human_diff = compute_human_diff(ai_original, updated_doc)
+    policy = store.get_approval_policy()
+
+    saved = store.save_quotation_record(
+        {
+            "id": existing["id"],
+            "erpQuotationId": erp_id,
+            "customerId": updated_doc["customerId"],
+            "customerName": updated_doc["customerName"],
+            "priceList": updated_doc.get("priceList", ""),
+            "approvalMode": analysis["approvalMode"],
+            "status": updated_doc["status"],
+            "parseMode": existing["parseMode"],
+            "sourceMessage": existing["sourceMessage"],
+            "payload": updated_doc,
+            "exportXlsxPath": str(xlsx_path),
+            "createdBy": existing["createdBy"],
+            "confirmedBy": "",
+            "confirmedAt": "",
+        }
+    )
+    pkg = store.save_approval_package(
+        {
+            "quotationId": erp_id,
+            "approvalMode": analysis["approvalMode"],
+            "requireManagerApproval": policy["requireManagerApproval"],
+            "stage": updated_doc["status"],
+            "aiOriginal": ai_original,
+            "humanDiff": human_diff,
+            "advisory": analysis["advisory"],
+            "decisionOptions": analysis["decisionOptions"],
+            "selectedOptionId": payload.get("selectedOptionId", prev_pkg.get("selectedOptionId", "") if prev_pkg else ""),
+            "submittedBy": "",
+            "submittedAt": "",
+            "confirmedBy": "",
+            "confirmedAt": "",
+            "rejectReason": updated_doc.get("rejectReason", ""),
+            "exportPdfPath": str(pdf_path),
+        }
+    )
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action="update_quotation_draft",
+        target_type="Quotation",
+        target_id=erp_id,
+        status="OK",
+        detail={
+            "revision": updated_doc.get("revision"),
+            "diffCount": len(human_diff),
+            "aliasesWritten": aliases_written,
+            "approvalMode": analysis["approvalMode"],
+            "grandTotal": updated_doc["grandTotal"],
+        },
+    )
+    return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
+
+
+def apply_decision_option_flow(
+    *,
+    quotation_id: str,
+    approval_mode: int | None,
+    selected_option_id: str | None,
+    operator: str,
+    role: str,
+    erp: ErpAdapter,
+    store: AgentStore,
+    export_dir: Path,
+) -> dict[str, Any]:
+    existing = store.get_quotation_record(quotation_id)
+    if existing is None:
+        raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
+    erp_id = existing["erpQuotationId"]
+    pkg = store.get_approval_package(erp_id)
+    if pkg is None:
+        raise ErpAdapterError(404, "NOT_FOUND", "找不到审批分析包。")
+
+    doc = existing["payload"]
+    new_lines = copy.deepcopy(doc["lines"])
+    chosen_opt = selected_option_id or pkg.get("selectedOptionId", "")
+
+    if selected_option_id:
+        option = next((o for o in (pkg.get("decisionOptions") or []) if o["id"] == selected_option_id), None)
+        if not option:
+            raise ErpAdapterError(422, "OPTION_NOT_FOUND", f"未找到决策方案：{selected_option_id}")
+        overrides_by_no = {ov["lineNo"]: ov for ov in (option.get("lineOverrides") or [])}
+        for ln in new_lines:
+            ov = overrides_by_no.get(ln["lineNo"])
+            if ov:
+                ln["quantity"] = ov["quantity"]
+                ln["uom"] = ov["uom"]
+                ln["rate"] = ov["rate"]
+                if "remark" in ov:
+                    ln["remark"] = ov["remark"]
+
+    target_mode = approval_mode if approval_mode in (1, 2, 3) else pkg["approvalMode"]
+    if doc["status"] == "draft":
+        return update_quotation_draft_flow(
+            quotation_id=erp_id,
+            payload={
+                "customerId": doc["customerId"],
+                "transactionDate": doc["transactionDate"],
+                "validTill": doc.get("validTill", ""),
+                "remarks": doc.get("remarks", ""),
+                "approvalMode": target_mode,
+                "selectedOptionId": chosen_opt,
+                "lines": new_lines,
+            },
+            operator=operator,
+            role=role,
+            erp=erp,
+            store=store,
+            export_dir=export_dir,
+        )
+
+    # When already pending_manager, allow switching display mode (1/2/3) only without mutating locked business lines
+    if selected_option_id:
+        raise ErpAdapterError(409, "DRAFT_LOCKED", "待经理审批状态已锁定单据内容；如需套用决策方案改价/改量，请先退回草稿。")
+    analysis = build_approval_analysis(doc, requested_mode=target_mode)
+    doc["approvalMode"] = analysis["approvalMode"]
+    pkg = store.save_approval_package({**pkg, "approvalMode": analysis["approvalMode"], "advisory": analysis["advisory"], "decisionOptions": analysis["decisionOptions"]})
+    saved = store.save_quotation_record({**existing, "approvalMode": analysis["approvalMode"], "payload": doc})
+    return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
+
+
+def submit_quotation_for_manager_flow(
+    *,
+    quotation_id: str,
+    submit_note: str,
+    operator: str,
+    role: str,
+    erp: ErpAdapter,
+    store: AgentStore,
+    export_dir: Path,
+) -> dict[str, Any]:
+    existing = store.get_quotation_record(quotation_id)
+    if existing is None:
+        raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
+    erp_id = existing["erpQuotationId"]
+    prev_pkg = store.get_approval_package(erp_id)
+
+    submitted_doc = erp.submit_quotation_for_manager(
+        operator=operator,
+        role=role,
+        quotation_id=erp_id,
+        submit_note=submit_note,
+    )
+    submitted_doc["approvalMode"] = prev_pkg["approvalMode"] if prev_pkg else existing["approvalMode"]
+    xlsx_path, pdf_path = _render_all_templates(submitted_doc, export_dir)
+
+    aliases_written = _persist_aliases_from_lines(
+        customer_id=submitted_doc["customerId"],
+        lines=submitted_doc["lines"],
+        operator=operator,
+        store=store,
+    )
+    analysis = build_approval_analysis(submitted_doc, requested_mode=submitted_doc["approvalMode"])
+    ai_original = prev_pkg["aiOriginal"] if prev_pkg else copy.deepcopy(submitted_doc)
+    human_diff = compute_human_diff(ai_original, submitted_doc)
+    policy = store.get_approval_policy()
+
+    saved = store.save_quotation_record(
+        {
+            **existing,
+            "status": submitted_doc["status"],
+            "payload": submitted_doc,
+            "exportXlsxPath": str(xlsx_path),
+        }
+    )
+    pkg = store.save_approval_package(
+        {
+            "quotationId": erp_id,
+            "approvalMode": submitted_doc["approvalMode"],
+            "requireManagerApproval": policy["requireManagerApproval"],
+            "stage": submitted_doc["status"],
+            "aiOriginal": ai_original,
+            "humanDiff": human_diff,
+            "advisory": analysis["advisory"],
+            "decisionOptions": analysis["decisionOptions"],
+            "selectedOptionId": prev_pkg.get("selectedOptionId", "") if prev_pkg else "",
+            "submittedBy": operator,
+            "submittedAt": utc_now_iso(),
+            "confirmedBy": "",
+            "confirmedAt": "",
+            "rejectReason": "",
+            "exportPdfPath": str(pdf_path),
+        }
+    )
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action="submit_quotation_for_manager",
+        target_type="Quotation",
+        target_id=erp_id,
+        status="OK",
+        detail={"submitNote": submit_note, "diffCount": len(human_diff), "aliasesWritten": aliases_written},
+    )
+    return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
+
+
+def reject_quotation_to_draft_flow(
+    *,
+    quotation_id: str,
+    reason: str,
+    operator: str,
+    role: str,
+    erp: ErpAdapter,
+    store: AgentStore,
+    export_dir: Path,
+) -> dict[str, Any]:
+    existing = store.get_quotation_record(quotation_id)
+    if existing is None:
+        raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
+    erp_id = existing["erpQuotationId"]
+    prev_pkg = store.get_approval_package(erp_id)
+
+    reopened_doc = erp.reject_quotation_to_draft(
+        operator=operator,
+        role=role,
+        quotation_id=erp_id,
+        reason=reason,
+    )
+    reopened_doc["approvalMode"] = prev_pkg["approvalMode"] if prev_pkg else existing["approvalMode"]
+    xlsx_path, pdf_path = _render_all_templates(reopened_doc, export_dir)
+
+    saved = store.save_quotation_record(
+        {
+            **existing,
+            "status": reopened_doc["status"],
+            "payload": reopened_doc,
+            "exportXlsxPath": str(xlsx_path),
+        }
+    )
+    pkg = store.save_approval_package(
+        {
+            **(prev_pkg or {"quotationId": erp_id, "aiOriginal": reopened_doc}),
+            "stage": reopened_doc["status"],
+            "rejectReason": reopened_doc.get("rejectReason", reason),
+            "exportPdfPath": str(pdf_path),
+        }
+    )
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action="reject_quotation_to_draft",
+        target_type="Quotation",
+        target_id=erp_id,
+        status="OK",
+        detail={"reason": reopened_doc.get("rejectReason", reason)},
+    )
+    return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
 
 
 def confirm_quotation_mode1_flow(
@@ -319,56 +801,156 @@ def confirm_quotation_mode1_flow(
     erp: ErpAdapter,
     store: AgentStore,
     export_dir: Path,
+    require_submitted_stage: bool = False,
 ) -> dict[str, Any]:
     existing = store.get_quotation_record(quotation_id)
     if existing is None:
         raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
 
     erp_id = existing["erpQuotationId"]
-    confirmed_doc = erp.confirm_quotation_mode1(
+    prev_pkg = store.get_approval_package(erp_id)
+    policy = store.get_approval_policy()
+    require_mgr = bool(policy["requireManagerApproval"])
+
+    if require_mgr and require_submitted_stage and existing["status"] != "pending_manager":
+        raise ErpAdapterError(
+            409,
+            "SUBMIT_REQUIRED_FIRST",
+            "当前策略要求先由经办人核对并点击「提交经理审批」，再由经理复核确认。",
+        )
+
+    confirmed_doc = erp.confirm_quotation(
         operator=operator,
         role=role,
         quotation_id=erp_id,
+        require_manager_approval=require_mgr,
         confirm_note=confirm_note,
     )
-    confirmed_doc["approvalMode"] = existing["approvalMode"]
+    confirmed_doc["approvalMode"] = prev_pkg["approvalMode"] if prev_pkg else existing["approvalMode"]
 
-    export_path = export_dir / f"{erp_id}.xlsx"
-    render_quotation_xlsx(confirmed_doc, export_path)
+    xlsx_path, pdf_path = _render_all_templates(confirmed_doc, export_dir)
+    aliases_written = _persist_aliases_from_lines(
+        customer_id=confirmed_doc["customerId"],
+        lines=confirmed_doc["lines"],
+        operator=operator,
+        store=store,
+    )
 
-    updated = store.save_quotation_record(
+    confirmed_at = utc_now_iso()
+    saved = store.save_quotation_record(
         {
             "id": existing["id"],
             "erpQuotationId": erp_id,
             "customerId": confirmed_doc["customerId"],
             "customerName": confirmed_doc["customerName"],
             "priceList": confirmed_doc.get("priceList", ""),
-            "approvalMode": existing["approvalMode"],
+            "approvalMode": confirmed_doc["approvalMode"],
             "status": confirmed_doc["status"],
             "parseMode": existing["parseMode"],
             "sourceMessage": existing["sourceMessage"],
             "payload": confirmed_doc,
-            "exportXlsxPath": str(export_path),
+            "exportXlsxPath": str(xlsx_path),
             "createdBy": existing["createdBy"],
             "confirmedBy": operator,
-            "confirmedAt": utc_now_iso(),
+            "confirmedAt": confirmed_at,
+        }
+    )
+    pkg = store.save_approval_package(
+        {
+            **(prev_pkg or {"quotationId": erp_id, "aiOriginal": confirmed_doc}),
+            "requireManagerApproval": require_mgr,
+            "stage": confirmed_doc["status"],
+            "confirmedBy": operator,
+            "confirmedAt": confirmed_at,
+            "exportPdfPath": str(pdf_path),
         }
     )
     store.record_audit(
         operator=operator,
         role=role,
-        action="confirm_quotation_mode1",
+        action="confirm_quotation",
         target_type="Quotation",
         target_id=erp_id,
         status="OK",
-        detail={"recordId": existing["id"], "confirmNote": confirm_note},
+        detail={
+            "recordId": existing["id"],
+            "approvalMode": confirmed_doc["approvalMode"],
+            "requireManagerApproval": require_mgr,
+            "selectedOptionId": pkg.get("selectedOptionId", ""),
+            "aliasesWritten": aliases_written,
+            "confirmNote": confirm_note,
+        },
     )
-    return {
-        "recordId": updated["id"],
-        "erpQuotationId": erp_id,
-        "status": updated["status"],
-        "confirmedBy": operator,
-        "confirmedAt": updated["confirmedAt"],
-        "quotation": confirmed_doc,
-        "exportUrl": f"/api/v1/quotations/{erp_id}/export.xlsx",
-    }
+    res = _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
+    res["status"] = updated_status = saved["status"]
+    assert updated_status == confirmed_doc["status"]
+    return res
+
+
+def get_quotation_detail_flow(
+    *,
+    quotation_id: str,
+    erp: ErpAdapter,
+    store: AgentStore,
+) -> dict[str, Any]:
+    existing = store.get_quotation_record(quotation_id)
+    if existing is None:
+        raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
+    erp_id = existing["erpQuotationId"]
+    pkg = store.get_approval_package(erp_id)
+    if pkg is None:
+        analysis = build_approval_analysis(existing["payload"], requested_mode=existing["approvalMode"])
+        pkg = {
+            "quotationId": erp_id,
+            "approvalMode": existing["approvalMode"],
+            "requireManagerApproval": store.get_approval_policy()["requireManagerApproval"],
+            "stage": existing["status"],
+            "aiOriginal": existing["payload"],
+            "humanDiff": [],
+            "advisory": analysis["advisory"],
+            "decisionOptions": analysis["decisionOptions"],
+            "selectedOptionId": "",
+            "submittedBy": existing["payload"].get("submittedBy", ""),
+            "submittedAt": "",
+            "confirmedBy": existing.get("confirmedBy", ""),
+            "confirmedAt": existing.get("confirmedAt", ""),
+            "rejectReason": existing["payload"].get("rejectReason", ""),
+        }
+    return _compose_quotation_response(saved=existing, pkg=pkg, erp_mode=erp.mode_name)
+
+
+def run_inquiry_file_upload_flow(
+    *,
+    filename: str,
+    content: bytes,
+    message: str,
+    operator: str,
+    role: str,
+    idempotency_key: str,
+    erp: ErpAdapter,
+    store: AgentStore,
+    vault: SecretVault,
+    gateway: BYOKGateway,
+    export_dir: Path,
+    customer_id_override: str | None = None,
+    requested_approval_mode: int | None = None,
+) -> dict[str, Any]:
+    parsed = parse_inquiry_file(filename, content)
+    items = parsed.get("items") or []
+    if not items:
+        raise ErpAdapterError(422, "EMPTY_INQUIRY_FILE", f"文件 {filename} 未解析出有效商品行，请检查表头或格式。")
+    return run_quotation_walking_skeleton(
+        message=message or f"上传询价文件 {filename}",
+        operator=operator,
+        role=role,
+        idempotency_key=idempotency_key,
+        erp=erp,
+        store=store,
+        vault=vault,
+        gateway=gateway,
+        export_dir=export_dir,
+        customer_id_override=customer_id_override,
+        requested_approval_mode=requested_approval_mode,
+        file_items=items,
+        file_source_label=f"文件:{filename}",
+    )

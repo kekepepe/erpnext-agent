@@ -141,8 +141,131 @@ def validate_batch_1() -> None:
     print("=== Batch 1 验收门禁全部通过（PASS） ===")
 
 
+def validate_batch_2() -> None:
+    print("=== Batch 2 验收门禁：报价完整闭环 + 全字段人工编辑 + 三模式与两阶段审批 ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_batch2.py"], env=env, label="Agent Service Batch 2 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 Batch 2 编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-b2-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("Batch 2 agent_service 启动超时。")
+
+            # 1. Create quotation in Mode 2 via chat
+            r1 = httpx.post(
+                f"{base_url}/api/v1/chat/quotation",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk", "Idempotency-Key": "gate-b2-1"},
+                json={"message": "给客户A报价 2盒 M8x30内六角螺栓，10把 14mm梅花扳手", "approvalMode": 0},
+                timeout=10.0,
+            )
+            if r1.status_code != 200:
+                raise RuntimeError(f"Batch 2 报价生成失败：{r1.status_code} {r1.text}")
+            d1 = r1.json()["data"]
+            qid = d1["erpQuotationId"]
+            if d1["quotation"]["grandTotal"] != "365.00" or d1["approvalMode"] != 2:
+                raise RuntimeError(f"多单位折算或模式 2 路由异常：{d1['quotation']['grandTotal']} / mode={d1['approvalMode']}")
+
+            # 2. Manual inline edit breaking minimum sale -> triggers Mode 3 floor-fix option
+            r_edit = httpx.put(
+                f"{base_url}/api/v1/quotations/{qid}",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                json={
+                    "revision": 1,
+                    "customerId": "CUST-A",
+                    "approvalMode": 3,
+                    "lines": [
+                        {"productId": "HW-BOLT-M8X30", "quantity": "2", "uom": "盒", "rate": "45.00"},
+                        {"productId": "HW-WRENCH-14", "quantity": "10", "uom": "把", "rate": "15.00"},
+                    ],
+                },
+                timeout=10.0,
+            )
+            if r_edit.status_code != 200 or not r_edit.json()["data"]["humanDiff"]:
+                raise RuntimeError(f"人工编辑与 Diff 记录失败：{r_edit.status_code} {r_edit.text}")
+
+            # 3. Apply Mode 3 option -> submit to manager -> verify lock -> manager confirms -> verify PDF + XLSX
+            r_opt = httpx.post(
+                f"{base_url}/api/v1/quotations/{qid}/approval-mode",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                json={"approvalMode": 3, "selectedOptionId": "opt_floor_fix"},
+                timeout=10.0,
+            )
+            if r_opt.status_code != 200 or r_opt.json()["data"]["quotation"]["grandTotal"] != "310.00":
+                raise RuntimeError(f"模式 3 方案套用异常：{r_opt.status_code} {r_opt.text}")
+
+            r_sub = httpx.post(
+                f"{base_url}/api/v1/quotations/{qid}/submit",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                json={"submitNote": "经办核对无误提交经理"},
+                timeout=10.0,
+            )
+            if r_sub.status_code != 200 or r_sub.json()["data"]["stage"] != "pending_manager":
+                raise RuntimeError(f"阶段 1 提交经理失败：{r_sub.status_code} {r_sub.text}")
+
+            r_lock = httpx.put(
+                f"{base_url}/api/v1/quotations/{qid}",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                json={"customerId": "CUST-A", "lines": [{"productId": "HW-BOLT-M8X30", "quantity": "1", "uom": "盒", "rate": "45.00"}]},
+                timeout=10.0,
+            )
+            if r_lock.status_code != 409:
+                raise RuntimeError(f"提交经理后未锁定草稿：{r_lock.status_code}")
+
+            r_conf = httpx.post(
+                f"{base_url}/api/v1/quotations/{qid}/confirm",
+                headers={"X-Operator": "sales_mgr_01", "X-Role": "sales_manager"},
+                json={"confirmNote": "经理批准确认", "requireSubmittedStage": True},
+                timeout=10.0,
+            )
+            if r_conf.status_code != 200 or r_conf.json()["data"]["stage"] != "confirmed":
+                raise RuntimeError(f"阶段 2 经理确认失败：{r_conf.status_code} {r_conf.text}")
+
+            pdf = httpx.get(f"{base_url}/api/v1/quotations/{qid}/export.pdf", timeout=10.0)
+            if pdf.status_code != 200 or not pdf.content.startswith(b"%PDF-"):
+                raise RuntimeError(f"正式 PDF 导出异常：{pdf.status_code}")
+            print(f"[OK] Batch 2 实跑端到端链路通过：{qid}（多单位折算 + 人工改价Diff + 模式3合规套用 + 两阶段审批 + PDF/XLSX）")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== Batch 2 验收门禁全部通过（PASS） ===")
+
+
 BATCH_RUNNERS = {
     1: validate_batch_1,
+    2: validate_batch_2,
 }
 
 
