@@ -3,16 +3,32 @@
 *.log
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
+.venv-agent/
+agent_service/data/
+agent_web/node_modules/
+agent_web/dist/
+*.tsbuildinfo
 
-# Local secrets and site backup material must never enter the public repository.
+# Local secrets, keys, databases, and site backup material must never enter the repository.
 .env.*
 !.env.example
 site_config.json
 common_site_config.json
 *.sql
 *.sql.gz
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
 *.pem
 *.key
+.master.key
 *.p12
 *.pfx
+*.secret

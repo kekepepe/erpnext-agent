@@ -85,6 +85,14 @@ def parse_route(route: str | None) -> tuple[str, str | None] | None:
         return ("source_orders", None)
     if cleaned == "price-quote":
         return ("price_quote", None)
+    if cleaned == "quotation-options":
+        return ("quotation_options", None)
+    if cleaned == "quotations":
+        return ("quotations", None)
+    if cleaned.startswith("quotations/"):
+        qid = cleaned[len("quotations/"):]
+        if qid and "/" not in qid and len(qid) <= 140:
+            return ("quotation", qid)
     if cleaned == "view-presets":
         return ("view_presets", None)
     if cleaned == "drafts":
@@ -811,6 +819,234 @@ def _handle_save_draft(operator: str, draft_id: str | None) -> tuple[int, dict, 
             pass
 
 
+def validate_quotation_payload(body) -> None:
+    if not isinstance(body, dict):
+        raise ApiError(400, "INVALID_REQUEST", "报价草稿应为 JSON 对象。")
+
+    issues: list[dict] = []
+
+    def issue(path: str, message: str) -> None:
+        issues.append({"path": path, "message": message})
+
+    allowed = {"companyId", "customerId", "transactionDate", "validTill", "currency", "remarks", "lines"}
+    for extra in sorted(body.keys() - allowed):
+        issue(extra, "此字段不在报价单录单范围内。")
+
+    if not isinstance(body.get("companyId"), str) or not body.get("companyId"):
+        issue("companyId", "请选择有效公司。")
+    if not isinstance(body.get("customerId"), str) or not body.get("customerId"):
+        issue("customerId", "请选择有效客户。")
+
+    tx_date = body.get("transactionDate")
+    try:
+        if not isinstance(tx_date, str) or date.fromisoformat(tx_date).isoformat() != tx_date:
+            raise ValueError
+    except ValueError:
+        issue("transactionDate", "请输入有效的报价日期。")
+
+    valid_till = body.get("validTill")
+    if valid_till is not None:
+        try:
+            if not isinstance(valid_till, str) or date.fromisoformat(valid_till).isoformat() != valid_till:
+                raise ValueError
+        except ValueError:
+            issue("validTill", "请输入有效的报价有效期。")
+
+    lines = body.get("lines")
+    if not isinstance(lines, list) or not 1 <= len(lines) <= 100:
+        issue("lines", "请输入 1 至 100 行报价商品。")
+    else:
+        for index, line in enumerate(lines):
+            path = f"lines.{index}"
+            if not isinstance(line, dict):
+                issue(path, "商品行格式无效。")
+                continue
+            for extra in sorted(line.keys() - {"productId", "quantity", "rate", "uom", "remark"}):
+                issue(f"{path}.{extra}", "此字段不在报价明细范围内。")
+            if not isinstance(line.get("productId"), str) or not line.get("productId"):
+                issue(f"{path}.productId", "请选择有效商品。")
+            quantity = line.get("quantity")
+            if (
+                not isinstance(quantity, str)
+                or not QUANTITY_RE.fullmatch(quantity)
+                or not quantity.replace(".", "").strip("0")
+            ):
+                issue(f"{path}.quantity", "数量须大于零，整数最多九位，小数最多六位。")
+            rate = line.get("rate")
+            if rate is not None:
+                if not isinstance(rate, str) or not QUANTITY_RE.fullmatch(rate):
+                    issue(f"{path}.rate", "单价格式无效。")
+
+    if issues:
+        raise ApiError(422, "VALIDATION_ERROR", "请修正报价单内容。", issues)
+
+
+def serialize_quotation(doc) -> dict:
+    lines = []
+    for row in (doc.get("items") or []):
+        lines.append({
+            "productId": row.item_code,
+            "productName": row.get("item_name") or row.item_code,
+            "englishName": row.get("custom_trade_name_en") or "",
+            "specification": row.get("custom_trade_specification") or "",
+            "model": row.get("custom_trade_model") or "",
+            "uom": row.get("uom") or row.get("stock_uom") or "",
+            "quantity": format_quantity(row.qty),
+            "rate": format_quantity(row.rate),
+            "amount": format_quantity(row.get("amount") or (Decimal(str(row.qty or 0)) * Decimal(str(row.rate or 0)))),
+            "remark": row.get("description") or "",
+        })
+    return {
+        "id": doc.name,
+        "companyId": doc.company,
+        "customerId": doc.party_name,
+        "customerName": doc.get("customer_name") or doc.party_name,
+        "priceList": doc.get("selling_price_list") or "",
+        "transactionDate": str(doc.transaction_date),
+        "validTill": str(doc.valid_till) if doc.get("valid_till") else "",
+        "currency": doc.get("currency") or "CNY",
+        "grandTotal": format_quantity(doc.get("grand_total") or doc.get("net_total") or 0),
+        "status": "draft" if int(doc.get("docstatus") or 0) == 0 else "submitted",
+        "lines": lines,
+    }
+
+
+def _handle_quotation_options() -> tuple[int, dict, str, str]:
+    if not frappe.has_permission("Quotation", "read"):
+        raise ApiError(403, "FORBIDDEN", "当前身份无权访问报价单。")
+    companies = [
+        {"id": row["name"], "label": row.get("company_name") or row["name"]}
+        for row in frappe.get_list("Company", fields=["name", "company_name"], order_by="name asc", limit_page_length=100)
+    ]
+    customers = [
+        {
+            "id": row["name"],
+            "label": row.get("customer_name") or row["name"],
+            "priceList": row.get("default_price_list") or "",
+            "customerGroup": row.get("customer_group") or "",
+        }
+        for row in frappe.get_list(
+            "Customer",
+            filters={"disabled": 0},
+            fields=["name", "customer_name", "default_price_list", "customer_group"],
+            order_by="name asc",
+            limit_page_length=500,
+        )
+    ]
+    products = [
+        {
+            "id": row["name"],
+            "label": row.get("item_name") or row["name"],
+            "englishName": row.get("custom_trade_name_en") or "",
+            "specification": row.get("custom_trade_specification") or "",
+            "model": row.get("custom_trade_model") or "",
+            "uom": row.get("stock_uom") or "",
+            "minimumSale": format_quantity(row.get("custom_trade_minimum_sale") or 0),
+        }
+        for row in frappe.get_list(
+            "Item",
+            filters={"disabled": 0, "is_sales_item": 1},
+            fields=[
+                "name",
+                "item_name",
+                "custom_trade_name_en",
+                "custom_trade_specification",
+                "custom_trade_model",
+                "stock_uom",
+                "custom_trade_minimum_sale",
+            ],
+            order_by="name asc",
+            limit_page_length=5000,
+        )
+    ]
+    return 200, {
+        "data": {
+            "companies": companies,
+            "customers": customers,
+            "products": products,
+            "defaults": {
+                "companyId": companies[0]["id"] if companies else "",
+                "transactionDate": date.today().isoformat(),
+            },
+        }
+    }, "Quotation", ""
+
+
+def _handle_create_quotation(operator: str) -> tuple[int, dict, str, str]:
+    if not frappe.has_permission("Quotation", "create"):
+        raise ApiError(403, "FORBIDDEN", "当前身份无权新建报价草稿。")
+    key = (frappe.get_request_header("Idempotency-Key") or "").strip()
+    if not IDEMPOTENCY_KEY_RE.fullmatch(key):
+        raise ApiError(400, "INVALID_IDEMPOTENCY_KEY", "缺少或无效的保存标识。")
+
+    body = _read_json_body()
+    validate_quotation_payload(body)
+    digest = canonical_digest(body)
+    operation = "create_quotation"
+    existing = _lookup_idempotency(operator, operation, "", key)
+    if existing is not None:
+        if existing["request_digest"] != digest:
+            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "该保存标识已用于其他报价内容。")
+        return int(existing["response_status"]), json.loads(existing["response_json"]), "Quotation", ""
+
+    customer = frappe.db.get_value(
+        "Customer",
+        body["customerId"],
+        ["name", "customer_name", "default_price_list"],
+        as_dict=True,
+    )
+    if not customer:
+        raise ApiError(422, "VALIDATION_ERROR", "客户不存在。", [{"path": "customerId", "message": "请选择有效客户。"}])
+
+    items = []
+    for line in body["lines"]:
+        row = {
+            "item_code": line["productId"],
+            "qty": float(Decimal(line["quantity"])),
+        }
+        if line.get("rate") is not None:
+            row["rate"] = float(Decimal(line["rate"]))
+        if line.get("uom"):
+            row["uom"] = line["uom"]
+        if line.get("remark"):
+            row["description"] = line["remark"]
+        items.append(row)
+
+    payload = {
+        "doctype": "Quotation",
+        "quotation_to": "Customer",
+        "party_name": body["customerId"],
+        "company": body["companyId"],
+        "transaction_date": body["transactionDate"],
+        "currency": body.get("currency") or "CNY",
+        "items": items,
+    }
+    if body.get("validTill"):
+        payload["valid_till"] = body["validTill"]
+    if customer.get("default_price_list"):
+        payload["selling_price_list"] = customer["default_price_list"]
+
+    doc = frappe.get_doc(payload)
+    doc.insert()
+    if int(doc.docstatus) != 0:
+        raise ApiError(409, "DRAFT_NOT_EDITABLE", "报价接口仅允许保存草稿。")
+
+    response_body = {"data": serialize_quotation(doc)}
+    _insert_idempotency(operator, operation, "", key, digest, 201, response_body)
+    _record_audit(operator, operation, "Quotation", doc.name, 201, "OK", commit=False)
+    frappe.db.commit()
+    return 201, response_body, "Quotation", doc.name
+
+
+def _handle_get_quotation(quotation_id: str) -> tuple[int, dict, str, str]:
+    if not frappe.db.exists("Quotation", quotation_id):
+        raise ApiError(404, "DRAFT_NOT_FOUND", "找不到报价单或无权访问。")
+    doc = frappe.get_doc("Quotation", quotation_id)
+    if not doc.has_permission("read"):
+        raise ApiError(404, "DRAFT_NOT_FOUND", "找不到报价单或无权访问。")
+    return 200, {"data": serialize_quotation(doc)}, "Quotation", doc.name
+
+
 def _handle_price_quote() -> tuple[int, dict, str, str]:
     from hardware_erp.pricing_advisory import DEFAULT_HISTORY_WINDOW_DAYS, resolve_price_advisory
 
@@ -901,6 +1137,21 @@ def dispatch(**kwargs):
         if method == "POST" and action == "price_quote":
             operation = "price_quote"
             status, payload, doctype, doc_id = _handle_price_quote()
+            return _json_response(status, payload)
+
+        if method == "GET" and action == "quotation_options":
+            operation = "quotation_options"
+            status, payload, doctype, doc_id = _handle_quotation_options()
+            return _json_response(status, payload)
+
+        if method == "POST" and action == "quotations":
+            operation = "create_quotation"
+            status, payload, doctype, doc_id = _handle_create_quotation(operator)
+            return _json_response(status, payload)
+
+        if method == "GET" and action == "quotation" and draft_id:
+            operation = "get_quotation"
+            status, payload, doctype, doc_id = _handle_get_quotation(draft_id)
             return _json_response(status, payload)
 
         if method == "GET" and action == "view_presets":

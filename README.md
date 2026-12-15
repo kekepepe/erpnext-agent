@@ -1,5 +1,28 @@
 # ERPNext Agent
 
+## AI-Native 全定制企业 ERP（v1.0 垂直切片重构，路线 A）
+
+- **范围契约**：[MVP_SCOPE.md](MVP_SCOPE.md) · **红线清单**：[NON_GOALS.md](NON_GOALS.md) · **后期池**：[BACKLOG.md](BACKLOG.md)
+- **架构定位**：全新可重构 React/TS AI-Native 工作台（`agent_web/`）+ 独立 FastAPI Agent 服务（`agent_service/`）+ 受控 L3 Business API（`apps/hardware_erp/`）+ ERPNext v16 无头账务/库存内核（未启动 Docker 时自动切换同契约合成 L3 适配器以便本地演练）。
+- **一键启动（Batch 1 最小闭环）**：
+
+```bash
+./scripts/agent-erp-start.sh
+# 浏览器打开 http://127.0.0.1:8096
+# 如需前端热重载开发模式：AGENT_ERP_DEV=1 ./scripts/agent-erp-start.sh（打开 http://127.0.0.1:5173）
+```
+
+- **配置 BYOK 模型**：进入工作台「BYOK 模型与密钥」，选择 **DeepSeek API**（OpenAI 兼容）或 **MiniMax Coding Plan**（Anthropic 协议，默认 `https://api.minimaxi.com/anthropic`）填入自有 Key 并测试连通性；密钥仅以 Fernet 密文存于本机 `agent_service/data/`，不会进入 Git。
+- **Batch 1 验收门禁**：
+
+```bash
+.venv-agent/bin/python scripts/validate-v1-batch.py --batch 1
+```
+
+---
+
+## Phase 0 基线与历史说明（保留）
+
 本目录当前用于五金贸易 ERP 项目的 **Phase 0：ERPNext 原生能力验证**。
 
 当前使用可丢弃的 ERPNext v16 测试环境，验证商品、采购、库存、销售和应收应付链路；另有已获用户授权的轻量中文展示扩展，不改核心或业务规则。这里不是生产部署。

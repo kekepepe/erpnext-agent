@@ -1,15 +1,32 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: Phase 0
-current_task: P0 - awaiting client inputs (Q4 roles/headcount, Q6 finance rules, Q7 English source-order samples) for W4 UAT, N-3/N-5, and 2B
-last_updated: 2026-11-25
+current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
+current_task: Batch 1 DONE — ready for owner review and Batch 2 (full quotation loop + 3-mode human-in-the-loop approval)
+last_updated: 2026-12-15
 updated_by: Antigravity
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v1.0 Batch 1（Walking Skeleton + 收尾前置）完成验收
+
+- **契约与防发散收尾前置**：按所有者确认的路线 A（全新自研 AI-Native 工作台与独立 Agent 编排层 + ERPNext v16 无头内核）落盘 [MVP_SCOPE.md](../MVP_SCOPE.md)、[NON_GOALS.md](../NON_GOALS.md)（锁定 v1.0 红线）与 [BACKLOG.md](../BACKLOG.md)（收纳二期 6/7/8 项及后续灵感），更新 [README.md](../README.md) 顶部一键启动与门禁说明，新增一键启动脚本 [agent-erp-start.sh](../scripts/agent-erp-start.sh) 与门禁入口 [validate-v1-batch.py](../scripts/validate-v1-batch.py)。
+- **L3 Business API 扩展**：在 [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 新增 `quotation-options`、`quotations` 与 `quotations/{id}` 路由及校验/幂等/审计逻辑，并在 [test_business_api.py](../scripts/test_business_api.py) 补齐单测（8/8 通过），保留既有 W6 契约与未提交改动。
+- **独立 Agent 服务与 BYOK 模型中心（`agent_service/`）**：基于 Python 3.12（`.venv-agent`）实现 FastAPI 服务，内置 **DeepSeek API（OpenAI 兼容）** 与 **MiniMax Coding Plan（Anthropic Messages API 兼容，默认 `https://api.minimaxi.com/anthropic`）** 及自定义兼容入口；API Key 通过 Fernet 密文存储并脱敏回显；内置 L3 适配端口（支持在线 ERPNext 与无 Docker 本地合成适配器切换）、确定性取价与固定模板 `.xlsx` 渲染（[quotation_xlsx.py](../agent_service/app/templates/quotation_xlsx.py)），以及模式 1 纯人工确认与「创建人 ≠ 审批人」守卫。
+- **全新可重构前端工作台（`agent_web/`）**：基于 React 19 + TypeScript + Vite 与 CSS Design Tokens 实现左右分栏 AI 报价工作台、BYOK 模型密钥管理面板、角色切换演练条与 Batch 2–6 导航占位，构建产物可由 `agent_service` 单端口（`http://127.0.0.1:8096`）直接托管。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v1-batch.py --batch 1` 退出码 0（涵盖契约文件检查、L3 单测 8/8、Agent Service `pytest` 2/2 含 DeepSeek OpenAI / MiniMax Anthropic 协议与密钥加密验证、`npm run build` 0 报错、以及临时端口实跑端到端 HTTP 报价→模式 1 确认→下载校验 `SAL-QTN-20261215-0001` 合计 `¥365.00` 的 `.xlsx`）。
+  - 全量回归通过：`.venv/bin/python -m compileall -q apps scripts`、`.venv-agent/bin/python -m compileall -q agent_service`、`.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`（74 项全过）、`node --test scripts/test_phase0_form_display.js scripts/test_ui_i18n.js`（6/6 全过）、`git diff --check` 通过。
+- **未验证项与下一步**：实站 Docker/ERPNext 8080 未在本轮启动（仅通过离线单测与合成 L3 适配器验收，真实 DeepSeek / MiniMax Key 连通性待用户在工作台填入自有 Key 后实测）；本轮改动尚未提交或推送。下一步经用户确认后进入 **Batch 2（报价完整闭环 + SKU 别名回写 + 多单位换算防错 + 行内快捷建品 + 模式 1/2/3 三模式审批）**。
+
+### 2026-12-07 工作台全模块无刷新 SPA 路由优化
+
+- 将 [workbench.js](../apps/erpnext_zh/erpnext_zh/public/js/workbench.js) 中带预设筛选条件的列表项（采购入库/退货/发票、销售出库/退货/发票、库存调拨/其他出入库、收款单/付款单/资金转账）及报表中心项从 `window.location.assign` 整页刷新改为 Frappe SPA 路由（`frappe.set_route` + `frappe.route_options`；同 DocType 列表内切换时通过暂停 `trigger_refresh`、清空标准筛选控件与 `filter_area.set` 实现原位局部刷新）；独立外部路由（`/w6-entry`、`/statement-invoice`）保持整页跳转。
+- 在 [workbench_list.js](../apps/erpnext_zh/erpnext_zh/public/js/workbench_list.js) 补充从退货列表切回普通列表时还原主操作按钮的逻辑。
+- 验证通过：`./scripts/phase0-workbench-start.sh && ./scripts/phase0-check.sh`、`node --test scripts/test_phase0_form_display.js scripts/test_ui_i18n.js`（6/6），无头 Chrome 实测连续点击 12 个核心菜单项（含采购/销售/收付款/库存同 DocType 切换及报表）：`FULL_NAVIGATIONS: 0`、全部筛选条件准确生效、控制台 0 报错。本轮改动尚未提交或推送。
 
 ### 2026-12-01 对账单转表格独立模块
 

@@ -187,6 +187,33 @@ class BusinessApiUnitTests(unittest.TestCase):
             fake_frappe.get_request_header.return_value = "tok-1"
             self.assertEqual(api._require_auth(is_write=True), "web@example.invalid")
 
+    def test_quotation_route_and_payload_validation(self):
+        self.assertEqual(api.parse_route("quotation-options"), ("quotation_options", None))
+        self.assertEqual(api.parse_route("quotations"), ("quotations", None))
+        self.assertEqual(api.parse_route("quotations/SAL-QTN-2026-00001"), ("quotation", "SAL-QTN-2026-00001"))
+        self.assertIsNone(api.parse_route("quotations/a/b"))
+
+        valid = {
+            "companyId": "R1合成发布验证公司",
+            "customerId": "CUST-A",
+            "transactionDate": "2026-12-15",
+            "validTill": "2026-12-30",
+            "lines": [{"productId": "HW-BOLT-M8", "quantity": "10", "rate": "12.5"}],
+        }
+        api.validate_quotation_payload(valid)
+
+        invalid = {
+            "companyId": "",
+            "customerId": "CUST-A",
+            "transactionDate": "2026-02-31",
+            "lines": [{"productId": "HW-BOLT-M8", "quantity": "0", "rate": "-5"}],
+        }
+        with self.assertRaises(api.ApiError) as ctx:
+            api.validate_quotation_payload(invalid)
+        self.assertEqual(ctx.exception.status, 422)
+        paths = {item["path"] for item in ctx.exception.error["issues"]}
+        self.assertEqual(paths, {"companyId", "transactionDate", "lines.0.quantity", "lines.0.rate"})
+
 
 if __name__ == "__main__":
     unittest.main()
