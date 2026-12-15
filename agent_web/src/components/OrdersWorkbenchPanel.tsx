@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
 import { formatOperatorName, formatParseMode } from "../utils/zhLabels";
+import { DocLink } from "./DocLink";
 import type {
   AmendmentPreview,
+  DocLinkRef,
   OrderPartnerOption,
   OrderResult,
   OrderSummary,
@@ -27,9 +29,19 @@ Customer A
 
 const SAMPLE_PO_CHAT = "向温州恒固紧固件厂采购 500件 M8x30内六角螺栓 和 1000件 M8六角螺母";
 
-export const OrdersWorkbenchPanel: React.FC = () => {
+interface OrdersWorkbenchPanelProps {
+  initialOrderType?: "sales_order" | "purchase_order";
+  initialOrderId?: string;
+  onPreviewDoc?: (ref: DocLinkRef) => void;
+}
+
+export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
+  initialOrderType,
+  initialOrderId,
+  onPreviewDoc,
+}) => {
   const { actor } = useSession();
-  const [orderType, setOrderType] = useState<"sales_order" | "purchase_order">("sales_order");
+  const [orderType, setOrderType] = useState<"sales_order" | "purchase_order">(initialOrderType || "sales_order");
   const [partners, setPartners] = useState<OrderPartnerOption[]>([]);
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
@@ -80,6 +92,14 @@ export const OrdersWorkbenchPanel: React.FC = () => {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!initialOrderId) return;
+    apiClient
+      .getOrderDetail(initialOrderId)
+      .then((detail) => setActive(detail))
+      .catch(() => {});
+  }, [initialOrderId]);
 
   useEffect(() => {
     if (!active) return;
@@ -291,12 +311,12 @@ export const OrdersWorkbenchPanel: React.FC = () => {
               <input
                 ref={fileRef}
                 type="file"
-                accept=".xlsx,.csv,.pdf,.txt"
+                accept=".docx,.xlsx,.csv,.pdf,.txt"
                 style={{ display: "none" }}
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
               />
               <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
-                上传多格式/英文来单 (.xlsx/.csv/.pdf/.txt)
+                上传多格式/英文来单 (.docx/.xlsx/.csv/.pdf/.txt)
               </button>
               {file && (
                 <>
@@ -371,12 +391,36 @@ export const OrdersWorkbenchPanel: React.FC = () => {
       <section className="panel">
         <div className="panel-header">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h2>{active ? `${active.order.orderType === "sales_order" ? "固定中英销售单" : "采购订单"} ${active.erpOrderId}` : "固定格式订单工作区"}</h2>
+            <h2 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              {active ? (
+                <>
+                  {active.order.orderType === "sales_order" ? "固定中英销售单" : "采购订单"}{" "}
+                  {onPreviewDoc ? (
+                    <DocLink docId={active.erpOrderId} docType={active.order.orderType} onPreview={onPreviewDoc} />
+                  ) : (
+                    active.erpOrderId
+                  )}
+                </>
+              ) : (
+                "固定格式订单工作区"
+              )}
+            </h2>
             {active && <span className="badge brand">v{active.order.revision}</span>}
             {active && <span className="badge">解析：{formatParseMode(active.parseMode)}</span>}
           </div>
           {active && (
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {onPreviewDoc && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    onPreviewDoc({ docType: active.order.orderType, docId: active.erpOrderId, label: active.erpOrderId })
+                  }
+                >
+                  在线预览 PDF/表格/原单
+                </button>
+              )}
               {active.sourceAttachmentUrl && (
                 <a className="btn" href={active.sourceAttachmentUrl} download={active.sourceFilename || "source_po"}>
                   原单附件

@@ -10,6 +10,8 @@ import type {
   AuditLogRecord,
   BackorderRecord,
   ChatQuotationResult,
+  DocumentFilePreviewData,
+  DocumentFilesBundle,
   HealthResponse,
   ModelPreset,
   ModelProvider,
@@ -24,6 +26,8 @@ import type {
   ScreenshotPurchaseRecord,
   ShipmentRecord,
   SkuAliasRecord,
+  V2DispatchResponse,
+  V2WorkflowInfo,
   WakeupTodoRecord,
 } from "../types/api";
 
@@ -811,6 +815,48 @@ export const apiClient = {
         body: JSON.stringify({ reason }),
         actor,
       },
+    );
+    return res.data;
+  },
+
+  // --- v2-Batch 1: Unified Semantic Chat Dispatcher & Offline Multi-Format Preview ---
+
+  listV2Workflows: async () => {
+    const res = await requestJson<{ data: { workflows: V2WorkflowInfo[] } }>("/api/v2/workflows");
+    return res.data.workflows;
+  },
+
+  dispatchV2Chat: async (
+    payload: { message: string; approvalMode?: number; customerId?: string; file?: File | null },
+    actor: ActorIdentity,
+    idempotencyKey?: string,
+  ) => {
+    const fd = new FormData();
+    fd.append("message", payload.message);
+    fd.append("approvalMode", String(payload.approvalMode ?? 0));
+    if (payload.customerId) fd.append("customerId", payload.customerId);
+    if (payload.file) fd.append("file", payload.file);
+    const res = await requestJson<{ data: V2DispatchResponse }>("/api/v2/chat/dispatch", {
+      method: "POST",
+      body: fd,
+      actor,
+      idempotencyKey,
+    });
+    return res.data;
+  },
+
+  listDocumentFiles: async (docType: string, docId: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: DocumentFilesBundle }>(
+      `/api/v2/documents/${encodeURIComponent(docType)}/${encodeURIComponent(docId)}/files`,
+      { actor },
+    );
+    return res.data;
+  },
+
+  getDocumentFilePreview: async (docType: string, docId: string, fileKey: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: DocumentFilePreviewData }>(
+      `/api/v2/documents/${encodeURIComponent(docType)}/${encodeURIComponent(docId)}/files/${encodeURIComponent(fileKey)}/preview`,
+      { actor },
     );
     return res.data;
   },

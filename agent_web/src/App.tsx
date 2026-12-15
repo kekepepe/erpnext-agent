@@ -3,6 +3,7 @@ import { apiClient } from "./api/client";
 import { AlertCenterPanel } from "./components/AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
+import { DocPreviewModal } from "./components/DocPreviewModal";
 import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
@@ -10,11 +11,13 @@ import { QuotationArtifactCard } from "./components/QuotationArtifactCard";
 import { ScreenshotPurchasePanel } from "./components/ScreenshotPurchasePanel";
 import { SidebarNav, type WorkspaceTab } from "./components/SidebarNav";
 import { TopStatusBar } from "./components/TopStatusBar";
+import { UnifiedCommandCenter } from "./components/UnifiedCommandCenter";
 import { useSession } from "./state/session";
 import { formatOperatorName } from "./utils/zhLabels";
 import type {
   ChatQuotationResult,
   CustomerOption,
+  DocLinkRef,
   HealthResponse,
   ProductOption,
   QuotationRecordSummary,
@@ -23,7 +26,8 @@ import type {
 
 export default function App() {
   const { actor } = useSession();
-  const [tab, setTab] = useState<WorkspaceTab>("quotation");
+  const [tab, setTab] = useState<WorkspaceTab>("command");
+  const [previewDoc, setPreviewDoc] = useState<DocLinkRef | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [products, setProducts] = useState<ProductOption[]>([]);
@@ -292,7 +296,27 @@ export default function App() {
           onOpenGovernance={() => setTab("governance")}
           onOpenAlerts={() => setTab("alerts")}
         />
-        {tab === "quotation" ? (
+        {tab === "command" ? (
+          <UnifiedCommandCenter
+            customers={customers}
+            products={products}
+            quotationHistory={history}
+            activeQuotation={activeResult}
+            onSetActiveQuotation={setActiveResult}
+            actionBusy={actionBusy}
+            actionError={actionError}
+            onSelectQuotationHistory={handleSelectHistory}
+            onSaveQuotationEdits={handleSaveEdits}
+            onSwitchQuotationModeOrOption={handleSwitchModeOrOption}
+            onSubmitQuotationToManager={handleSubmitToManager}
+            onRejectQuotationToDraft={handleRejectToDraft}
+            onConfirmQuotationFinal={handleConfirmFinal}
+            onQuickProductCreated={handleQuickProductCreated}
+            onRefreshGlobal={refreshState}
+            onPreviewDoc={setPreviewDoc}
+            onNavigateTab={setTab}
+          />
+        ) : tab === "quotation" ? (
           <main className={`workspace-split ${quoteWide ? "expanded-artifact" : ""}`}>
             {!quoteWide && (
               <ChatPane
@@ -312,6 +336,7 @@ export default function App() {
               actionError={actionError}
               isWide={quoteWide}
               onToggleWide={() => setQuoteWide((v) => !v)}
+              onPreviewDoc={setPreviewDoc}
               onSelectHistory={handleSelectHistory}
               onSaveEdits={handleSaveEdits}
               onSwitchModeOrOption={handleSwitchModeOrOption}
@@ -322,7 +347,7 @@ export default function App() {
             />
           </main>
         ) : tab === "orders" ? (
-          <OrdersWorkbenchPanel />
+          <OrdersWorkbenchPanel onPreviewDoc={setPreviewDoc} />
         ) : tab === "fulfillment" ? (
           <FulfillmentBackorderPanel />
         ) : tab === "screenshot" ? (
@@ -343,6 +368,7 @@ export default function App() {
           </main>
         )}
       </div>
+      <DocPreviewModal target={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );
 }

@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -327,6 +329,32 @@ def parse_customer_order_file(
                     texts.append(t)
                 for tbl in page.extract_tables() or []:
                     tables.extend(tbl)
+        full_text = "\n".join(texts)
+        table = tables
+    elif ext == "docx":
+        texts = []
+        tables = []
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            xml_bytes = zf.read("word/document.xml")
+        root = ET.fromstring(xml_bytes)
+        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        body = root.find("w:body", ns)
+        if body is not None:
+            for child in list(body):
+                tag = child.tag.rsplit("}", 1)[-1]
+                if tag == "p":
+                    p_txt = "".join(t.text or "" for t in child.findall(".//w:t", ns)).strip()
+                    if p_txt:
+                        texts.append(p_txt)
+                elif tag == "tbl":
+                    for tr in child.findall("w:tr", ns):
+                        row_cells = [
+                            "".join(t.text or "" for t in tc.findall(".//w:t", ns)).strip()
+                            for tc in tr.findall("w:tc", ns)
+                        ]
+                        if any(row_cells):
+                            tables.append(row_cells)
+                            texts.append(" | ".join(row_cells))
         full_text = "\n".join(texts)
         table = tables
     else:

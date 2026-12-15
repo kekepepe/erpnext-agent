@@ -1,8 +1,8 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
-current_task: v1.0 Batch 1–6 ALL DONE locally on feat/agent-erp-v1 (DoD-1 ~ DoD-5 met) — awaiting final push confirmation and owner acceptance
+current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
+current_task: v2-Batch 1 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 2 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,16 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v2.0 Batch 1（单入口对话动态画布 + 全站订单号超链接内置 Word/PDF/Excel/图片离线预览）完成验收
+
+- **v1.0 修复推送与 v2 分支建立**：`4881285`（模式 3 防折上折 + 排版返工 + 全站中文化）已推送核验至 `origin/feat/agent-erp-v1`，并切出 `feat/agent-erp-v2` 落盘 [V2_SCOPE.md](../V2_SCOPE.md) 与门禁脚本 [validate-v2-batch.py](../scripts/validate-v2-batch.py)。
+- **单入口对话中枢与 L1 语义路由**：新增 [v2_router.py](../agent_service/app/workflows/v2_router.py)（`GET /api/v2/workflows`、`POST /api/v2/chat/dispatch`）与前端 [UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx)，将左侧持续对话与右侧动态画布融合为统一首页，并在 [SidebarNav.tsx](../agent_web/src/components/SidebarNav.tsx) 左侧底部设立「★ AI 对话中枢」专属区；支持在单次对话内自动按意图唤出报价、中英销售单（新增 `.docx` 解析支持，见 [order_parser.py](../agent_service/app/ingestion/order_parser.py)）、采购单、欠货多快递、淘宝截图入库、主动预警与治理工作台，并提供画布历史标签页与一键宽屏专注画布。
+- **全站订单号超链接 + 100% 内网离线多格式预览弹窗**：新增 [doc_preview.py](../agent_service/app/workflows/doc_preview.py)（`GET /api/v2/documents/{doc_type}/{doc_id}/files`、`/preview`、`/stream`）与前端 [DocLink.tsx](../agent_web/src/components/DocLink.tsx)、[DocPreviewModal.tsx](../agent_web/src/components/DocPreviewModal.tsx)；全站对话回复与单据页中的所有单号自动变为可点击超链接，一点弹出 88% 视口居中预览窗，多标签离线渲染正式 PDF、多 Sheet Excel、结构化 Word `.docx`（零 XSS）、随箱装箱单与缩放/旋转图片原件，服务端强制校验角色域读权限（跨岗拦截 `403`）与目录沙盒边界。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all` 退出码 0（[test_v2_batch1.py](../agent_service/tests/test_v2_batch1.py) 2/2、`npm run build` 0 报错、实时 HTTP 端到端上传 `.docx` 采购单 → 生成中英销售单 → 离线预览 PDF/Excel/Word 三格式 + 采购经办跨读销售单 `403` 拦截）。
+  - 全量回归通过：`.venv-agent/bin/python scripts/validate-v1-batch.py --all`（Batch 1–6 全绿）、`compileall`、74/74 既有 Python 单测、6/6 Node i18n 单测、`git diff --check`。
+- **分支与下一步**：v2-Batch 1 已提交至本地 `feat/agent-erp-v2`，待用户确认推送后进入 **v2-Batch 2（全站统一现代 UI 换肤 + ERPNext 8080 左侧下栏直嵌 AI 中枢 + 常驻悬浮助手与真实 Session 鉴权）**。
 
 ### 2026-12-15 AI-Native ERP v1.0 用户实测修复（模式 3 方案价格隔离 + 报价工作区排版返工）
 

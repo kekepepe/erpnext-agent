@@ -571,3 +571,81 @@ export interface AlertDraftPoResult {
   summary: AlertSummary;
   message: string;
 }
+
+// --- v2-Batch 1: Unified Semantic Router & Offline Multi-Format Document Preview ---
+
+export interface DocLinkRef {
+  docType: string;
+  docId: string;
+  label?: string;
+}
+
+export interface V2WorkflowInfo {
+  id: string;
+  name: string;
+  category: string;
+  widget: string;
+  description: string;
+  samplePrompt: string;
+}
+
+export interface V2CanvasInstruction {
+  widget: "quotation" | "orders" | "fulfillment" | "screenshot" | "alerts" | "governance" | "models" | "welcome" | "keep" | string;
+  title: string;
+  props: Record<string, unknown>;
+}
+
+export interface V2DispatchResponse {
+  workflowId: string;
+  workflowName: string;
+  matchType: "builtin" | "unmatched" | string;
+  confidence: number;
+  reply: string;
+  docLinks: DocLinkRef[];
+  previewDoc?: DocLinkRef;
+  suggestedWorkflows?: V2WorkflowInfo[];
+  canvas: V2CanvasInstruction;
+  data: Record<string, unknown>;
+}
+
+export interface DocumentFileEntry {
+  fileKey: string;
+  label: string;
+  filename: string;
+  kind: "pdf" | "xlsx" | "docx" | "image" | "text" | string;
+  mimeType: string;
+  sizeBytes: number;
+  streamUrl: string;
+  downloadUrl: string;
+  previewDataUrl: string;
+}
+
+export interface DocumentFilesBundle {
+  docType: string;
+  docTypeLabel: string;
+  docId: string;
+  title: string;
+  partnerName: string;
+  status: string;
+  files: DocumentFileEntry[];
+}
+
+export interface XlsxPreviewSheet {
+  name: string;
+  rows: string[][];
+  maxCols: number;
+  mergedRanges: string[];
+}
+
+export interface DocxPreviewBlock {
+  type: "heading" | "paragraph" | "table";
+  style?: string;
+  text?: string;
+  rows?: string[][];
+}
+
+export interface DocumentFilePreviewData extends DocumentFileEntry {
+  sheets?: XlsxPreviewSheet[];
+  blocks?: DocxPreviewBlock[];
+  content?: string;
+}

@@ -64,6 +64,7 @@ const ACTION_ZH: Record<string, string> = {
   create_quick_product: "行内快捷新建商品",
   upsert_sku_alias: "维护商品别名记忆",
   upsert_order_profile: "保存客户来单模板",
+  preview_document_file: "在线预览单据文件",
 };
 
 const TARGET_TYPE_ZH: Record<string, string> = {

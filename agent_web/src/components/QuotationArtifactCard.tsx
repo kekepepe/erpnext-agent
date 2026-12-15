@@ -2,9 +2,11 @@ import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
 import { formatOperatorName } from "../utils/zhLabels";
+import { DocLink } from "./DocLink";
 import type {
   ChatQuotationResult,
   CustomerOption,
+  DocLinkRef,
   ProductOption,
   QuotationRecordSummary,
   UnmatchedInquiryItem,
@@ -47,6 +49,7 @@ interface QuotationArtifactCardProps {
   onQuickProductCreated: (product: ProductOption, rawItem: UnmatchedInquiryItem | null) => Promise<void>;
   isWide?: boolean;
   onToggleWide?: () => void;
+  onPreviewDoc?: (ref: DocLinkRef) => void;
 }
 
 const STAGE_LABELS: Record<string, { text: string; tone: string }> = {
@@ -71,6 +74,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
   onQuickProductCreated,
   isWide = false,
   onToggleWide,
+  onPreviewDoc,
 }) => {
   const { actor } = useSession();
 
@@ -311,11 +315,27 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
     <section className="panel">
       <div className="panel-header">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h2>报价单 {q.id}</h2>
+          <h2 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            报价单{" "}
+            {onPreviewDoc ? (
+              <DocLink docId={q.id} docType="quotation" onPreview={onPreviewDoc} />
+            ) : (
+              q.id
+            )}
+          </h2>
           <span className={`badge ${stageMeta.tone}`}>{stageMeta.text}</span>
           <span className="badge">版本 v{q.revision || 1}</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {onPreviewDoc && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onPreviewDoc({ docType: "quotation", docId: q.id, label: q.id })}
+            >
+              在线预览 PDF/表格
+            </button>
+          )}
           {onToggleWide && (
             <button type="button" className="btn" onClick={onToggleWide}>
               {isWide ? "恢复对话分栏" : "宽屏专注编辑"}

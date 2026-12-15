@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +27,11 @@ from .workflows.alert_engine import (
     resolve_alert_flow,
     scan_alerts_flow,
     snooze_alert_flow,
+)
+from .workflows.doc_preview import (
+    build_file_preview_payload,
+    collect_document_files,
+    resolve_authorized_file_path,
 )
 from .workflows.fulfillment_flow import (
     add_parcels_flow,
@@ -63,6 +69,7 @@ from .workflows.screenshot_purchase_flow import (
     submit_screenshot_purchase_flow,
     update_screenshot_purchase_flow,
 )
+from .workflows.v2_router import BUILTIN_WORKFLOWS, dispatch_v2_chat
 
 
 class ModelProviderUpsertRequest(BaseModel):
@@ -1708,6 +1715,129 @@ def create_app(
         except ErpAdapterError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
         return {"data": data}
+
+    # --- v2-Batch 1: Unified Semantic Chat Dispatcher & Offline Multi-Format Document Preview ---
+
+    @app.get("/api/v2/workflows")
+    def list_v2_workflows() -> dict[str, Any]:
+        return {"data": {"workflows": BUILTIN_WORKFLOWS}}
+
+    @app.post("/api/v2/chat/dispatch")
+    async def v2_chat_dispatch(
+        message: str = Form(default=""),
+        approvalMode: int = Form(default=0),
+        customerId: str = Form(default=""),
+        file: UploadFile | None = File(default=None),
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+        idempotency_key: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        file_name = ""
+        file_bytes: bytes | None = None
+        if file is not None:
+            file_name = file.filename or "upload.bin"
+            file_bytes = await file.read()
+        if not message.strip() and not file_bytes:
+            raise HTTPException(status_code=422, detail={"code": "EMPTY_INPUT", "message": "请输入对话指令或上传文件/截图。"})
+        try:
+            data = dispatch_v2_chat(
+                message=message,
+                file_name=file_name,
+                file_bytes=file_bytes,
+                approval_mode=approvalMode,
+                customer_id=customerId.strip() or None,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+                export_dir=cfg.export_dir,
+                idempotency_key=idempotency_key,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v2/documents/{doc_type}/{doc_id}/files")
+    def list_document_files(
+        doc_type: str,
+        doc_id: str,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            bundle = collect_document_files(
+                doc_type=doc_type,
+                doc_id=doc_id,
+                operator=operator,
+                role=role,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": {k: v for k, v in bundle.items() if k != "_internalFiles"}}
+
+    @app.get("/api/v2/documents/{doc_type}/{doc_id}/files/{file_key}/preview")
+    def preview_document_file_data(
+        doc_type: str,
+        doc_id: str,
+        file_key: str,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = build_file_preview_payload(
+                doc_type=doc_type,
+                doc_id=doc_id,
+                file_key=file_key,
+                operator=operator,
+                role=role,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v2/documents/{doc_type}/{doc_id}/files/{file_key}/stream")
+    def stream_document_file(
+        doc_type: str,
+        doc_id: str,
+        file_key: str,
+        download: int = 0,
+        operator: str | None = None,
+        role: str | None = None,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ):
+        eff_op, eff_role = _actor(x_operator or operator, x_role or role)
+        try:
+            path, filename, mime = resolve_authorized_file_path(
+                doc_type=doc_type,
+                doc_id=doc_id,
+                file_key=file_key,
+                operator=eff_op,
+                role=eff_role,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        disp = "attachment" if download else "inline"
+        ascii_fallback = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in filename) or "document"
+        encoded_name = quote(filename, safe="")
+        return FileResponse(
+            path=str(path),
+            media_type=mime,
+            headers={
+                "Content-Disposition": f"{disp}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_name}"
+            },
+        )
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():
