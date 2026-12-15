@@ -16,6 +16,7 @@ from ..security import SecretVault
 from ..storage import AgentStore
 from .alert_engine import scan_alerts_flow
 from .doc_preview import infer_doc_type
+from .dynamic_planner import create_or_reanalyze_dynamic_plan
 from .order_flow import create_order_flow
 from .qa_flow import answer_operational_question
 from .quotation_flow import run_inquiry_file_upload_flow, run_quotation_walking_skeleton
@@ -248,7 +249,9 @@ def dispatch_v2_chat(
         }
 
     # 4. Proactive Alerts & Low-Stock Scan intent
-    if re.search(r"(预警|低库存|缺货提醒|巡检|超时未处理|加急订单提醒|库存提醒|安全库存)", msg, re.IGNORECASE):
+    if re.search(r"(预警|低库存|缺货提醒|巡检|超时未处理|加急订单提醒|库存提醒|安全库存)", msg, re.IGNORECASE) and not re.search(
+        r"(批量补货|自动下采购|起草补货采购|生成补货单)", msg
+    ):
         scan_data = scan_alerts_flow(operator=operator, role=role, erp=erp, store=store)
         s = scan_data["summary"]
         return {
@@ -508,18 +511,37 @@ def dispatch_v2_chat(
             "data": {},
         }
 
-    # 11. Unmatched intent (clean seam for v2-Batch 4 L2 Dynamic Planner & Memory!)
+    # 11. Unmatched intent -> v2-Batch 4 L2 Dynamic Planner (records intent memory + generates governed Plan Card!)
+    plan_rec = create_or_reanalyze_dynamic_plan(
+        prompt=msg,
+        operator=operator,
+        role=role,
+        store=store,
+        vault=vault,
+        gateway=gateway,
+    )
+    plan = plan_rec["plan"]
+    is_clarify = bool(plan.get("needsClarification"))
+    reply_text = (
+        plan.get("summary")
+        or (
+            "您的需求暂未命中内置固定工作流，且部分条件较宽泛，请在右侧先补充具体范围。"
+            if is_clarify
+            else f"未命中内置固定工作流，已写入意图记忆库并在右侧生成动态执行计划「{plan.get('title', '')}」，请核对步骤后点「确认执行」或「不对，重新分析」。"
+        )
+    )
     return {
         "workflowId": "",
-        "workflowName": "未命中内置工作流",
-        "matchType": "unmatched",
+        "workflowName": "动态规划器（未命中内置工作流）",
+        "matchType": "clarifying" if is_clarify else "dynamic_plan",
         "confidence": 0.0,
-        "reply": (
-            "暂时没有匹配到内置的标准工作流。您可以更具体地描述需求（例如“给客户A报价…”、“查 12月3号 哪笔订单没发货”、“做一次热销低库存巡检”），"
-            "或者直接上传客户 Word/PDF/Excel 采购单或淘宝采购截图，我会自动在右侧为您唤出对应工作台。"
-        ),
+        "reply": reply_text,
         "docLinks": mentioned_links,
         "suggestedWorkflows": BUILTIN_WORKFLOWS[:6],
-        "canvas": {"widget": "welcome", "title": "工作台总览", "props": {}},
-        "data": {},
+        "canvas": {
+            "widget": "dynamic_plan",
+            "title": f"动态计划 · {plan.get('title', plan_rec['id'])[:16]}",
+            "props": {"intentId": plan_rec["id"]},
+        },
+        "data": plan_rec,
     }

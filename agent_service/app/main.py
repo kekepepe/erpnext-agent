@@ -34,6 +34,12 @@ from .workflows.doc_preview import (
     collect_document_files,
     resolve_authorized_file_path,
 )
+from .workflows.dynamic_planner import (
+    create_or_reanalyze_dynamic_plan,
+    execute_dynamic_plan,
+    run_personal_shortcut_flow,
+    save_personal_shortcut_flow,
+)
 from .workflows.fulfillment_flow import (
     add_parcels_flow,
     close_backorder_remaining_flow,
@@ -333,6 +339,16 @@ class AlertSnoozeRequest(BaseModel):
 
 class AlertResolveRequest(BaseModel):
     reason: str = Field(default="", max_length=300)
+
+
+class DynamicPlanReanalyzeRequest(BaseModel):
+    feedback: str = Field(..., min_length=1, max_length=1000)
+
+
+class PersonalShortcutCreateRequest(BaseModel):
+    title: str = Field(default="", max_length=80)
+    promptTemplate: str = Field(..., min_length=1, max_length=1000)
+    intentId: str | None = None
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -1875,6 +1891,139 @@ def create_app(
                 "Content-Disposition": f"{disp}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_name}"
             },
         )
+
+    # --- v2-Batch 4: L2 Dynamic Planner, Intent Memory & Personal Shortcuts ---
+
+    @app.get("/api/v2/plans")
+    def list_v2_plans(limit: int = 30) -> dict[str, Any]:
+        return {"data": {"plans": store.list_unmatched_intents(limit=limit)}}
+
+    @app.get("/api/v2/plans/{intent_id}")
+    def get_v2_plan(intent_id: str) -> dict[str, Any]:
+        rec = store.get_unmatched_intent(intent_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到动态计划。"})
+        return {"data": rec}
+
+    @app.post("/api/v2/plans/{intent_id}/reanalyze")
+    def reanalyze_v2_plan(
+        intent_id: str,
+        req: DynamicPlanReanalyzeRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = create_or_reanalyze_dynamic_plan(
+                prompt="",
+                feedback=req.feedback,
+                existing_intent_id=intent_id,
+                operator=operator,
+                role=role,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v2/plans/{intent_id}/execute")
+    def execute_v2_plan(
+        intent_id: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = execute_dynamic_plan(
+                intent_id=intent_id,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v2/exports/{filename}")
+    def download_v2_export(filename: str):
+        safe_name = Path(filename).name
+        if not safe_name.startswith("DYN-") or not safe_name.endswith(".xlsx"):
+            raise HTTPException(status_code=400, detail="非法导出文件名。")
+        target = (cfg.export_dir / safe_name).resolve()
+        if not target.is_file() or not target.is_relative_to(cfg.export_dir.resolve()):
+            raise HTTPException(status_code=404, detail="导出文件不存在。")
+        return FileResponse(path=str(target), filename=safe_name)
+
+    @app.get("/api/v2/shortcuts")
+    def list_v2_shortcuts(
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, _ = _actor(x_operator, x_role, request.headers.get("cookie"))
+        return {"data": {"shortcuts": store.list_personal_shortcuts(operator)}}
+
+    @app.post("/api/v2/shortcuts")
+    def create_v2_shortcut(
+        req: PersonalShortcutCreateRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        data = save_personal_shortcut_flow(
+            title=req.title,
+            prompt_template=req.promptTemplate,
+            intent_id=req.intentId,
+            operator=operator,
+            role=role,
+            store=store,
+        )
+        return {"data": data}
+
+    @app.post("/api/v2/shortcuts/{shortcut_id}/run")
+    def run_v2_shortcut(
+        shortcut_id: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = run_personal_shortcut_flow(
+                shortcut_id=shortcut_id,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.delete("/api/v2/shortcuts/{shortcut_id}")
+    def delete_v2_shortcut(
+        shortcut_id: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, _ = _actor(x_operator, x_role, request.headers.get("cookie"))
+        deleted = store.delete_personal_shortcut(shortcut_id, operator)
+        if not deleted:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "未找到本人快捷指令。"})
+        return {"data": {"deleted": True, "id": shortcut_id}}
+
+    @app.get("/api/v2/traces")
+    def list_v2_traces(limit: int = 50) -> dict[str, Any]:
+        return {"data": {"traces": store.list_execution_traces(limit=limit)}}
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():

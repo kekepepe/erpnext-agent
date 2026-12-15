@@ -65,6 +65,10 @@ const ACTION_ZH: Record<string, string> = {
   upsert_sku_alias: "维护商品别名记忆",
   upsert_order_profile: "保存客户来单模板",
   preview_document_file: "在线预览单据文件",
+  create_dynamic_plan: "生成动态执行计划（L2）",
+  reanalyze_dynamic_plan: "按反馈重新分析动态计划",
+  execute_dynamic_plan: "确认执行动态计划",
+  save_personal_shortcut: "保存个人快捷指令",
 };
 
 const TARGET_TYPE_ZH: Record<string, string> = {
@@ -85,6 +89,8 @@ const TARGET_TYPE_ZH: Record<string, string> = {
   Shipment: "分批发货单",
   Backorder: "欠货台账",
   AfterSales: "售后记录",
+  DynamicPlan: "动态执行计划",
+  PersonalShortcut: "个人快捷指令",
 };
 
 const TARGET_ID_ZH: Record<string, string> = {

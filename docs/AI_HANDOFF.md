@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2-Batch 3 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 4 start
+current_task: v2-Batch 4 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 5 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,20 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v2.0 Batch 4（L2 未命中动态规划器：意图记忆 + 澄清追问 + “不对重分析” + 个人随时存快捷指令）完成验收
+
+- **v2-Batch 3 推送完成**：`a66e36ea78f48c0969f89614a051d47e1828749b` 已推送核验至 `origin/feat/agent-erp-v2`。
+- **意图记忆、执行轨迹与个人快捷指令存储**：在 [storage.py](../agent_service/app/storage.py) 新增 `agent_unmatched_intents`、`agent_execution_traces`、`agent_personal_shortcuts` 三张独立 SQLite 台账表及完整 CRUD 检索方法（个人快捷指令严格按 `owner_operator` 隔离，互不可见也不干扰老板工作流池）。
+- **L2 受控动态规划引擎与语义兜底**：新增 [dynamic_planner.py](../agent_service/app/workflows/dynamic_planner.py) 并接入 [v2_router.py](../agent_service/app/workflows/v2_router.py) 与 [main.py](../agent_service/app/main.py)：
+  - 仅在受控工具白名单 `GOVERNED_TOOLS`（查询订单/库存/价格、筛选低库存、统计分析、起草补货采购单、离线导出 `.xlsx`）内编排结构化多步 Plan 卡，并支持确定性规则与 BYOK 模型协同规划；
+  - 对模糊/缺失条件的请求主动进入澄清追问态（`clarifying`），支持任意轮次输入纠偏意见触发「不对，重新分析」（`POST /api/v2/plans/{id}/reanalyze`）并留痕 `reanalysisHistory`；
+  - 规划与执行双阶段强制 RBAC 角色权限预检，例如销售经办尝试执行采购补货写步骤时直接标红拦截并返回 `403 PLAN_PERMISSION_DENIED`；确认执行后真实落地查询、起草采购草稿与导出 `.xlsx`（`GET /api/v2/exports/{filename}`），并写入结构化执行轨迹与正反馈评分供下批次周日复盘聚类使用。
+- **前端动态规划工作台与个人快捷指令条**：新增 [DynamicPlanPanel.tsx](../agent_web/src/components/DynamicPlanPanel.tsx) 并集成至 [UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx)、[client.ts](../agent_web/src/api/client.ts)、[api.ts](../agent_web/src/types/api.ts) 与 [zhLabels.ts](../agent_web/src/utils/zhLabels.ts)，支持直接查看每步工具与权限状态、一键确认执行、澄清回复/“不对重分析”、结果表内单号超链接点击即预览、`xlsx` 导出下载，以及聊天框上方随时保存、一键复放或删除个人快捷指令。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all` 退出码 0（`v2-Batch 1、2、3、4` 全绿，含 [test_v2_batch4.py](../agent_service/tests/test_v2_batch4.py) 覆盖意图记忆写入、跨岗 403 拦截、模糊澄清与“不对重分析”、确认执行导出 `.xlsx` 及轨迹落库、个人快捷指令隔离复放与前端 `npm run build` 0 报错）。
+  - 全量回归通过：v1.0 `Batch 1–6` 全绿、`compileall`、74/74 既有 Python 单测、6/6 Node i18n 单测、`git diff --check`。
+- **分支与下一步**：v2-Batch 4 已提交至本地 `feat/agent-erp-v2`，待用户确认推送后进入 **v2-Batch 5（L3 每周周日高阈值自总结自进化工作流引擎：空周静默 + 老板审批工坊批准上线/驳回/回滚）**。
 
 ### 2026-12-15 AI-Native ERP v2.0 Batch 3（系统内置独立虚拟鼠标 Ghost Cursor + 背后 ERP 实时联动可视化执行引擎）完成验收
 

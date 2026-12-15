@@ -5,6 +5,8 @@ import type {
   ChatQuotationResult,
   CustomerOption,
   DocLinkRef,
+  DynamicPlanRecord,
+  PersonalShortcutRecord,
   ProductOption,
   QuotationRecordSummary,
   UnmatchedInquiryItem,
@@ -14,6 +16,7 @@ import type {
 import { AlertCenterPanel } from "./AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./ApprovalGovernancePanel";
 import { RichTextWithDocLinks } from "./DocLink";
+import { DynamicPlanPanel } from "./DynamicPlanPanel";
 import { FulfillmentBackorderPanel } from "./FulfillmentBackorderPanel";
 import { GhostCursorOverlay } from "./GhostCursorOverlay";
 import { ModelCenterPanel } from "./ModelCenterPanel";
@@ -119,6 +122,8 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
   const [wideCanvas, setWideCanvas] = useState(false);
   const [ghostEnabled, setGhostEnabled] = useState(true);
   const [activeVisualPlan, setActiveVisualPlan] = useState<VisualActionPlan | null>(null);
+  const [activeDynamicPlan, setActiveDynamicPlan] = useState<DynamicPlanRecord | null>(null);
+  const [shortcuts, setShortcuts] = useState<PersonalShortcutRecord[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [canvasTabs, setCanvasTabs] = useState<CanvasTabEntry[]>([
@@ -126,12 +131,20 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
   ]);
   const [activeCanvasId, setActiveCanvasId] = useState<string>("welcome");
 
+  const loadShortcuts = () => {
+    apiClient
+      .listPersonalShortcuts(actor)
+      .then(setShortcuts)
+      .catch(() => {});
+  };
+
   useEffect(() => {
     apiClient
       .listV2Workflows()
       .then(setWorkflows)
       .catch(() => {});
-  }, []);
+    loadShortcuts();
+  }, [actor]);
 
   const openCanvas = (widget: string, title: string, props: Record<string, unknown> = {}) => {
     if (widget === "keep") return;
@@ -175,6 +188,9 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
       // Sync active quotation state if router produced a quotation result
       if (res.canvas.widget === "quotation" && res.data && (res.data as { erpQuotationId?: string }).erpQuotationId) {
         onSetActiveQuotation(res.data as unknown as ChatQuotationResult);
+      }
+      if (res.canvas.widget === "dynamic_plan" && res.data && (res.data as { id?: string }).id) {
+        setActiveDynamicPlan(res.data as unknown as DynamicPlanRecord);
       }
 
       if (res.previewDoc) {
@@ -267,6 +283,19 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
                   onClick={() => void dispatchMessage(sample, null)}
                 >
                   {sample.slice(0, 20)}...
+                </button>
+              ))}
+              {shortcuts.map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  className="chip-btn"
+                  style={{ borderColor: "var(--ok)", color: "var(--ok)" }}
+                  disabled={chatBusy}
+                  title={`我的快捷指令（已用 ${sc.useCount} 次）：${sc.promptTemplate}`}
+                  onClick={() => void dispatchMessage(sc.promptTemplate, null)}
+                >
+                  ★ {sc.title}
                 </button>
               ))}
             </div>
@@ -446,6 +475,16 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
                 onPolicyChanged={onRefreshGlobal}
               />
             </div>
+          )}
+
+          {currentCanvas?.widget === "dynamic_plan" && (
+            <DynamicPlanPanel
+              key={String(currentCanvas.props.intentId || activeDynamicPlan?.id || "dyn")}
+              initialRecord={activeDynamicPlan}
+              intentId={String(currentCanvas.props.intentId || "")}
+              onPreviewDoc={onPreviewDoc}
+              onShortcutSaved={loadShortcuts}
+            />
           )}
 
           {currentCanvas?.widget === "models" && (

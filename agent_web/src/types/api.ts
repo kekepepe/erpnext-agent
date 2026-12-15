@@ -692,3 +692,68 @@ export interface ErpPageContext {
   roles: string[];
   lang: string;
 }
+
+// --- v2-Batch 4: L2 Dynamic Planner & Personal Shortcuts ---
+
+export interface DynamicPlanStep {
+  stepNo: number;
+  tool: string;
+  toolLabel: string;
+  title: string;
+  riskLevel: "read" | "ui_read" | "write" | string;
+  params: Record<string, unknown>;
+  allowed: boolean;
+  permissionWarning: string;
+}
+
+export interface DynamicPlanSpec {
+  needsClarification: boolean;
+  clusterKey: string;
+  title: string;
+  summary: string;
+  clarificationQuestions: string[];
+  clarificationChips: string[];
+  steps: DynamicPlanStep[];
+  canExecute: boolean;
+  blockedReasons: string[];
+  hasWriteStep: boolean;
+}
+
+export interface DynamicPlanRecord {
+  id: string;
+  operator: string;
+  role: string;
+  prompt: string;
+  feedbackHistory: string[];
+  clusterKey: string;
+  status: "planned" | "clarifying" | "executed" | string;
+  plan: DynamicPlanSpec;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicPlanExecutionResult {
+  intent: DynamicPlanRecord;
+  summary: string;
+  stepResults: Record<string, unknown>[];
+  table: {
+    title: string;
+    columns: string[];
+    rows: string[][];
+    docLinks?: DocLinkRef[];
+  } | null;
+  exportDownloadUrl: string;
+  exportFilename: string;
+  docLinks: DocLinkRef[];
+}
+
+export interface PersonalShortcutRecord {
+  id: string;
+  ownerOperator: string;
+  title: string;
+  promptTemplate: string;
+  toolSequence: string[];
+  useCount: number;
+  createdAt: string;
+  updatedAt: string;
+}

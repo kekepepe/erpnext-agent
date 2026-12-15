@@ -13,6 +13,8 @@ import type {
   ChatQuotationResult,
   DocumentFilePreviewData,
   DocumentFilesBundle,
+  DynamicPlanExecutionResult,
+  DynamicPlanRecord,
   HealthResponse,
   ModelPreset,
   ModelProvider,
@@ -21,6 +23,7 @@ import type {
   OrderResult,
   OrderSummary,
   ParcelRecord,
+  PersonalShortcutRecord,
   ProductOption,
   QuotationOptions,
   QuotationRecordSummary,
@@ -879,5 +882,67 @@ export const apiClient = {
       { actor },
     );
     return res.data;
+  },
+
+  // --- v2-Batch 4: L2 Dynamic Planner & Personal Shortcuts ---
+
+  getDynamicPlan: async (intentId: string) => {
+    const res = await requestJson<{ data: DynamicPlanRecord }>(`/api/v2/plans/${encodeURIComponent(intentId)}`);
+    return res.data;
+  },
+
+  reanalyzeDynamicPlan: async (intentId: string, feedback: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: DynamicPlanRecord }>(
+      `/api/v2/plans/${encodeURIComponent(intentId)}/reanalyze`,
+      {
+        method: "POST",
+        body: JSON.stringify({ feedback }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  executeDynamicPlan: async (intentId: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: DynamicPlanExecutionResult }>(
+      `/api/v2/plans/${encodeURIComponent(intentId)}/execute`,
+      {
+        method: "POST",
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  listPersonalShortcuts: async (actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { shortcuts: PersonalShortcutRecord[] } }>("/api/v2/shortcuts", { actor });
+    return res.data.shortcuts;
+  },
+
+  createPersonalShortcut: async (
+    payload: { title: string; promptTemplate: string; intentId?: string },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: PersonalShortcutRecord }>("/api/v2/shortcuts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  runPersonalShortcut: async (shortcutId: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: DynamicPlanExecutionResult & { shortcut: PersonalShortcutRecord } }>(
+      `/api/v2/shortcuts/${encodeURIComponent(shortcutId)}/run`,
+      {
+        method: "POST",
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  deletePersonalShortcut: async (shortcutId: string, actor: ActorIdentity) => {
+    await requestJson(`/api/v2/shortcuts/${encodeURIComponent(shortcutId)}`, { method: "DELETE", actor });
   },
 };

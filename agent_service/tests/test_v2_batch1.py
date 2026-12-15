@@ -143,14 +143,14 @@ def test_v2_single_entry_router_and_multi_canvas_dispatch(tmp_path: Path) -> Non
     assert r_tb.status_code == 200
     assert r_tb.json()["data"]["canvas"]["widget"] == "screenshot"
 
-    # 7. Unmatched intent returns matchType="unmatched" cleanly
+    # 7. Unmatched intent routes into L2 Dynamic Planner (or clarifying mode) cleanly
     r_un = client.post(
         "/api/v2/chat/dispatch",
         headers=sales,
         data={"message": "帮我把全公司去年每个月的毛利按区域画个三维雷达图"},
     )
     assert r_un.status_code == 200
-    assert r_un.json()["data"]["matchType"] == "unmatched"
+    assert r_un.json()["data"]["matchType"] in ("unmatched", "dynamic_plan", "clarifying")
 
 
 def test_v2_offline_preview_docx_xlsx_pdf_and_role_guards(tmp_path: Path) -> None:

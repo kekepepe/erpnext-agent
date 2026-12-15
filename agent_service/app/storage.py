@@ -328,6 +328,48 @@ class AgentStore:
                 CREATE INDEX IF NOT EXISTS idx_agent_alerts_status ON agent_alerts(status);
                 CREATE INDEX IF NOT EXISTS idx_agent_alerts_cat ON agent_alerts(category);
 
+                CREATE TABLE IF NOT EXISTS agent_unmatched_intents (
+                    id TEXT PRIMARY KEY,
+                    operator TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    feedback_history_json TEXT NOT NULL DEFAULT '[]',
+                    cluster_key TEXT NOT NULL DEFAULT 'adhoc',
+                    status TEXT NOT NULL DEFAULT 'planned',
+                    plan_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_unmatched_cluster ON agent_unmatched_intents(cluster_key);
+
+                CREATE TABLE IF NOT EXISTS agent_execution_traces (
+                    id TEXT PRIMARY KEY,
+                    intent_id TEXT NOT NULL,
+                    operator TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    cluster_key TEXT NOT NULL,
+                    tool_sequence_json TEXT NOT NULL,
+                    slots_json TEXT NOT NULL DEFAULT '{}',
+                    result_summary TEXT NOT NULL DEFAULT '',
+                    positive_feedback INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_traces_cluster ON agent_execution_traces(cluster_key);
+
+                CREATE TABLE IF NOT EXISTS agent_personal_shortcuts (
+                    id TEXT PRIMARY KEY,
+                    owner_operator TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    prompt_template TEXT NOT NULL,
+                    tool_sequence_json TEXT NOT NULL DEFAULT '[]',
+                    plan_template_json TEXT NOT NULL DEFAULT '{}',
+                    use_count INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_shortcuts_owner ON agent_personal_shortcuts(owner_operator);
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -1829,5 +1871,189 @@ class AgentStore:
             "payload": json.loads(row["payload_json"] or "{}"),
             "firstDetectedAt": row["first_detected_at"],
             "lastDetectedAt": row["last_detected_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    # --- v2-Batch 4: Unmatched Intent Memory, Execution Traces & Personal Shortcuts ---
+
+    def save_unmatched_intent(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM agent_unmatched_intents WHERE id = ?", (rec["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_unmatched_intents (
+                    id, operator, role, prompt, feedback_history_json,
+                    cluster_key, status, plan_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["operator"],
+                    rec["role"],
+                    rec["prompt"],
+                    json.dumps(rec.get("feedbackHistory") or [], ensure_ascii=False),
+                    rec.get("clusterKey", "adhoc"),
+                    rec.get("status", "planned"),
+                    json.dumps(rec.get("plan") or {}, ensure_ascii=False),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_unmatched_intents WHERE id = ?", (rec["id"],)).fetchone()
+        return self._unmatched_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_unmatched_intent(self, intent_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM agent_unmatched_intents WHERE id = ? LIMIT 1", (intent_id,)).fetchone()
+        return self._unmatched_row_to_dict(row) if row else None
+
+    def list_unmatched_intents(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_unmatched_intents ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._unmatched_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _unmatched_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "operator": row["operator"],
+            "role": row["role"],
+            "prompt": row["prompt"],
+            "feedbackHistory": json.loads(row["feedback_history_json"] or "[]"),
+            "clusterKey": row["cluster_key"],
+            "status": row["status"],
+            "plan": json.loads(row["plan_json"] or "{}"),
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_execution_trace(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = rec.get("createdAt") or utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_execution_traces (
+                    id, intent_id, operator, role, prompt, cluster_key,
+                    tool_sequence_json, slots_json, result_summary, positive_feedback, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["intentId"],
+                    rec["operator"],
+                    rec["role"],
+                    rec["prompt"],
+                    rec["clusterKey"],
+                    json.dumps(rec.get("toolSequence") or [], ensure_ascii=False),
+                    json.dumps(rec.get("slots") or {}, ensure_ascii=False),
+                    rec.get("resultSummary", ""),
+                    1 if rec.get("positiveFeedback", True) else 0,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_execution_traces WHERE id = ?", (rec["id"],)).fetchone()
+        return self._trace_row_to_dict(row)  # type: ignore[arg-type]
+
+    def list_execution_traces(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_execution_traces ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._trace_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _trace_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "intentId": row["intent_id"],
+            "operator": row["operator"],
+            "role": row["role"],
+            "prompt": row["prompt"],
+            "clusterKey": row["cluster_key"],
+            "toolSequence": json.loads(row["tool_sequence_json"] or "[]"),
+            "slots": json.loads(row["slots_json"] or "{}"),
+            "resultSummary": row["result_summary"],
+            "positiveFeedback": bool(row["positive_feedback"]),
+            "createdAt": row["created_at"],
+        }
+
+    def save_personal_shortcut(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at, use_count FROM agent_personal_shortcuts WHERE id = ?", (rec["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            use_count = existing["use_count"] if existing else int(rec.get("useCount", 0))
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_personal_shortcuts (
+                    id, owner_operator, title, prompt_template, tool_sequence_json,
+                    plan_template_json, use_count, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["ownerOperator"],
+                    rec["title"],
+                    rec["promptTemplate"],
+                    json.dumps(rec.get("toolSequence") or [], ensure_ascii=False),
+                    json.dumps(rec.get("planTemplate") or {}, ensure_ascii=False),
+                    use_count,
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_personal_shortcuts WHERE id = ?", (rec["id"],)).fetchone()
+        return self._shortcut_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_personal_shortcut(self, shortcut_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_personal_shortcuts WHERE id = ? LIMIT 1", (shortcut_id,)
+            ).fetchone()
+        return self._shortcut_row_to_dict(row) if row else None
+
+    def list_personal_shortcuts(self, owner_operator: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_personal_shortcuts WHERE owner_operator = ? ORDER BY use_count DESC, updated_at DESC",
+                (owner_operator,),
+            ).fetchall()
+        return [self._shortcut_row_to_dict(r) for r in rows]
+
+    def increment_shortcut_use(self, shortcut_id: str) -> None:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_personal_shortcuts SET use_count = use_count + 1, updated_at = ? WHERE id = ?",
+                (now, shortcut_id),
+            )
+
+    def delete_personal_shortcut(self, shortcut_id: str, owner_operator: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM agent_personal_shortcuts WHERE id = ? AND owner_operator = ?",
+                (shortcut_id, owner_operator),
+            )
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _shortcut_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "ownerOperator": row["owner_operator"],
+            "title": row["title"],
+            "promptTemplate": row["prompt_template"],
+            "toolSequence": json.loads(row["tool_sequence_json"] or "[]"),
+            "planTemplate": json.loads(row["plan_template_json"] or "{}"),
+            "useCount": int(row["use_count"]),
+            "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }

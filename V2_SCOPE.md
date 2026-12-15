@@ -33,6 +33,6 @@
 | **v2-Batch 1** | 单入口对话中枢 + 动态画布 + L1 语义路由 + 全站订单号超链接内置 Word/PDF/Excel/图片离线预览弹窗（含权限校验） | `.venv-agent/bin/python scripts/validate-v2-batch.py --batch 1` | `DONE` |
 | **v2-Batch 2** | 全站统一现代 UI 换肤 + ERPNext 左侧下栏直嵌 AI 中枢 + 常驻悬浮助手与真实 Session 鉴权 | `.venv-agent/bin/python scripts/validate-v2-batch.py --batch 2` | `DONE` |
 | **v2-Batch 3** | 系统内置独立虚拟鼠标（Ghost Cursor）+ 背后 ERP 实时联动执行（SPA 跳转/筛选/表单逐字填值/暂停接管） | `.venv-agent/bin/python scripts/validate-v2-batch.py --batch 3` | `DONE` |
-| **v2-Batch 4** | L2 未命中动态规划器（意图记忆 + 澄清追问 + “不对重分析”）+ 个人随时存快捷指令 | `.venv-agent/bin/python scripts/validate-v2-batch.py --batch 4` | `PENDING` |
+| **v2-Batch 4** | L2 未命中动态规划器（意图记忆 + 澄清追问 + “不对重分析”）+ 个人随时存快捷指令 | `.venv-agent/bin/python scripts/validate-v2-batch.py --batch 4` | `DONE` |
 | **v2-Batch 5** | L3 每周周日高阈值自总结自进化工作流引擎（空周静默）+ 老板审批工坊（批准上线/驳回/回滚） | `.venv-agent/bin/python scripts/validate-v2-batch.py --batch 5` | `PENDING` |
 | **v2-Batch 6** | Tier 3 受控 Computer Use 兜底执行器（白名单沙盒 + 敏感点击截图确认）+ v2.0 全量实站验收封板 | `.venv-agent/bin/python scripts/validate-v2-batch.py --all` | `PENDING` |
