@@ -1,22 +1,34 @@
 import React from "react";
 
-export type WorkspaceTab = "quotation" | "orders" | "fulfillment" | "screenshot" | "governance" | "models";
+export type WorkspaceTab =
+  | "quotation"
+  | "orders"
+  | "fulfillment"
+  | "screenshot"
+  | "alerts"
+  | "governance"
+  | "models";
 
 interface SidebarNavProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
+  alertBadgeCount?: number;
 }
 
-export const SidebarNav: React.FC<SidebarNavProps> = ({ activeTab, onSelectTab }) => {
+export const SidebarNav: React.FC<SidebarNavProps> = ({
+  activeTab,
+  onSelectTab,
+  alertBadgeCount = 0,
+}) => {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
         <h1>AI-Native ERP</h1>
-        <p>v1.0 Batch 5 · 淘宝截图入库唤醒</p>
+        <p>v1.0 完整版 · 全六切片闭环</p>
       </div>
 
       <div>
-        <div className="nav-group-label">已上线工作区</div>
+        <div className="nav-group-label">核心业务工作区</div>
         <div className="nav-list">
           <button
             className={`nav-item ${activeTab === "quotation" ? "active" : ""}`}
@@ -47,28 +59,40 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ activeTab, onSelectTab }
             <span className="nav-tag">B5</span>
           </button>
           <button
+            className={`nav-item ${activeTab === "alerts" ? "active" : ""}`}
+            onClick={() => onSelectTab("alerts")}
+          >
+            <span>主动预警提醒中心</span>
+            <span
+              className="nav-tag"
+              style={
+                alertBadgeCount > 0
+                  ? { background: "#dc2626", color: "#fff", fontWeight: 700 }
+                  : undefined
+              }
+            >
+              {alertBadgeCount > 0 ? alertBadgeCount : "B6"}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div className="nav-group-label">系统治理与模型</div>
+        <div className="nav-list">
+          <button
             className={`nav-item ${activeTab === "governance" ? "active" : ""}`}
             onClick={() => onSelectTab("governance")}
           >
             <span>审批策略与别名库</span>
-            <span className="nav-tag">B2</span>
+            <span className="nav-tag">治理</span>
           </button>
           <button
             className={`nav-item ${activeTab === "models" ? "active" : ""}`}
             onClick={() => onSelectTab("models")}
           >
             <span>BYOK 模型与密钥</span>
-            <span className="nav-tag">B1</span>
-          </button>
-        </div>
-      </div>
-
-      <div>
-        <div className="nav-group-label">后续切片（已锁定路线）</div>
-        <div className="nav-list">
-          <button className="nav-item" disabled>
-            <span>主动预警提醒中心</span>
-            <span className="nav-tag">B6</span>
+            <span className="nav-tag">模型</span>
           </button>
         </div>
       </div>

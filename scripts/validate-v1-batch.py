@@ -583,12 +583,112 @@ def validate_batch_5() -> None:
     print("=== Batch 5 验收门禁全部通过（PASS） ===")
 
 
+def validate_batch_6() -> None:
+    print("=== Batch 6 验收门禁：主动预警提醒引擎（热销 ABC 低库存 + 加急/超时订单 SLA + 一键草拟采购单） ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_batch6.py"], env=env, label="Agent Service Batch 6 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 v1.0 完整编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-b6-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("Batch 6 agent_service 启动超时。")
+
+            # 1. Create an urgent quotation + run scan at T+3h
+            clerk = {"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"}
+            buyer = {"X-Operator": "purch_clerk_01", "X-Role": "purchase_clerk"}
+            q_resp = httpx.post(
+                f"{base_url}/api/v1/chat/quotation",
+                headers={**clerk, "Idempotency-Key": "gate-b6-urgent-q"},
+                json={"message": "加急！客户A需要50把14mm梅花扳手", "approvalMode": 2},
+                timeout=10.0,
+            )
+            if q_resp.status_code != 200:
+                raise RuntimeError(f"创建加急报价失败：{q_resp.status_code} {q_resp.text}")
+            qid = q_resp.json()["data"]["erpQuotationId"]
+
+            from datetime import datetime, timedelta, timezone
+
+            future_iso = (datetime.now(timezone.utc) + timedelta(hours=3)).replace(microsecond=0).isoformat()
+            scan = httpx.post(
+                f"{base_url}/api/v1/alerts/scan",
+                headers=buyer,
+                json={"nowIso": future_iso},
+                timeout=10.0,
+            )
+            if scan.status_code != 200:
+                raise RuntimeError(f"主动预警巡检失败：{scan.status_code} {scan.text}")
+            alerts = scan.json()["data"]["alerts"]
+            low_alert = next((a for a in alerts if a["category"] == "low_stock" and a["entityId"] == "HW-WRENCH-14"), None)
+            sla_alert = next((a for a in alerts if a["category"] == "order_sla" and a["entityId"] == qid), None)
+            if not low_alert or not sla_alert:
+                raise RuntimeError("未检出预期的 A 类热销低库存预警与加急超时报价预警。")
+
+            # 2. 1-click Agent PO drafting from low-stock alert -> auto-resolves!
+            po_r = httpx.post(
+                f"{base_url}/api/v1/alerts/{low_alert['id']}/draft-po",
+                headers=buyer,
+                json={"approvalMode": 2, "note": "门禁一键补货"},
+                timeout=10.0,
+            )
+            if po_r.status_code != 200 or po_r.json()["data"]["alert"]["status"] != "resolved":
+                raise RuntimeError(f"低库存一键草拟采购单或自动解除失败：{po_r.status_code} {po_r.text}")
+            po_id = po_r.json()["data"]["purchaseOrder"]["erpOrderId"]
+
+            # 3. Verify static web SPA serves index.html on root
+            web_r = httpx.get(f"{base_url}/", timeout=5.0)
+            if web_r.status_code != 200 or "<div id=\"root\">" not in web_r.text:
+                raise RuntimeError(f"前端静态工作台托管校验失败：{web_r.status_code}")
+
+            print(
+                f"[OK] Batch 6 实跑端到端链路通过：检出热销低库存 ({low_alert['id']}) + 加急报价超时 ({sla_alert['id']})，"
+                f"一键草拟补货采购单 {po_id} 后预警自动解除，前端工作台托管正常"
+            )
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== Batch 6 验收门禁全部通过（PASS） ===")
+
+
 BATCH_RUNNERS = {
     1: validate_batch_1,
     2: validate_batch_2,
     3: validate_batch_3,
     4: validate_batch_4,
     5: validate_batch_5,
+    6: validate_batch_6,
 }
 
 

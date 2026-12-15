@@ -6,11 +6,19 @@ interface TopStatusBarProps {
   health: HealthResponse | null;
   onOpenModels: () => void;
   onOpenGovernance: () => void;
+  onOpenAlerts: () => void;
 }
 
-export const TopStatusBar: React.FC<TopStatusBarProps> = ({ health, onOpenModels, onOpenGovernance }) => {
+export const TopStatusBar: React.FC<TopStatusBarProps> = ({
+  health,
+  onOpenModels,
+  onOpenGovernance,
+  onOpenAlerts,
+}) => {
   const { actor, setActorByOperator } = useSession();
   const requireMgr = health?.approvalPolicy?.requireManagerApproval ?? true;
+  const alertTotal = health?.alertSummary?.badgeTotal ?? 0;
+  const criticalCount = health?.alertSummary?.criticalCount ?? 0;
 
   return (
     <header className="topbar">
@@ -25,6 +33,13 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({ health, onOpenModels
           {health?.activeModel
             ? `模型：${health.activeModel.name} (${health.activeModel.modelId})`
             : "未配 BYOK 模型（点击添加）"}
+        </button>
+        <button
+          className={`badge ${criticalCount > 0 ? "danger" : alertTotal > 0 ? "warn" : "ok"}`}
+          onClick={onOpenAlerts}
+          style={{ cursor: "pointer" }}
+        >
+          主动预警：{alertTotal > 0 ? `${alertTotal} 条待处理${criticalCount > 0 ? `（含 ${criticalCount} 加急/严重）` : ""}` : "全部正常"}
         </button>
       </div>
 

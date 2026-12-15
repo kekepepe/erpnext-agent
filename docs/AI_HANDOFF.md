@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
-current_task: Batch 5 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 6 start
+current_task: v1.0 Batch 1–6 ALL DONE locally on feat/agent-erp-v1 (DoD-1 ~ DoD-5 met) — awaiting final push confirmation and owner acceptance
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,18 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v1.0 Batch 6（主动预警提醒引擎 + v1.0 全量回归与收尾封板）完成验收
+
+- **Batch 5 推送完成**：`0ac945c87e7cdbfe67d0fe9452dd390ff693d57b` 已核验推送至 `origin/feat/agent-erp-v1`。
+- **热销/常用件（ABC）低库存主动预警 + 一键草拟采购单**：在 [synthetic.py](../agent_service/app/erp/synthetic.py) 为库存主数据补齐 `abcClass`、`isFrequentlyUsed`、`minStockQty`、`avgDailySales`、`leadTimeDays`、`preferredSupplier` 规划字段；在 [storage.py](../agent_service/app/storage.py) 新增 `agent_alerts` 台账表（`UNIQUE(fingerprint)` 防重复刷屏、暂缓窗口与自动解除）及可配置预警规则；在 [alert_engine.py](../agent_service/app/workflows/alert_engine.py) 基于确定性 `Decimal` 计算 `可用 ATP = 现存 + 在途 - 已占`（排除已入库淘宝 PO 与同单重复计数），过滤未设监控的 C 类慢动件，针对低库存热销/常用件生成采购员预警并支持 `POST /api/v1/alerts/{id}/draft-po` 一键复用 Batch 3 治理流程草拟补货采购单（生成后在途量更新、满足安全阈值自动解除预警）。
+- **加急 / 超时未处理订单 SLA 与逾期欠货提醒**：全量巡检报价单、销售订单、采购订单、淘宝截图采购单与开放欠货池，自动识别加急标记（默认 2h SLA）、待经理复核（默认 8h SLA）、常规未处理（默认 24h SLA）与逾期交期/逾期补发日；支持带理由暂缓（`POST /api/v1/alerts/{id}/snooze`）、人工结案（`POST /api/v1/alerts/{id}/resolve`）以及单据确认/处理后下一次巡检自动解除。
+- **前端主动预警提醒中心与顶部实时徽标**：新增 [AlertCenterPanel.tsx](../agent_web/src/components/AlertCenterPanel.tsx)（解锁侧栏 B6「主动预警提醒中心」），整合 KPI 看板、可配置阈值/SLA 规则面板、分类筛选、热销低库存一键草拟采购单、超时订单一键跳转处理与到货唤醒待补发一键补发；并在 [TopStatusBar.tsx](../agent_web/src/components/TopStatusBar.tsx) 与 [SidebarNav.tsx](../agent_web/src/components/SidebarNav.tsx) 展示实时待处理徽标计数。
+- **v1.0 收尾封板与全量验收通过**：
+  - [MVP_SCOPE.md](../MVP_SCOPE.md) 中 **DoD-1 ~ DoD-5 全部勾选完成**，`Batch 1 ~ Batch 6` 全部标为 `DONE`；[README.md](../README.md) 已更新完整从零一键启动、BYOK 配置与 6 大核心用例复现步骤。
+  - `.venv-agent/bin/python scripts/validate-v1-batch.py --all` 退出码 0（**Batch 1、2、3、4、5、6 全部 PASS**，含 [test_batch6.py](../agent_service/tests/test_batch6.py)、前端 `npm run build` 0 报错与临时端口实时 HTTP 端到端验收）。
+  - 仓库全量回归通过：`compileall`（`apps`、`scripts`、`agent_service`）、74/74 既有 Python 离线单测、6/6 Node i18n 单测、`git diff --check`、敏感信息与数据库文件扫描 0 命中。
+- **分支与下一步**：Batch 6 已提交至本地 `feat/agent-erp-v1`，待用户确认推送至 `origin/feat/agent-erp-v1` 后，v1.0 即可正式验收封板（如需发布 `v1.0` tag 或启动 `BACKLOG.md` 中的 v1.1 二期需求，待用户拍板）。
 
 ### 2026-12-15 AI-Native ERP v1.0 Batch 5（淘宝等采购截图转采购入库 + 算术平账防重 + 到货自动唤醒欠货补发）完成验收
 

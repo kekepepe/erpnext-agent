@@ -1,5 +1,10 @@
 import type {
   AfterSalesRecord,
+  AlertDraftPoResult,
+  AlertInboxData,
+  AlertRecord,
+  AlertRules,
+  AlertSummary,
   AmendmentPreview,
   ApprovalPolicy,
   AuditLogRecord,
@@ -734,6 +739,76 @@ export const apiClient = {
       {
         method: "POST",
         body: JSON.stringify({ carrierName, trackingNo }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  // --- Batch 6: Proactive Alert Engine ---
+
+  listAlerts: async (actor: ActorIdentity, opts?: { status?: string; category?: string; autoScan?: boolean }) => {
+    const params = new URLSearchParams();
+    if (opts?.status) params.set("status", opts.status);
+    if (opts?.category) params.set("category", opts.category);
+    if (opts?.autoScan) params.set("autoScan", "true");
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const res = await requestJson<{ data: AlertInboxData }>(`/api/v1/alerts${qs}`, { actor });
+    return res.data;
+  },
+
+  scanAlerts: async (actor: ActorIdentity, nowIso?: string) => {
+    const res = await requestJson<{ data: AlertInboxData }>("/api/v1/alerts/scan", {
+      method: "POST",
+      body: JSON.stringify(nowIso ? { nowIso } : {}),
+      actor,
+    });
+    return res.data;
+  },
+
+  updateAlertRules: async (rules: Partial<AlertRules>, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: AlertRules }>("/api/v1/alerts/rules", {
+      method: "PUT",
+      body: JSON.stringify(rules),
+      actor,
+    });
+    return res.data;
+  },
+
+  draftPoFromAlert: async (
+    alertId: string,
+    payload: { quantity?: string; supplierId?: string; approvalMode?: number; note?: string },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: AlertDraftPoResult }>(
+      `/api/v1/alerts/${encodeURIComponent(alertId)}/draft-po`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  snoozeAlert: async (alertId: string, hours: number, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { alert: AlertRecord; summary: AlertSummary } }>(
+      `/api/v1/alerts/${encodeURIComponent(alertId)}/snooze`,
+      {
+        method: "POST",
+        body: JSON.stringify({ hours, reason }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  resolveAlert: async (alertId: string, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { alert: AlertRecord; summary: AlertSummary } }>(
+      `/api/v1/alerts/${encodeURIComponent(alertId)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
         actor,
       },
     );

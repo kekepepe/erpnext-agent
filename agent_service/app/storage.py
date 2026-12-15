@@ -303,6 +303,31 @@ class AgentStore:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS agent_alerts (
+                    id TEXT PRIMARY KEY,
+                    fingerprint TEXT NOT NULL UNIQUE,
+                    category TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'warning',
+                    title TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    target_role TEXT NOT NULL DEFAULT 'purchase_clerk',
+                    entity_type TEXT NOT NULL,
+                    entity_id TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    snoozed_until TEXT NOT NULL DEFAULT '',
+                    snooze_reason TEXT NOT NULL DEFAULT '',
+                    resolved_reason TEXT NOT NULL DEFAULT '',
+                    resolved_by TEXT NOT NULL DEFAULT '',
+                    resolved_at TEXT NOT NULL DEFAULT '',
+                    linked_action_id TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL DEFAULT '{}',
+                    first_detected_at TEXT NOT NULL,
+                    last_detected_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_alerts_status ON agent_alerts(status);
+                CREATE INDEX IF NOT EXISTS idx_agent_alerts_cat ON agent_alerts(category);
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -1549,5 +1574,260 @@ class AgentStore:
             "status": row["status"],
             "message": row["message"],
             "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    # --- Batch 6: Proactive Alerts & Rules ---
+
+    DEFAULT_ALERT_RULES: dict[str, Any] = {
+        "abcClasses": ["A", "B"],
+        "includeFrequentlyUsed": True,
+        "includeCWithMinStock": False,
+        "safetyDays": 3,
+        "restockTargetDays": 14,
+        "urgentSlaHours": 2,
+        "normalSlaHours": 24,
+        "pendingApprovalSlaHours": 8,
+        "enableBackorderOverdue": True,
+    }
+
+    def get_alert_rules(self) -> dict[str, Any]:
+        saved = self.get_setting("alert_rules", None)
+        merged = dict(self.DEFAULT_ALERT_RULES)
+        if isinstance(saved, dict):
+            merged.update(saved)
+        return merged
+
+    def set_alert_rules(self, rules: dict[str, Any], operator: str = "system") -> dict[str, Any]:
+        merged = self.get_alert_rules()
+        for key in self.DEFAULT_ALERT_RULES:
+            if key in rules and rules[key] is not None:
+                merged[key] = rules[key]
+        self.set_setting("alert_rules", merged, operator=operator)
+        return merged
+
+    def upsert_alert_by_fingerprint(
+        self,
+        *,
+        alert_id: str,
+        fingerprint: str,
+        category: str,
+        severity: str,
+        title: str,
+        message: str,
+        target_role: str,
+        entity_type: str,
+        entity_id: str,
+        payload: dict[str, Any],
+        now_iso: str,
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM agent_alerts WHERE fingerprint = ? LIMIT 1", (fingerprint,)
+            ).fetchone()
+            if existing:
+                status = existing["status"]
+                snoozed_until = existing["snoozed_until"] or ""
+                snooze_reason = existing["snooze_reason"] or ""
+                resolved_reason = existing["resolved_reason"] or ""
+                resolved_by = existing["resolved_by"] or ""
+                resolved_at = existing["resolved_at"] or ""
+                # Wake expired snoozes; re-open resolved alerts if the condition re-occurs
+                if status == "snoozed":
+                    if not snoozed_until or snoozed_until <= now_iso:
+                        status = "open"
+                        snoozed_until = ""
+                        snooze_reason = ""
+                elif status == "resolved":
+                    # Only auto-reopen if resolved by system previously (manual override stays closed unless different)
+                    if resolved_by == "system" or not resolved_by:
+                        status = "open"
+                        resolved_reason = ""
+                        resolved_by = ""
+                        resolved_at = ""
+                conn.execute(
+                    """
+                    UPDATE agent_alerts
+                    SET category = ?, severity = ?, title = ?, message = ?, target_role = ?,
+                        entity_type = ?, entity_id = ?, status = ?, snoozed_until = ?, snooze_reason = ?,
+                        resolved_reason = ?, resolved_by = ?, resolved_at = ?,
+                        payload_json = ?, last_detected_at = ?, updated_at = ?
+                    WHERE fingerprint = ?
+                    """,
+                    (
+                        category,
+                        severity,
+                        title,
+                        message,
+                        target_role,
+                        entity_type,
+                        entity_id,
+                        status,
+                        snoozed_until,
+                        snooze_reason,
+                        resolved_reason,
+                        resolved_by,
+                        resolved_at,
+                        json.dumps(payload, ensure_ascii=False),
+                        now_iso,
+                        now_iso,
+                        fingerprint,
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM agent_alerts WHERE fingerprint = ? LIMIT 1", (fingerprint,)
+                ).fetchone()
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO agent_alerts (
+                        id, fingerprint, category, severity, title, message, target_role,
+                        entity_type, entity_id, status, snoozed_until, snooze_reason,
+                        resolved_reason, resolved_by, resolved_at, linked_action_id,
+                        payload_json, first_detected_at, last_detected_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', '', '', '', '', '', '', ?, ?, ?, ?)
+                    """,
+                    (
+                        alert_id,
+                        fingerprint,
+                        category,
+                        severity,
+                        title,
+                        message,
+                        target_role,
+                        entity_type,
+                        entity_id,
+                        json.dumps(payload, ensure_ascii=False),
+                        now_iso,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                row = conn.execute("SELECT * FROM agent_alerts WHERE id = ? LIMIT 1", (alert_id,)).fetchone()
+        return self._alert_row_to_dict(row)  # type: ignore[arg-type]
+
+    def auto_resolve_absent_alerts(
+        self,
+        *,
+        active_fingerprints: set[str],
+        categories: set[str],
+        now_iso: str,
+        reason: str = "条件已自动解除（库存回补或单据已处理）",
+    ) -> list[dict[str, Any]]:
+        resolved_rows: list[dict[str, Any]] = []
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_alerts WHERE status IN ('open', 'snoozed')"
+            ).fetchall()
+            for r in rows:
+                if r["category"] not in categories:
+                    continue
+                if r["fingerprint"] in active_fingerprints:
+                    continue
+                conn.execute(
+                    """
+                    UPDATE agent_alerts
+                    SET status = 'resolved', resolved_reason = ?, resolved_by = 'system',
+                        resolved_at = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (reason, now_iso, now_iso, r["id"]),
+                )
+                updated = conn.execute("SELECT * FROM agent_alerts WHERE id = ?", (r["id"],)).fetchone()
+                if updated:
+                    resolved_rows.append(self._alert_row_to_dict(updated))
+        return resolved_rows
+
+    def get_alert(self, alert_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM agent_alerts WHERE id = ? LIMIT 1", (alert_id,)).fetchone()
+        return self._alert_row_to_dict(row) if row else None
+
+    def list_alerts(
+        self,
+        *,
+        status: str | None = None,
+        category: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status and status != "all":
+            clauses.append("status = ?")
+            params.append(status)
+        if category and category != "all":
+            clauses.append("category = ?")
+            params.append(category)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            f"SELECT * FROM agent_alerts {where} "
+            "ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, "
+            "last_detected_at DESC LIMIT ?"
+        )
+        params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        return [self._alert_row_to_dict(r) for r in rows]
+
+    def snooze_alert(self, alert_id: str, *, snoozed_until: str, reason: str, operator: str) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE agent_alerts
+                SET status = 'snoozed', snoozed_until = ?, snooze_reason = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (snoozed_until, f"{reason or '人工暂缓'}（操作人：{operator}）", now, alert_id),
+            )
+            row = conn.execute("SELECT * FROM agent_alerts WHERE id = ?", (alert_id,)).fetchone()
+        return self._alert_row_to_dict(row) if row else None
+
+    def resolve_alert(self, alert_id: str, *, reason: str, operator: str) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE agent_alerts
+                SET status = 'resolved', resolved_reason = ?, resolved_by = ?, resolved_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (reason or "人工标记已处理", operator, now, now, alert_id),
+            )
+            row = conn.execute("SELECT * FROM agent_alerts WHERE id = ?", (alert_id,)).fetchone()
+        return self._alert_row_to_dict(row) if row else None
+
+    def link_alert_action(self, alert_id: str, linked_action_id: str) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_alerts SET linked_action_id = ?, updated_at = ? WHERE id = ?",
+                (linked_action_id, now, alert_id),
+            )
+            row = conn.execute("SELECT * FROM agent_alerts WHERE id = ?", (alert_id,)).fetchone()
+        return self._alert_row_to_dict(row) if row else None
+
+    @staticmethod
+    def _alert_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "fingerprint": row["fingerprint"],
+            "category": row["category"],
+            "severity": row["severity"],
+            "title": row["title"],
+            "message": row["message"],
+            "targetRole": row["target_role"],
+            "entityType": row["entity_type"],
+            "entityId": row["entity_id"],
+            "status": row["status"],
+            "snoozedUntil": row["snoozed_until"],
+            "snoozeReason": row["snooze_reason"],
+            "resolvedReason": row["resolved_reason"],
+            "resolvedBy": row["resolved_by"],
+            "resolvedAt": row["resolved_at"],
+            "linkedActionId": row["linked_action_id"],
+            "payload": json.loads(row["payload_json"] or "{}"),
+            "firstDetectedAt": row["first_detected_at"],
+            "lastDetectedAt": row["last_detected_at"],
             "updatedAt": row["updated_at"],
         }

@@ -130,6 +130,12 @@ class SyntheticErpAdapter(ErpAdapter):
                 "minimumSale": "0.65",
                 "costPrice": "0.52",
                 "stockQty": "1200",
+                "abcClass": "A",
+                "isFrequentlyUsed": True,
+                "minStockQty": "300",
+                "avgDailySales": "80",
+                "leadTimeDays": 5,
+                "preferredSupplier": "SUP-01",
                 "keywords": ["内六角螺栓", "不锈钢螺栓", "螺栓", "M8*30", "M8x30", "M8×30", "DIN912", "bolt"],
                 "prices": {
                     "零售价": "1.20",
@@ -152,6 +158,12 @@ class SyntheticErpAdapter(ErpAdapter):
                 "minimumSale": "0.22",
                 "costPrice": "0.17",
                 "stockQty": "3500",
+                "abcClass": "A",
+                "isFrequentlyUsed": True,
+                "minStockQty": "500",
+                "avgDailySales": "150",
+                "leadTimeDays": 5,
+                "preferredSupplier": "SUP-01",
                 "keywords": ["六角螺母", "不锈钢螺母", "螺母", "M8螺母", "DIN934", "nut"],
                 "prices": {
                     "零售价": "0.45",
@@ -174,6 +186,12 @@ class SyntheticErpAdapter(ErpAdapter):
                 "minimumSale": "22.00",
                 "costPrice": "18.00",
                 "stockQty": "85",
+                "abcClass": "A",
+                "isFrequentlyUsed": True,
+                "minStockQty": "60",
+                "avgDailySales": "15",
+                "leadTimeDays": 7,
+                "preferredSupplier": "SUP-02",
                 "keywords": ["梅花扳手", "棘轮扳手", "扳手", "14mm", "CRV-RW-14", "wrench"],
                 "prices": {
                     "零售价": "38.00",
@@ -196,6 +214,12 @@ class SyntheticErpAdapter(ErpAdapter):
                 "minimumSale": "6.50",
                 "costPrice": "5.10",
                 "stockQty": "240",
+                "abcClass": "B",
+                "isFrequentlyUsed": True,
+                "minStockQty": "100",
+                "avgDailySales": "20",
+                "leadTimeDays": 6,
+                "preferredSupplier": "SUP-02",
                 "keywords": ["麻花钻头", "含钴钻头", "钻头", "6mm", "6.0mm", "M35", "drill"],
                 "prices": {
                     "零售价": "12.00",
@@ -293,6 +317,12 @@ class SyntheticErpAdapter(ErpAdapter):
                     "minimumSale": p["minimumSale"],
                     "costPrice": p.get("costPrice", "0.00"),
                     "stockQty": p["stockQty"],
+                    "abcClass": p.get("abcClass", "C"),
+                    "isFrequentlyUsed": bool(p.get("isFrequentlyUsed", False)),
+                    "minStockQty": str(p.get("minStockQty", "0")),
+                    "avgDailySales": str(p.get("avgDailySales", "0")),
+                    "leadTimeDays": int(p.get("leadTimeDays", 5)),
+                    "preferredSupplier": p.get("preferredSupplier", "SUP-01"),
                     "keywords": p["keywords"],
                 }
                 for p in self._products
@@ -708,6 +738,12 @@ class SyntheticErpAdapter(ErpAdapter):
             "minimumSale": _fmt_dec(min_sale),
             "costPrice": _fmt_dec(cost),
             "stockQty": _fmt_qty(stock),
+            "abcClass": str(payload.get("abcClass") or "C").strip().upper() or "C",
+            "isFrequentlyUsed": bool(payload.get("isFrequentlyUsed", False)),
+            "minStockQty": str(payload.get("minStockQty") or "0"),
+            "avgDailySales": str(payload.get("avgDailySales") or "0"),
+            "leadTimeDays": int(payload.get("leadTimeDays") or 5),
+            "preferredSupplier": str(payload.get("preferredSupplier") or "SUP-01").strip() or "SUP-01",
             "keywords": [
                 k
                 for k in [

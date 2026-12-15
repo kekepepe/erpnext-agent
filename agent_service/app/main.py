@@ -1,4 +1,4 @@
-"""FastAPI application for AI-Native ERP Agent Service (Batch 1 + Batch 2)."""
+"""FastAPI application for AI-Native ERP Agent Service (v1.0 Complete — Batches 1–6)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,13 @@ from .llm.gateway import BYOKGateway, LLMGatewayError
 from .llm.presets import PROVIDER_PRESETS, SUPPORTED_PROTOCOLS, SUPPORTED_PROVIDER_TYPES
 from .security import SecretVault, mask_api_key
 from .storage import AgentStore
+from .workflows.alert_engine import (
+    build_alert_summary,
+    draft_po_from_alert_flow,
+    resolve_alert_flow,
+    scan_alerts_flow,
+    snooze_alert_flow,
+)
 from .workflows.fulfillment_flow import (
     add_parcels_flow,
     close_backorder_remaining_flow,
@@ -136,6 +143,12 @@ class QuickProductCreateRequest(BaseModel):
     minimumSale: str | None = None
     costPrice: str | None = None
     stockQty: str = Field(default="100")
+    abcClass: str = Field(default="C")
+    isFrequentlyUsed: bool = False
+    minStockQty: str = Field(default="0")
+    avgDailySales: str = Field(default="0")
+    leadTimeDays: int = Field(default=5, ge=1, le=90)
+    preferredSupplier: str = Field(default="SUP-01")
     bindAliasRawText: str | None = None
     bindCustomerId: str = ""
 
@@ -282,6 +295,38 @@ class WakeupReshipRequest(BaseModel):
     trackingNo: str = ""
 
 
+class AlertScanRequest(BaseModel):
+    nowIso: str | None = None
+
+
+class AlertRulesUpdateRequest(BaseModel):
+    abcClasses: list[str] | None = None
+    includeFrequentlyUsed: bool | None = None
+    includeCWithMinStock: bool | None = None
+    safetyDays: int | None = Field(default=None, ge=0, le=60)
+    restockTargetDays: int | None = Field(default=None, ge=1, le=120)
+    urgentSlaHours: float | None = Field(default=None, ge=0.25, le=72)
+    normalSlaHours: float | None = Field(default=None, ge=1, le=720)
+    pendingApprovalSlaHours: float | None = Field(default=None, ge=0.5, le=240)
+    enableBackorderOverdue: bool | None = None
+
+
+class AlertDraftPoRequest(BaseModel):
+    quantity: str | None = None
+    supplierId: str | None = None
+    approvalMode: int = Field(default=2, ge=1, le=3)
+    note: str = Field(default="", max_length=400)
+
+
+class AlertSnoozeRequest(BaseModel):
+    hours: int = Field(default=24, ge=1, le=720)
+    reason: str = Field(default="", max_length=300)
+
+
+class AlertResolveRequest(BaseModel):
+    reason: str = Field(default="", max_length=300)
+
+
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
@@ -328,7 +373,7 @@ def create_app(
     erp = erp_adapter or _select_erp_adapter(cfg, store)
     llm_gateway = gateway or BYOKGateway()
 
-    app = FastAPI(title="AI-Native ERP Agent Service", version="0.2.0-batch2")
+    app = FastAPI(title="AI-Native ERP Agent Service", version="1.0.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -353,10 +398,11 @@ def create_app(
         active = store.get_active_provider()
         return {
             "status": "ok",
-            "version": "v1.0-batch2",
+            "version": "v1.0.0",
             "erp": erp.health(),
             "activeModel": _public_provider_view(active) if active else None,
             "approvalPolicy": store.get_approval_policy(),
+            "alertSummary": build_alert_summary(store),
         }
 
     # --- Approval Policy ---
@@ -1528,6 +1574,136 @@ def create_app(
                 erp=erp,
                 store=store,
                 export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    # --- Batch 6: Proactive Alert Engine (ABC Low Stock + Order SLA) ---
+
+    @app.get("/api/v1/alerts")
+    def list_alerts(
+        status: str = "all",
+        category: str = "all",
+        autoScan: bool = False,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        if autoScan:
+            scan_alerts_flow(operator=operator, role=role, erp=erp, store=store)
+        return {
+            "data": {
+                "summary": build_alert_summary(store),
+                "rules": store.get_alert_rules(),
+                "alerts": store.list_alerts(status=status, category=category, limit=150),
+                "wakeupTodos": store.list_wakeup_todos(only_open=True),
+            }
+        }
+
+    @app.post("/api/v1/alerts/scan")
+    def run_alert_scan(
+        req: AlertScanRequest | None = None,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = scan_alerts_flow(
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                now_iso=req.nowIso if req else None,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/alerts/rules")
+    def get_alert_rules() -> dict[str, Any]:
+        return {"data": store.get_alert_rules()}
+
+    @app.put("/api/v1/alerts/rules")
+    def update_alert_rules(
+        req: AlertRulesUpdateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        saved = store.set_alert_rules(req.model_dump(exclude_none=True), operator=operator)
+        store.record_audit(
+            operator=operator,
+            role=role,
+            action="ALERT_RULES_UPDATED",
+            target_type="AlertRules",
+            target_id="default",
+            status="success",
+            detail=saved,
+        )
+        return {"data": saved}
+
+    @app.post("/api/v1/alerts/{alert_id}/draft-po")
+    def draft_po_from_alert(
+        alert_id: str,
+        req: AlertDraftPoRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = draft_po_from_alert_flow(
+                alert_id=alert_id,
+                quantity=req.quantity,
+                supplier_id=req.supplierId,
+                approval_mode=req.approvalMode,
+                note=req.note,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/alerts/{alert_id}/snooze")
+    def snooze_alert(
+        alert_id: str,
+        req: AlertSnoozeRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = snooze_alert_flow(
+                alert_id=alert_id,
+                hours=req.hours,
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/alerts/{alert_id}/resolve")
+    def resolve_alert(
+        alert_id: str,
+        req: AlertResolveRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = resolve_alert_flow(
+                alert_id=alert_id,
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                store=store,
             )
         except ErpAdapterError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None

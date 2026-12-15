@@ -36,12 +36,25 @@ export interface ModelProvider {
   updatedAt: string;
 }
 
+export interface AlertSummary {
+  openTotal: number;
+  criticalCount: number;
+  lowStockCount: number;
+  orderSlaCount: number;
+  backorderOverdueCount: number;
+  openWakeupCount: number;
+  badgeTotal: number;
+  snoozedCount: number;
+  resolvedCount: number;
+}
+
 export interface HealthResponse {
   status: string;
   version: string;
   erp: ErpHealth;
   activeModel: ModelProvider | null;
   approvalPolicy?: ApprovalPolicy;
+  alertSummary?: AlertSummary;
 }
 
 export interface CustomerOption {
@@ -496,4 +509,65 @@ export interface ScreenshotPurchaseRecord {
   submittedBy: string;
   confirmedBy: string;
   rejectReason: string;
+}
+
+export interface AlertRules {
+  abcClasses: string[];
+  includeFrequentlyUsed: boolean;
+  includeCWithMinStock: boolean;
+  safetyDays: number;
+  restockTargetDays: number;
+  urgentSlaHours: number;
+  normalSlaHours: number;
+  pendingApprovalSlaHours: number;
+  enableBackorderOverdue: boolean;
+}
+
+export interface AlertRecord {
+  id: string;
+  fingerprint: string;
+  category: "low_stock" | "order_sla" | "backorder_overdue" | string;
+  severity: "critical" | "warning" | "info" | string;
+  title: string;
+  message: string;
+  targetRole: string;
+  entityType: string;
+  entityId: string;
+  status: "open" | "snoozed" | "resolved" | string;
+  snoozedUntil: string;
+  snoozeReason: string;
+  resolvedReason: string;
+  resolvedBy: string;
+  resolvedAt: string;
+  linkedActionId: string;
+  payload: Record<string, unknown>;
+  firstDetectedAt: string;
+  lastDetectedAt: string;
+  updatedAt: string;
+}
+
+export interface AlertInboxData {
+  scannedAt?: string;
+  summary: AlertSummary;
+  rules: AlertRules;
+  alerts: AlertRecord[];
+  wakeupTodos: WakeupTodoRecord[];
+  activeDetected?: number;
+  autoResolvedCount?: number;
+}
+
+export interface AlertDraftPoResult {
+  alert: AlertRecord | null;
+  purchaseOrder: {
+    erpOrderId: string;
+    partnerId: string;
+    partnerName: string;
+    grandTotal: string;
+    status: string;
+    approvalMode: number;
+    exportXlsxUrl: string;
+    exportPdfUrl: string;
+  };
+  summary: AlertSummary;
+  message: string;
 }

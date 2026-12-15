@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api/client";
+import { AlertCenterPanel } from "./components/AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
 import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
@@ -30,7 +31,7 @@ export default function App() {
       id: "welcome",
       role: "assistant",
       content:
-        "欢迎进入 AI-Native 企业 ERP 工作台（Batch 2 完整报价闭环 + 三模式审批）。\n可直接输入文字询价或上传 .xlsx / .csv / .txt 询价单；右侧支持全字段手动修改、行内快捷建品、模式 1/2/3 切换与「经办提交 → 经理确认/退回」流。",
+        "欢迎进入 AI-Native 企业 ERP 工作台（v1.0 完整版）。\n可直接输入文字询价或上传 .xlsx / .csv / .txt 询价单；右侧支持全字段手动修改、行内快捷建品、模式 1/2/3 切换与「经办提交 → 经理确认/退回」流；左侧可切换中英销售单/采购单、欠货补发池与多快递、淘宝截图转入库与主动预警提醒中心。",
     },
   ]);
   const [chatBusy, setChatBusy] = useState(false);
@@ -277,12 +278,17 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <SidebarNav activeTab={tab} onSelectTab={setTab} />
+      <SidebarNav
+        activeTab={tab}
+        onSelectTab={setTab}
+        alertBadgeCount={health?.alertSummary?.badgeTotal ?? 0}
+      />
       <div className="main-column">
         <TopStatusBar
           health={health}
           onOpenModels={() => setTab("models")}
           onOpenGovernance={() => setTab("governance")}
+          onOpenAlerts={() => setTab("alerts")}
         />
         {tab === "quotation" ? (
           <main className="workspace-split">
@@ -315,6 +321,8 @@ export default function App() {
           <FulfillmentBackorderPanel />
         ) : tab === "screenshot" ? (
           <ScreenshotPurchasePanel />
+        ) : tab === "alerts" ? (
+          <AlertCenterPanel onNavigateTab={setTab} onChanged={refreshState} />
         ) : tab === "governance" ? (
           <main className="workspace-single">
             <ApprovalGovernancePanel
