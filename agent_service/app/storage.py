@@ -436,6 +436,26 @@ class AgentStore:
                     ignored_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS agent_computer_use_tasks (
+                    id TEXT PRIMARY KEY,
+                    operator TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    target_url TEXT NOT NULL,
+                    target_host TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'planned',
+                    confirmation_token TEXT NOT NULL DEFAULT '',
+                    policy_json TEXT NOT NULL DEFAULT '{}',
+                    aria_tree_json TEXT NOT NULL DEFAULT '[]',
+                    steps_json TEXT NOT NULL DEFAULT '[]',
+                    snapshots_json TEXT NOT NULL DEFAULT '[]',
+                    artifacts_json TEXT NOT NULL DEFAULT '[]',
+                    audit_summary TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_cu_tasks_operator ON agent_computer_use_tasks(operator);
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -2420,3 +2440,107 @@ class AgentStore:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM agent_ignored_clusters WHERE cluster_key = ?", (cluster_key,))
             return cur.rowcount > 0
+
+    # --- v2-Batch 6: Tier 3 Governed Computer Use Sandbox ---
+
+    def get_computer_use_policy(self) -> dict[str, Any]:
+        default_policy = {
+            "enabled": True,
+            "allowedHosts": [
+                "127.0.0.1",
+                "localhost",
+                "erp.local",
+                "express.sf-express.com",
+                "www.deppon.com",
+            ],
+            "requireScreenshotConfirm": True,
+            "allowFileDownloadToPreview": True,
+            "maxStepsPerTask": 12,
+        }
+        stored = self.get_setting("computer_use_policy", {}) or {}
+        merged = {**default_policy, **stored}
+        hosts = [str(h).strip().lower() for h in (merged.get("allowedHosts") or []) if str(h).strip()]
+        return {
+            "enabled": bool(merged.get("enabled", True)),
+            "allowedHosts": sorted(set(hosts)) or default_policy["allowedHosts"],
+            "requireScreenshotConfirm": True,  # Hard security invariant per V2_SCOPE.md
+            "allowFileDownloadToPreview": bool(merged.get("allowFileDownloadToPreview", True)),
+            "maxStepsPerTask": max(3, min(25, int(merged.get("maxStepsPerTask", 12)))),
+        }
+
+    def set_computer_use_policy(self, updates: dict[str, Any], operator: str = "") -> dict[str, Any]:
+        cur = self.get_computer_use_policy()
+        merged = {**cur, **{k: v for k, v in updates.items() if v is not None}}
+        merged["requireScreenshotConfirm"] = True
+        self.set_setting("computer_use_policy", merged, operator=operator)
+        return self.get_computer_use_policy()
+
+    def save_computer_use_task(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM agent_computer_use_tasks WHERE id = ?", (rec["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_computer_use_tasks (
+                    id, operator, role, prompt, target_url, target_host, status,
+                    confirmation_token, policy_json, aria_tree_json, steps_json,
+                    snapshots_json, artifacts_json, audit_summary, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["operator"],
+                    rec["role"],
+                    rec["prompt"],
+                    rec["targetUrl"],
+                    rec["targetHost"],
+                    rec.get("status", "planned"),
+                    rec.get("confirmationToken", ""),
+                    json.dumps(rec.get("policy") or {}, ensure_ascii=False),
+                    json.dumps(rec.get("ariaTree") or [], ensure_ascii=False),
+                    json.dumps(rec.get("steps") or [], ensure_ascii=False),
+                    json.dumps(rec.get("snapshots") or [], ensure_ascii=False),
+                    json.dumps(rec.get("artifacts") or [], ensure_ascii=False),
+                    rec.get("auditSummary", ""),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_computer_use_tasks WHERE id = ?", (rec["id"],)).fetchone()
+        return self._cu_task_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_computer_use_task(self, task_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM agent_computer_use_tasks WHERE id = ? LIMIT 1", (task_id,)).fetchone()
+        return self._cu_task_row_to_dict(row) if row else None
+
+    def list_computer_use_tasks(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_computer_use_tasks ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._cu_task_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _cu_task_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "operator": row["operator"],
+            "role": row["role"],
+            "prompt": row["prompt"],
+            "targetUrl": row["target_url"],
+            "targetHost": row["target_host"],
+            "status": row["status"],
+            "confirmationToken": row["confirmation_token"],
+            "policy": json.loads(row["policy_json"] or "{}"),
+            "ariaTree": json.loads(row["aria_tree_json"] or "[]"),
+            "steps": json.loads(row["steps_json"] or "[]"),
+            "snapshots": json.loads(row["snapshots_json"] or "[]"),
+            "artifacts": json.loads(row["artifacts_json"] or "[]"),
+            "auditSummary": row["audit_summary"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }

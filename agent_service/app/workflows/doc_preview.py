@@ -27,6 +27,15 @@ DOC_READ_ROLES: dict[str, set[str]] = {
     "purchase_order": {"R1采购经办", "R1采购经理", "R1库存经办", "R1业务负责人", "System Manager"},
     "screenshot_purchase": {"R1采购经办", "R1采购经理", "R1库存经办", "R1业务负责人", "System Manager"},
     "shipment": {"R1销售经办", "R1销售经理", "R1库存经办", "R1业务负责人", "System Manager"},
+    "computer_use_artifact": {
+        "R1销售经办",
+        "R1销售经理",
+        "R1采购经办",
+        "R1采购经理",
+        "R1库存经办",
+        "R1业务负责人",
+        "System Manager",
+    },
 }
 
 DOC_TYPE_LABELS: dict[str, str] = {
@@ -35,6 +44,7 @@ DOC_TYPE_LABELS: dict[str, str] = {
     "purchase_order": "采购订单",
     "screenshot_purchase": "淘宝截图采购单",
     "shipment": "分批发货装箱单",
+    "computer_use_artifact": "受控沙盒抓取产物",
 }
 
 
@@ -53,6 +63,8 @@ def infer_doc_type(doc_id: str, explicit_type: str | None = None) -> str:
         return "screenshot_purchase"
     if upper.startswith("SHP-"):
         return "shipment"
+    if upper.startswith("CU-"):
+        return "computer_use_artifact"
     return raw_type or "sales_order"
 
 
@@ -197,6 +209,20 @@ def collect_document_files(
         status_text = f"第{sh.get('batchNo', 1)}批发货"
         _add("pack_pdf", "随箱分批装箱单 (PDF)", sh.get("packingListPdfPath"), f"装箱单-{sh['id']}.pdf")
         _add("pack_xlsx", "随箱分批装箱单 (Excel)", sh.get("packingListXlsxPath"), f"装箱单-{sh['id']}.xlsx")
+
+    elif eff_type == "computer_use_artifact":
+        task = store.get_computer_use_task(doc_id)
+        if not task:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到受控沙盒任务：{doc_id}")
+        canonical = normalize_role(role)
+        if task["operator"] != operator and canonical not in {"R1业务负责人", "R1销售经理", "R1采购经理", "System Manager"}:
+            raise ErpAdapterError(403, "FORBIDDEN", "受控浏览器沙盒产物仅限任务发起人或老板/经理预览。")
+        partner_name = task.get("targetHost", "")
+        status_text = task.get("status", "")
+        for art in task.get("artifacts") or []:
+            _add(art["fileKey"], art["label"], art.get("filePath"), art.get("filename") or f"{doc_id}.xlsx")
+        for snap in task.get("snapshots") or []:
+            _add(f"snap_{snap['stepNo']}", snap["label"], snap.get("filePath"), f"{doc_id}-step{snap['stepNo']}.png")
 
     store.record_audit(
         operator=operator,

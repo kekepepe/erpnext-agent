@@ -1,13 +1,22 @@
 # ERPNext Agent
 
-## AI-Native 全定制企业 ERP（v1.0 完整版，路线 A · Batch 1–6 全闭环）
+## AI-Native 全定制企业 ERP（v2.0 完整版 · v2-Batch 1–6 & v1.0 Batch 1–6 全闭环）
 
-- **范围契约**：[MVP_SCOPE.md](MVP_SCOPE.md)（DoD-1 ~ DoD-5 全部达标）· **红线清单**：[NON_GOALS.md](NON_GOALS.md) · **后期池**：[BACKLOG.md](BACKLOG.md)
-- **架构定位**：全新可重构 React 19 + TS AI-Native 工作台（`agent_web/`）+ 独立 Python 3.12 FastAPI Agent 编排层（`agent_service/`）+ 受控 L3 Business API（`apps/hardware_erp/`）+ ERPNext v16 无头账务/库存内核（未启动 Docker 时自动切换合约一致的合成 L3 适配器，零直连 ERP 数据库）。
+- **范围契约**：[V2_SCOPE.md](V2_SCOPE.md)（v2.0 5 项 DoD 全达标）· [MVP_SCOPE.md](MVP_SCOPE.md)（v1.0 DoD-1 ~ DoD-5 全达标）· **红线清单**：[NON_GOALS.md](NON_GOALS.md) · **后期池**：[BACKLOG.md](BACKLOG.md)
+- **架构定位**：统一现代 UI 单入口 AI 对话中枢（`agent_web/`）+ 独立 Python 3.12 FastAPI Agent 编排层（`agent_service/`）+ ERPNext Desk 无侵入换肤与左侧下栏直嵌/常驻悬浮助手（`apps/erpnext_zh/`）+ 受控 L3 Business API（`apps/hardware_erp/`）+ ERPNext v16 账务/库存内核（未启动 Docker 时自动切换合约一致的合成 L3 适配器，零直连 ERP 数据库）。
+
+### v2.0 核心新增能力（Batch 1–6 全量封板）
+
+1. **单一系统统一现代 UI 与左侧下栏融合**：共享 Design Tokens 对 ERPNext Desk 无侵入换肤（支持 `hardware-workbench-off=1` 一键回退），左侧栏底部直嵌「智能对话中枢」（零跳转），传统 ERP 页面右下角常驻悬浮助手抽屉，检测真实 Frappe `sid` Cookie 强校验登录身份。
+2. **单入口对话中枢 + 全站单号超链接 100% 内网离线预览**：原 7 个分散模块收敛为「左持续对话 + 右动态画布」；全站任意单据号（`SAL-QTN-* / SAL-ORD-* / PUR-ORD-* / TB-* / SHP-* / CU-*`）均为可点击超链接，一点弹窗离线预览 PDF / 多 Sheet Excel / 结构化 Word `.docx` / 装箱单 / 采购截图，服务端强制校验单据域读权限。
+3. **系统内置独立虚拟鼠标（Ghost Cursor）可视化执行**：全程运行在 `pointer-events: none` 覆盖层，绝不影响用户真实鼠标，逐步展示定位、高亮、逐字填表与倍速/暂停/自动让位接管，提交前强制琥珀色悬停等待人工确认。
+4. **L2 未命中动态规划 + 澄清追问 / “不对重分析” + 个人快捷指令**：未命中内置工作流时写意图记忆，在受控白名单工具内动态编排 Plan 卡（双阶段 RBAC 预检与拦截），支持模糊澄清、迭代纠偏重分析、导出 `.xlsx` 并随时存为个人隔离快捷指令。
+5. **L3 每周周日高阈值自总结自进化 + 老板审批工坊**：默认每周周日 20:00 高阈值复盘（`≥5` 次或 `≥2` 人且 `≥3` 次、一致率 `≥70%`），**空周静默零打扰**；达标提案经沙盒白名单校验后送老板工坊审批，批准即刻转正为企业级 L1 内置工作流，驳回加入忽略池不再重复打扰，支持随时启停与版本回滚。
+6. **Tier 3 受控 Computer Use 沙盒兜底**：严格域名白名单 + SSRF/协议拦截（`403`），基于 ARIA 语义树操作无 API 网页，敏感不可逆点击前强制截图暂停并校验一次性人工确认令牌，下载表格与截图自动回链内置离线预览弹窗。
 
 ### 从零一键启动与复现步骤
 
-1. **一键启动服务与新工作台**（首次会自动准备 Python 3.12 `.venv-agent` 与构建 `agent_web/dist`）：
+1. **一键启动服务与 v2.0 统一工作台**（首次会自动准备 Python 3.12 `.venv-agent` 与构建 `agent_web/dist`）：
 
 ```bash
 ./scripts/agent-erp-start.sh
@@ -16,21 +25,24 @@
 ```
 
 2. **配置 BYOK 模型与 API Key**：
-   - 进入左侧「BYOK 模型与密钥」，选择预设 **DeepSeek API**（OpenAI 兼容，`https://api.deepseek.com/v1`）或 **MiniMax Coding Plan**（Anthropic 协议，默认中国区 `https://api.minimaxi.com/anthropic`，备选 `https://api.minimax.io/anthropic`），粘贴自有 Key 点击「测试连通性」并保存。
+   - 进入左侧「自有模型与密钥」，选择预设 **DeepSeek API**（OpenAI 兼容，`https://api.deepseek.com/v1`）或 **MiniMax Coding Plan**（Anthropic 协议，默认中国区 `https://api.minimaxi.com/anthropic`，备选 `https://api.minimax.io/anthropic`），粘贴自有 Key 点击「测试连通性」并保存。
    - 密钥仅以 Fernet 密文存储在本机 `agent_service/data/`（已被 `.gitignore` 屏蔽），界面脱敏显示，绝不进入 Git；不填 Key 时亦可使用内置确定性规则引擎完整体验全部业务流。
-3. **跑通 6 大核心业务用例**：
-   - **B1+B2 · AI 询价报价与三模式审批**：发送客户 A 询价文本或上传 `.xlsx/.csv/.txt`，自动按客户等级取价与多单位换算；右侧全字段手动核改（自动留痕 `humanDiff` 与回写 SKU 别名库）、行内快捷建品、切换模式 1/2/3、按「审批策略与别名库」开关执行「经办提交→经理复核/退回」或「单人自确认」，导出固定模板 `.xlsx / .pdf`。
-   - **B3 · 多格式/纯英文客户来单 → 固定中英对照销售单**：在「中英销售单与采购单」上传英文 PO，一键保存客户模板 Profile，导出强制中英对照销售单（绝不打印快递信息），支持同构采购单与客户改单 Diff（已发量锁定拦截 `422`）。
-   - **B4 · 分批发货、欠货补发池、一单多快递与对话精准问答**：在「欠货补发池与多快递」对缺货订单一键拆批先发现货、下载随箱分批装箱单，录入一单多快递并按单号双向秒反查；在问答框提问“几月几号哪一笔有什么物品没发、准备后续再发”获取结构化零幻觉答复。
-   - **B5 · 淘宝/1688 采购截图转入库与到货唤醒**：在「淘宝截图转采购入库」上传截图（本地 `rapidocr-onnxruntime` + BYOK LLM 双轨识别、平台单号 409 防重、Decimal 平账强校验、原图挂账），审批入库后自动唤醒匹配欠货订单并支持一键补发。
-   - **B6 · 主动预警提醒中心**：在「主动预警提醒中心」点击「立即全量巡检」，检出 A/B 类热销与常用件低库存（`现存 + 在途 - 已占 <= 安全阈值`）及加急/超时未处理订单、逾期欠货，支持一键让 Agent 草拟补货采购单、暂缓 24h 与条件解除自动闭环。
-4. **运行全量自动化门禁（Batch 1 ~ Batch 6）**：
+3. **运行 v2.0 与 v1.0 全量自动化验收门禁**：
 
 ```bash
+# 运行 v2.0 全量门禁（v2-Batch 1 ~ v2-Batch 6）：
+.venv-agent/bin/python scripts/validate-v2-batch.py --all
+# 运行 v1.0 全量门禁（Batch 1 ~ Batch 6）：
 .venv-agent/bin/python scripts/validate-v1-batch.py --all
-# 或按切片单独验收（--batch 1 / 2 / 3 / 4 / 5 / 6）：
-.venv-agent/bin/python scripts/validate-v1-batch.py --batch 6
 ```
+
+### v1.0 核心业务闭环（已全部整合入 v2.0 动态画布）
+
+- **B1+B2 · AI 询价报价与三模式审批**：发送客户 A 询价文本或上传 `.xlsx/.csv/.txt`，自动按客户等级取价与多单位换算；右侧全字段手动核改（自动留痕 `humanDiff` 与回写 SKU 别名库）、行内快捷建品、切换模式 1/2/3、按「审批策略与别名库」开关执行「经办提交→经理复核/退回」或「单人自确认」，导出固定模板 `.xlsx / .pdf`。
+- **B3 · 多格式/纯英文客户来单 → 固定中英对照销售单**：上传 Word/PDF/Excel/纯英文 PO，一键保存客户模板 Profile，导出强制中英对照销售单（绝不打印快递信息），支持同构采购单与客户改单 Diff（已发量锁定拦截 `422`）。
+- **B4 · 分批发货、欠货补发池、一单多快递与对话精准问答**：对缺货订单一键拆批先发现货、下载随箱分批装箱单，录入一单多快递并按单号双向秒反查；对话提问“几月几号哪一笔有什么物品没发、准备后续再发”获取结构化零幻觉答复。
+- **B5 · 淘宝/1688 采购截图转入库与到货唤醒**：本地 `rapidocr-onnxruntime` + BYOK LLM 双轨识别、平台单号 409 防重、Decimal 平账强校验、原图挂账，审批入库后自动唤醒匹配欠货订单并支持一键补发。
+- **B6 · 主动预警提醒中心**：检出 A/B 类热销与常用件低库存（`现存 + 在途 - 已占 <= 安全阈值`）及加急/超时未处理订单、逾期欠货，支持一键让 Agent 草拟补货采购单、暂缓 24h 与条件解除自动闭环。
 
 ---
 

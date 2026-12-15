@@ -15,6 +15,7 @@ from ..llm.gateway import BYOKGateway
 from ..security import SecretVault
 from ..storage import AgentStore
 from .alert_engine import scan_alerts_flow
+from .computer_use_sandbox import URL_EXTRACT_RE, start_computer_use_task_flow
 from .doc_preview import infer_doc_type
 from .dynamic_planner import create_or_reanalyze_dynamic_plan
 from .order_flow import create_order_flow
@@ -29,7 +30,7 @@ from .visual_choreographer import (
 )
 from .workflow_evolution import match_evolved_l1_workflow
 
-DOC_ID_RE = re.compile(r"\b((?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP)-[A-Za-z0-9\-]+)\b", re.IGNORECASE)
+DOC_ID_RE = re.compile(r"\b((?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP|CU)-[A-Za-z0-9\-]+)\b", re.IGNORECASE)
 QTY_HINT_RE = re.compile(r"\d+\s*(?:件|把|支|盒|箱|套|个|包|pcs|pc|box|boxes|set|ea)", re.IGNORECASE)
 ANALYTICS_QUERY_RE = re.compile(
     r"(筛选|排序|倒序|降序|升序|排出来|汇总|统计|导出\s*excel|导出表格|导出清单|金额超过|金额大于)",
@@ -92,6 +93,14 @@ BUILTIN_WORKFLOWS: list[dict[str, Any]] = [
         "widget": "preview",
         "description": "点击任意单据号弹窗直接查看正式 PDF、固定 Excel、客户 Word/PDF 原单与截图。",
         "samplePrompt": "预览最近一张报价单的 PDF 和 Excel 文件",
+    },
+    {
+        "id": "wf.computer_use.sandbox",
+        "name": "受控浏览器沙盒兜底（Tier 3）",
+        "category": "浏览器兜底",
+        "widget": "computer_use",
+        "description": "针对无 API 的白名单页面或物流门户，基于 ARIA 语义树操作并在敏感点击前强制截图暂停确认。",
+        "samplePrompt": "用受控浏览器打开 http://127.0.0.1:8080/app/query-report 导出库存报表并截图",
     },
 ]
 
@@ -336,6 +345,39 @@ def dispatch_v2_chat(
             "docLinks": [],
             "canvas": {"widget": "evolution", "title": "工作流工坊（自进化审批）", "props": {}},
             "data": {},
+        }
+
+    # 6.8 Tier 3 Governed Computer Use Sandbox Fallback
+    if URL_EXTRACT_RE.search(msg) or re.search(
+        r"(受控浏览器|浏览器兜底|computer\s*use|沙盒浏览器|网页兜底|打开白名单网页|抓拍网页)",
+        msg,
+        re.IGNORECASE,
+    ):
+        cu_task = start_computer_use_task_flow(
+            prompt=msg,
+            target_url="",
+            operator=operator,
+            role=role,
+            store=store,
+            data_dir=export_dir.parent,
+        )
+        tid = cu_task["id"]
+        return {
+            "workflowId": "wf.computer_use.sandbox",
+            "workflowName": "受控浏览器沙盒兜底（Tier 3）",
+            "matchType": "computer_use",
+            "confidence": 0.95,
+            "reply": (
+                f"{cu_task['auditSummary']}\n"
+                f"任务编号 {tid} 已在右侧受控浏览器沙盒面板展开；点击 {tid} 也可弹窗离线预览全部截图与导出表格。"
+            ),
+            "docLinks": [{"docType": "computer_use_artifact", "docId": tid, "label": tid}],
+            "canvas": {
+                "widget": "computer_use",
+                "title": f"受控沙盒 · {tid}",
+                "props": {"taskId": tid},
+            },
+            "data": cu_task,
         }
 
     # 7. Taobao / 1688 screenshot purchase intent (text fallback or open workbench)

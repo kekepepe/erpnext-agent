@@ -1,7 +1,7 @@
 import React from "react";
 import type { DocLinkRef } from "../types/api";
 
-const DOC_ID_SPLIT_RE = /(\b(?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP)-[A-Za-z0-9-]+\b)/gi;
+const DOC_ID_SPLIT_RE = /(\b(?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP|CU)-[A-Za-z0-9-]+\b)/gi;
 
 export function inferDocTypeFromId(docId: string): string {
   const up = docId.toUpperCase();
@@ -10,6 +10,7 @@ export function inferDocTypeFromId(docId: string): string {
   if (up.startsWith("PUR-ORD-")) return "purchase_order";
   if (up.startsWith("TB-")) return "screenshot_purchase";
   if (up.startsWith("SHP-")) return "shipment";
+  if (up.startsWith("CU-")) return "computer_use_artifact";
   return "sales_order";
 }
 
@@ -48,7 +49,7 @@ export const RichTextWithDocLinks: React.FC<RichTextWithDocLinksProps> = ({ text
   return (
     <>
       {parts.map((part, idx) => {
-        if (/^(?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP)-[A-Za-z0-9-]+$/i.test(part)) {
+        if (/^(?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP|CU)-[A-Za-z0-9-]+$/i.test(part)) {
           const cleanId = part.toUpperCase();
           return <DocLink key={`${cleanId}-${idx}`} docId={cleanId} onPreview={onPreview} />;
         }

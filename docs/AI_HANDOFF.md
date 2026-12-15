@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2-Batch 5 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 6 start
+current_task: v2.0 COMPLETE (v2-Batch 1–6 ALL DONE locally on feat/agent-erp-v2) — awaiting owner push confirmation for final v2-Batch 6 seal
 last_updated: 2026-12-16
 updated_by: Antigravity
 ---
@@ -10,6 +10,21 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-16 AI-Native ERP v2.0 Batch 6（Tier 3 受控 Computer Use 兜底执行器 + v2.0 全量封板）完成验收
+
+- **v2-Batch 5 推送完成**：`3cd77f79e73a336fabd360c4643d9a307ac3af5d` 已推送核验至 `origin/feat/agent-erp-v2`。
+- **Tier 3 受控浏览器沙盒与安全门禁**：在 [storage.py](../agent_service/app/storage.py) 新增 `agent_computer_use_tasks` 表及可配置白名单策略；新增 [computer_use_sandbox.py](../agent_service/app/workflows/computer_use_sandbox.py) 并接入 [v2_router.py](../agent_service/app/workflows/v2_router.py)、[main.py](../agent_service/app/main.py) 与 [doc_preview.py](../agent_service/app/workflows/doc_preview.py)：
+  - **严格域名白名单与 SSRF/协议拦截**：非白名单域名、`file://`、`javascript:`、含明文账密 URL 与云元数据 IP 100% 拦截（`403 COMPUTER_USE_DOMAIN_BLOCKED`）并写审计日志；
+  - **敏感点击前强制截图暂停与一次性确认令牌**：基于 ARIA 语义树分步执行；凡命中提交/删除/付款/过账/作废等不可逆动作，必在点击前强制暂停（`status="awaiting_confirm"`），本地离线渲染带黄色高亮目标控件的 PNG 实景截图并签发一次性 `confirmationToken`，缺失或错误令牌强制返回 `403 CONFIRMATION_TOKEN_REQUIRED`；
+  - **下载产物与截图自动回链离线预览**：生成的 `.xlsx` 报表与前后实景 PNG 截图自动挂载至 `doc_preview.py`（`docType="computer_use_artifact"`，`CU-*` 超链接全站可点），仅任务发起人或老板/经理可离线预览（他人 `403` 拦截）。
+- **前端受控浏览器沙盒工作台**：新增 [ComputerUsePanel.tsx](../agent_web/src/components/ComputerUsePanel.tsx) 并接入 [DocLink.tsx](../agent_web/src/components/DocLink.tsx)、[SidebarNav.tsx](../agent_web/src/components/SidebarNav.tsx)、[UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx)、[App.tsx](../agent_web/src/App.tsx)、[client.ts](../agent_web/src/api/client.ts)、[api.ts](../agent_web/src/types/api.ts) 与 [zhLabels.ts](../agent_web/src/utils/zhLabels.ts)，支持白名单管理、沙盒任务启动、ARIA 步骤视图、实景截图点击弹窗放大以及醒目的琥珀色「核对截图后授权点击 / 取消操作」确认门禁。
+- **v2.0 全量封板与验收通过**：
+  - [V2_SCOPE.md](../V2_SCOPE.md) 全部 5 条 DoD（`V2-DoD-1 ~ V2-DoD-5`）与 6 个垂直切片（`v2-Batch 1 ~ v2-Batch 6`）均已达标标记 `DONE`；[README.md](../README.md) 已更新 v2.0 完整说明与一键验证命令。
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all` 退出码 0（**`v2-Batch 1 ~ 6` 全部 PASS**，含 [test_v2_batch6.py](../agent_service/tests/test_v2_batch6.py)、前端 `npm run build` 0 报错与临时端口实时 HTTP 端到端实测）。
+  - 全量回归通过：v1.0 `Batch 1–6` 全绿、`compileall`、74/74 既有 Python 单测、6/6 Node i18n 单测、`git diff --check`。
+  - 未验证项：本机 Docker 未运行，ERPNext 8080 实站视觉换肤与同源 Nginx 代理待用户在已启动 Docker 的环境中执行 `./scripts/phase0-workbench-start.sh` 实机核对。
+- **分支与下一步**：`v2-Batch 6` 已提交至本地 `feat/agent-erp-v2`，待用户确认推送后 v2.0 即可正式封板交付（后续是否合并 `main` / 打 `v2.0` tag 待用户拍板）。
 
 ### 2026-12-16 AI-Native ERP v2.0 Batch 5（L3 每周周日高阈值自总结自进化工作流引擎：空周静默 + 老板审批工坊批准转正/驳回忽略/回滚）完成验收
 

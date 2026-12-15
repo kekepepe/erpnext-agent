@@ -29,6 +29,12 @@ from .workflows.alert_engine import (
     scan_alerts_flow,
     snooze_alert_flow,
 )
+from .workflows.computer_use_sandbox import (
+    cancel_computer_use_task_flow,
+    confirm_computer_use_task_flow,
+    resolve_computer_use_screenshot_path,
+    start_computer_use_task_flow,
+)
 from .workflows.doc_preview import (
     build_file_preview_payload,
     collect_document_files,
@@ -390,6 +396,22 @@ class CandidateRejectRequest(BaseModel):
 
 class EvolvedWorkflowToggleRequest(BaseModel):
     status: str = Field(..., description="active | disabled")
+
+
+class ComputerUsePolicyUpdateRequest(BaseModel):
+    enabled: bool | None = None
+    allowedHosts: list[str] | None = None
+    allowFileDownloadToPreview: bool | None = None
+    maxStepsPerTask: int | None = Field(default=None, ge=3, le=25)
+
+
+class ComputerUseStartRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=1000)
+    targetUrl: str = Field(default="", max_length=500)
+
+
+class ComputerUseConfirmRequest(BaseModel):
+    confirmationToken: str = Field(default="", max_length=120)
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -2241,6 +2263,122 @@ def create_app(
             detail={},
         )
         return {"data": {"removed": True, "clusterKey": cluster_key}}
+
+    # --- v2-Batch 6: Tier 3 Governed Computer Use Sandbox Fallback ---
+
+    @app.get("/api/v2/computer-use/policy")
+    def get_v2_computer_use_policy() -> dict[str, Any]:
+        return {"data": {"policy": store.get_computer_use_policy()}}
+
+    @app.put("/api/v2/computer-use/policy")
+    def update_v2_computer_use_policy(
+        req: ComputerUsePolicyUpdateRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            _require_boss_role(role)
+            updated = store.set_computer_use_policy(req.model_dump(exclude_none=True), operator=operator)
+            store.record_audit(
+                operator=operator,
+                role=role,
+                action="update_computer_use_policy",
+                target_type="ComputerUsePolicy",
+                target_id="computer_use_policy",
+                status="OK",
+                detail=updated,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": {"policy": updated}}
+
+    @app.get("/api/v2/computer-use/tasks")
+    def list_v2_computer_use_tasks(limit: int = 30) -> dict[str, Any]:
+        return {"data": {"tasks": store.list_computer_use_tasks(limit=limit)}}
+
+    @app.get("/api/v2/computer-use/tasks/{task_id}")
+    def get_v2_computer_use_task(task_id: str) -> dict[str, Any]:
+        task = store.get_computer_use_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到受控浏览器任务。"})
+        return {"data": task}
+
+    @app.post("/api/v2/computer-use/tasks")
+    def start_v2_computer_use_task(
+        req: ComputerUseStartRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = start_computer_use_task_flow(
+                prompt=req.prompt,
+                target_url=req.targetUrl,
+                operator=operator,
+                role=role,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v2/computer-use/tasks/{task_id}/confirm")
+    def confirm_v2_computer_use_task(
+        task_id: str,
+        req: ComputerUseConfirmRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = confirm_computer_use_task_flow(
+                task_id=task_id,
+                confirmation_token=req.confirmationToken,
+                operator=operator,
+                role=role,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v2/computer-use/tasks/{task_id}/cancel")
+    def cancel_v2_computer_use_task(
+        task_id: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = cancel_computer_use_task_flow(
+                task_id=task_id,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v2/computer-use/tasks/{task_id}/screenshot/{step_no}")
+    def get_v2_computer_use_screenshot(task_id: str, step_no: int):
+        try:
+            path = resolve_computer_use_screenshot_path(
+                task_id=task_id,
+                step_no=step_no,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return FileResponse(path=str(path), media_type="image/png", filename=path.name)
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():

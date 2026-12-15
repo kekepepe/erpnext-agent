@@ -11,6 +11,8 @@ import type {
   AuthWhoAmI,
   BackorderRecord,
   ChatQuotationResult,
+  ComputerUsePolicy,
+  ComputerUseTaskRecord,
   DocumentFilePreviewData,
   DocumentFilesBundle,
   DynamicPlanExecutionResult,
@@ -1037,5 +1039,65 @@ export const apiClient = {
       method: "DELETE",
       actor,
     });
+  },
+
+  // --- v2-Batch 6: Tier 3 Governed Computer Use Sandbox ---
+
+  getComputerUsePolicy: async () => {
+    const res = await requestJson<{ data: { policy: ComputerUsePolicy } }>("/api/v2/computer-use/policy");
+    return res.data.policy;
+  },
+
+  updateComputerUsePolicy: async (payload: Partial<ComputerUsePolicy>, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { policy: ComputerUsePolicy } }>("/api/v2/computer-use/policy", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data.policy;
+  },
+
+  listComputerUseTasks: async () => {
+    const res = await requestJson<{ data: { tasks: ComputerUseTaskRecord[] } }>("/api/v2/computer-use/tasks");
+    return res.data.tasks;
+  },
+
+  getComputerUseTask: async (taskId: string) => {
+    const res = await requestJson<{ data: ComputerUseTaskRecord }>(
+      `/api/v2/computer-use/tasks/${encodeURIComponent(taskId)}`,
+    );
+    return res.data;
+  },
+
+  startComputerUseTask: async (payload: { prompt: string; targetUrl?: string }, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ComputerUseTaskRecord }>("/api/v2/computer-use/tasks", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  confirmComputerUseTask: async (taskId: string, confirmationToken: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ComputerUseTaskRecord }>(
+      `/api/v2/computer-use/tasks/${encodeURIComponent(taskId)}/confirm`,
+      {
+        method: "POST",
+        body: JSON.stringify({ confirmationToken }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  cancelComputerUseTask: async (taskId: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ComputerUseTaskRecord }>(
+      `/api/v2/computer-use/tasks/${encodeURIComponent(taskId)}/cancel`,
+      {
+        method: "POST",
+        actor,
+      },
+    );
+    return res.data;
   },
 };

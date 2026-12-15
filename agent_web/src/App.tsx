@@ -3,6 +3,7 @@ import { apiClient } from "./api/client";
 import { AlertCenterPanel } from "./components/AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
+import { ComputerUsePanel } from "./components/ComputerUsePanel";
 import { DocPreviewModal } from "./components/DocPreviewModal";
 import { FloatingDrawerView } from "./components/FloatingDrawerView";
 import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
@@ -426,6 +427,10 @@ export default function App() {
               onWorkflowsChanged={() => void refreshState()}
               onTryPrompt={() => setTab("command")}
             />
+          </main>
+        ) : tab === "computer_use" ? (
+          <main className="workspace-single">
+            <ComputerUsePanel onPreviewDoc={setPreviewDoc} />
           </main>
         ) : tab === "governance" ? (
           <main className="workspace-single">

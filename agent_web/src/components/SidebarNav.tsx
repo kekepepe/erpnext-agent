@@ -8,6 +8,7 @@ export type WorkspaceTab =
   | "screenshot"
   | "alerts"
   | "evolution"
+  | "computer_use"
   | "governance"
   | "models";
 
@@ -116,6 +117,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             >
               {pendingEvolutionCount > 0 ? pendingEvolutionCount : "进化"}
             </span>
+          </button>
+          <button
+            className={`nav-item ${activeTab === "computer_use" ? "active" : ""}`}
+            onClick={() => onSelectTab("computer_use")}
+          >
+            <span>受控浏览器兜底</span>
+            <span className="nav-tag">沙盒</span>
           </button>
           <button
             className={`nav-item ${activeTab === "governance" ? "active" : ""}`}

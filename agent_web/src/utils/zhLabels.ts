@@ -76,6 +76,12 @@ const ACTION_ZH: Record<string, string> = {
   toggle_evolved_workflow: "启停自进化工作流",
   rollback_evolved_workflow: "回滚自进化工作流版本",
   remove_ignored_cluster: "移出需求忽略池",
+  computer_use_domain_blocked: "拦截非白名单浏览器访问",
+  computer_use_task_started: "启动受控浏览器沙盒任务",
+  computer_use_confirm_denied: "拦截无令牌敏感点击",
+  computer_use_confirmed_execute: "人工核图确认执行敏感点击",
+  computer_use_cancelled: "取消受控浏览器敏感操作",
+  update_computer_use_policy: "更新受控浏览器白名单策略",
 };
 
 const TARGET_TYPE_ZH: Record<string, string> = {
@@ -103,6 +109,9 @@ const TARGET_TYPE_ZH: Record<string, string> = {
   EvolvedWorkflow: "企业级自进化工作流",
   EvolutionConfig: "自进化阈值策略",
   IgnoredCluster: "忽略需求池",
+  ComputerUseTask: "受控浏览器沙盒任务",
+  ComputerUsePolicy: "受控浏览器白名单策略",
+  computer_use_artifact: "受控沙盒抓取产物",
 };
 
 const TARGET_ID_ZH: Record<string, string> = {

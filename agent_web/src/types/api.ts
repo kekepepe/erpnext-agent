@@ -859,3 +859,54 @@ export interface EvolutionOverviewData {
   reports: ReflectionReportRecord[];
   ignoredClusters: IgnoredClusterRecord[];
 }
+
+export interface ComputerUsePolicy {
+  enabled: boolean;
+  allowedHosts: string[];
+  requireScreenshotConfirm: boolean;
+  allowFileDownloadToPreview: boolean;
+  maxStepsPerTask: number;
+}
+
+export interface ComputerUseStep {
+  stepNo: number;
+  action: string;
+  ariaRef: string;
+  label: string;
+  riskLevel: "read" | "irreversible" | string;
+  requiresHumanConfirm: boolean;
+  status: "pending" | "done" | "awaiting_confirm" | "cancelled";
+}
+
+export interface ComputerUseTaskRecord {
+  id: string;
+  operator: string;
+  role: string;
+  prompt: string;
+  targetUrl: string;
+  targetHost: string;
+  status: "planned" | "awaiting_confirm" | "completed" | "cancelled";
+  confirmationToken: string;
+  policy: {
+    allowedHostMatched: string;
+    playwrightInstalled: boolean;
+    engineMode: string;
+  };
+  ariaTree: { ref: string; role: string; name: string; value: string }[];
+  steps: ComputerUseStep[];
+  snapshots: {
+    stepNo: number;
+    phase: string;
+    label: string;
+    imageUrl: string;
+    capturedAt: string;
+  }[];
+  artifacts: {
+    fileKey: string;
+    label: string;
+    filename: string;
+  }[];
+  auditSummary: string;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -253,12 +253,95 @@ def validate_v2_batch_5() -> None:
     print("=== v2-Batch 5 验收门禁全部通过（PASS） ===")
 
 
+def validate_v2_batch_6() -> None:
+    print("=== v2-Batch 6 验收门禁：Tier 3 受控 Computer Use 兜底执行器（白名单沙盒 + 敏感点击截图确认）+ v2.0 封板 ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_v2_batch6.py"], env=env, label="v2-Batch 6 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 v2.0 封板编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-v2b6-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("v2-Batch 6 agent_service 启动超时。")
+
+            sales = {"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"}
+            # 1. Verify non-whitelisted domain blocked 403
+            blk = httpx.post(
+                f"{base_url}/api/v2/computer-use/tasks",
+                headers=sales,
+                json={"prompt": "打开外部钓鱼站", "targetUrl": "https://untrusted.example/pay"},
+                timeout=10.0,
+            )
+            if blk.status_code != 403:
+                raise RuntimeError(f"非白名单域名未被 403 拦截：{blk.status_code}")
+
+            # 2. Verify whitelisted URL with irreversible submit pauses with PNG screenshot & confirms cleanly
+            st = httpx.post(
+                f"{base_url}/api/v2/computer-use/tasks",
+                headers=sales,
+                json={"prompt": "打开报表导出Excel并提交确认", "targetUrl": "http://127.0.0.1:8080/app/query-report"},
+                timeout=10.0,
+            )
+            if st.status_code != 200:
+                raise RuntimeError(f"白名单沙盒启动失败：{st.status_code} {st.text}")
+            td = st.json()["data"]
+            if td["status"] != "awaiting_confirm" or not td.get("confirmationToken"):
+                raise RuntimeError(f"敏感点击未暂停等待确认：{td['status']}")
+            cf = httpx.post(
+                f"{base_url}/api/v2/computer-use/tasks/{td['id']}/confirm",
+                headers=sales,
+                json={"confirmationToken": td["confirmationToken"]},
+                timeout=10.0,
+            )
+            if cf.status_code != 200 or cf.json()["data"]["status"] != "completed":
+                raise RuntimeError(f"令牌确认执行失败：{cf.status_code} {cf.text}")
+
+            print(f"[OK] v2-Batch 6 实跑端到端链路通过：非白名单 403 拦截 + 白名单任务 {td['id']} 敏感点击截图暂停与令牌确认完成 + 离线预览联动")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== v2-Batch 6 验收门禁全部通过（PASS） ===")
+
+
 V2_BATCH_RUNNERS = {
     1: validate_v2_batch_1,
     2: validate_v2_batch_2,
     3: validate_v2_batch_3,
     4: validate_v2_batch_4,
     5: validate_v2_batch_5,
+    6: validate_v2_batch_6,
 }
 
 

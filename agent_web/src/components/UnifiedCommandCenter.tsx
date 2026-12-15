@@ -15,6 +15,7 @@ import type {
 } from "../types/api";
 import { AlertCenterPanel } from "./AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./ApprovalGovernancePanel";
+import { ComputerUsePanel } from "./ComputerUsePanel";
 import { RichTextWithDocLinks } from "./DocLink";
 import { DynamicPlanPanel } from "./DynamicPlanPanel";
 import { FulfillmentBackorderPanel } from "./FulfillmentBackorderPanel";
@@ -496,6 +497,16 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
                   void onRefreshGlobal();
                 }}
                 onTryPrompt={(p) => void dispatchMessage(p, null)}
+              />
+            </div>
+          )}
+
+          {currentCanvas?.widget === "computer_use" && (
+            <div style={{ padding: 16 }}>
+              <ComputerUsePanel
+                key={String(currentCanvas.props.taskId || "cu")}
+                initialTaskId={String(currentCanvas.props.taskId || "")}
+                onPreviewDoc={onPreviewDoc}
               />
             </div>
           )}
