@@ -20,6 +20,12 @@ from .order_flow import create_order_flow
 from .qa_flow import answer_operational_question
 from .quotation_flow import run_inquiry_file_upload_flow, run_quotation_walking_skeleton
 from .screenshot_purchase_flow import ingest_screenshot_purchase_flow
+from .visual_choreographer import (
+    build_alerts_visual_plan,
+    build_order_visual_plan,
+    build_quotation_visual_plan,
+    build_screenshot_visual_plan,
+)
 
 DOC_ID_RE = re.compile(r"\b((?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP)-[A-Za-z0-9\-]+)\b", re.IGNORECASE)
 QTY_HINT_RE = re.compile(r"\d+\s*(?:件|把|支|盒|箱|套|个|包|pcs|pc|box|boxes|set|ea)", re.IGNORECASE)
@@ -147,6 +153,7 @@ def dispatch_v2_chat(
             "reply": reply,
             "docLinks": [{"docType": "screenshot_purchase", "docId": rec_id, "label": rec_id}],
             "canvas": {"widget": "screenshot", "title": f"淘宝截图入库 · {rec_id}", "props": {"recordId": rec_id}},
+            "visualPlan": build_screenshot_visual_plan(data),
             "data": data,
         }
 
@@ -180,6 +187,7 @@ def dispatch_v2_chat(
                 "reply": f"{data['assistantReply']}\n点击单号 {qid} 可直接弹窗预览正式 PDF 与固定表格。",
                 "docLinks": [{"docType": "quotation", "docId": qid, "label": qid}],
                 "canvas": {"widget": "quotation", "title": f"报价单 · {qid}", "props": {"quotationId": qid}},
+                "visualPlan": build_quotation_visual_plan(data),
                 "data": data,
             }
 
@@ -219,6 +227,7 @@ def dispatch_v2_chat(
                 "title": f"销售订单 · {oid}",
                 "props": {"orderType": "sales_order", "orderId": oid},
             },
+            "visualPlan": build_order_visual_plan(data),
             "data": data,
         }
 
@@ -255,6 +264,7 @@ def dispatch_v2_chat(
             ),
             "docLinks": [],
             "canvas": {"widget": "alerts", "title": "主动预警提醒中心", "props": {}},
+            "visualPlan": build_alerts_visual_plan(scan_data),
             "data": scan_data,
         }
 
@@ -356,7 +366,7 @@ def dispatch_v2_chat(
                 file_name="",
                 file_bytes=None,
                 partner_id_override=customer_id,
-                external_po_no="",
+                external_po_no_override="",
                 transaction_date_override="",
                 requested_approval_mode=approval_mode if approval_mode in (1, 2, 3) else None,
                 operator=operator,
@@ -367,7 +377,7 @@ def dispatch_v2_chat(
                 vault=vault,
                 gateway=gateway,
                 export_dir=export_dir,
-                upload_dir=export_dir.parent / "uploads",
+                attachments_dir=export_dir.parent / "attachments",
             )
             oid = data["erpOrderId"]
             return {
@@ -385,6 +395,7 @@ def dispatch_v2_chat(
                     "title": f"采购订单 · {oid}",
                     "props": {"orderType": "purchase_order", "orderId": oid},
                 },
+                "visualPlan": build_order_visual_plan(data),
                 "data": data,
             }
         return {
@@ -407,7 +418,7 @@ def dispatch_v2_chat(
                 file_name="",
                 file_bytes=None,
                 partner_id_override=customer_id,
-                external_po_no="",
+                external_po_no_override="",
                 transaction_date_override="",
                 requested_approval_mode=approval_mode if approval_mode in (1, 2, 3) else None,
                 operator=operator,
@@ -418,7 +429,7 @@ def dispatch_v2_chat(
                 vault=vault,
                 gateway=gateway,
                 export_dir=export_dir,
-                upload_dir=export_dir.parent / "uploads",
+                attachments_dir=export_dir.parent / "attachments",
             )
             oid = data["erpOrderId"]
             return {
@@ -436,6 +447,7 @@ def dispatch_v2_chat(
                     "title": f"销售订单 · {oid}",
                     "props": {"orderType": "sales_order", "orderId": oid},
                 },
+                "visualPlan": build_order_visual_plan(data),
                 "data": data,
             }
         return {
@@ -482,6 +494,7 @@ def dispatch_v2_chat(
                 ),
                 "docLinks": [{"docType": "quotation", "docId": qid, "label": qid}],
                 "canvas": {"widget": "quotation", "title": f"报价单 · {qid}", "props": {"quotationId": qid}},
+                "visualPlan": build_quotation_visual_plan(data),
                 "data": data,
             }
         return {

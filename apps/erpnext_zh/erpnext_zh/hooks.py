@@ -17,7 +17,7 @@ app_email = "localization@example.invalid"
 app_license = "MIT"
 required_apps = ["erpnext"]
 boot_session = "erpnext_zh.boot.localize_titles"
-app_include_js = [_asset("js/" + name + ".js") for name in ["presentation", "form_display", "workbench", "workbench_data_tools", "workbench_form", "trade_forms", "copilot_embed"]]
+app_include_js = [_asset("js/" + name + ".js") for name in ["presentation", "form_display", "workbench", "workbench_data_tools", "workbench_form", "trade_forms", "agent_ghost_cursor", "copilot_embed"]]
 jinja = {"methods": ["erpnext_zh.printing.chinese_money", "erpnext_zh.printing.business_title"]}
 
 app_include_css = [_asset("css/" + name + ".css") for name in ["workbench", "erp_v2_theme"]]

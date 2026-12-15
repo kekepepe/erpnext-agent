@@ -243,6 +243,38 @@
       if (typeof window.frappe?.set_route === "function") {
         window.frappe.set_route("Form", msg.doctype, msg.docname);
       }
+      return;
+    }
+    if (msg.type === "erp:run_visual_plan" && msg.plan && window.HwGhostCursor) {
+      // Keep floating drawer open while background ERP page visually executes steps!
+      if (state.embedOpen) {
+        toggleEmbedMain(false);
+        toggleDrawer(true);
+      }
+      window.HwGhostCursor.onStateChange((st) => {
+        const frames = [
+          document.querySelector(".hw-agent-embed-frame"),
+          document.querySelector(".hw-copilot-drawer-frame"),
+        ];
+        for (const f of frames) {
+          if (f && f.contentWindow) {
+            try {
+              f.contentWindow.postMessage({ type: "erp:visual_state", data: st }, window.location.origin);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      });
+      void window.HwGhostCursor.runPlan(msg.plan);
+      return;
+    }
+    if (msg.type === "erp:control_visual" && window.HwGhostCursor) {
+      if (msg.command === "pause") window.HwGhostCursor.pause();
+      if (msg.command === "resume") window.HwGhostCursor.resume();
+      if (msg.command === "stop") window.HwGhostCursor.stop();
+      if (msg.command === "takeover") window.HwGhostCursor.takeover(T("用户从对话窗接管操作", "Human took over"));
+      if (msg.command === "speed") window.HwGhostCursor.setSpeed(msg.speed === 2 ? 2 : 1);
     }
   }
 

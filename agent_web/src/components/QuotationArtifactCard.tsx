@@ -313,7 +313,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
 
   return (
     <section className="panel">
-      <div className="panel-header">
+      <div className="panel-header" data-agent-field="quotation-header">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <h2 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             报价单{" "}
@@ -431,7 +431,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
 
         {/* Editable Header Metadata */}
         <div className="meta-grid">
-          <div className="meta-box">
+          <div className="meta-box" data-agent-field="quotation-customer">
             <div className="label">客户（可切换）</div>
             {isDraft ? (
               <select
@@ -456,7 +456,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
             <div className="label">命中价格档位</div>
             <div className="value">{q.priceList || "默认价目表"}</div>
           </div>
-          <div className="meta-box">
+          <div className="meta-box" data-agent-field="quotation-total">
             <div className="label">报价合计（{q.currency}）</div>
             <div className="value" style={{ color: "var(--brand)" }}>
               ¥ {q.grandTotal} {dirty && <span style={{ fontSize: 11, color: "var(--warn)" }}>(有未保存改动)</span>}
@@ -551,7 +551,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
                 return (
                   <tr key={idx}>
                     <td style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>{idx + 1}</td>
-                    <td>
+                    <td data-agent-field={`quotation-line-${idx}-product`}>
                       {isDraft ? (
                         <select
                           className="inline-input"
@@ -620,7 +620,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-agent-field={`quotation-line-${idx}-rate`}>
                       {isDraft ? (
                         <input
                           className="inline-input num"
@@ -769,7 +769,7 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
         </div>
 
         {/* Configurable Two-Stage / Single-Stage Confirmation Footer */}
-        <div className={`approval-bar ${isConfirmed ? "confirmed" : ""}`}>
+        <div className={`approval-bar ${isConfirmed ? "confirmed" : ""}`} data-agent-field="quotation-confirm-bar">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <strong>
               {requireMgr

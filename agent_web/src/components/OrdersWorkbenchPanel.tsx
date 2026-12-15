@@ -389,7 +389,7 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
 
       {/* Right: Bilingual Fixed Order Workspace + Amendment Diff + Approval */}
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header" data-agent-field="order-header">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h2 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               {active ? (
@@ -459,7 +459,7 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
               )}
 
               <div className="meta-grid">
-                <div className="meta-box">
+                <div className="meta-box" data-agent-field="order-partner">
                   <div className="label">{active.orderType === "sales_order" ? "客户" : "供应商"}</div>
                   <div className="value">{active.order.partnerName}</div>
                 </div>
@@ -523,7 +523,7 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
                       return (
                         <tr key={idx}>
                           <td>{idx + 1}</td>
-                          <td>
+                          <td data-agent-field={`order-line-${idx}-product`}>
                             {isDraft ? (
                               <select
                                 className="inline-input"
@@ -687,7 +687,7 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
               )}
 
               {/* Configurable 2-stage / 1-stage Approval Footer */}
-              <div className={`approval-bar ${isConfirmed ? "confirmed" : ""}`}>
+              <div className={`approval-bar ${isConfirmed ? "confirmed" : ""}`} data-agent-field="order-confirm-bar">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <strong>
                     {active.approvalModeLabel} · {active.requireManagerApproval ? "两阶段（经办提交→经理确认）" : "单人自确认模式"}

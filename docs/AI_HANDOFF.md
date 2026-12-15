@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2-Batch 2 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 3 start
+current_task: v2-Batch 3 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 4 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,17 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v2.0 Batch 3（系统内置独立虚拟鼠标 Ghost Cursor + 背后 ERP 实时联动可视化执行引擎）完成验收
+
+- **v2-Batch 2 推送完成**：`298df4f171586cbac954358b663b1146f7aae29e` 已推送核验至 `origin/feat/agent-erp-v2`。
+- **后端可视化步骤编排器**：新增 [visual_choreographer.py](../agent_service/app/workflows/visual_choreographer.py) 并接入 [v2_router.py](../agent_service/app/workflows/v2_router.py)（同时顺手修复纯文本采购/销售单分支的 2 处参数名）；报价、中英销售单、采购单、淘宝截图与主动预警在对话分发时自动生成确定性 `visualPlan`，所有写流程末步强制落位 `await_confirm`（`confirm_gate`），绝不自动点击提交。
+- **ERPNext 端独立非阻塞虚拟鼠标与背后页面联动**：新增 [agent_ghost_cursor.js](../apps/erpnext_zh/erpnext_zh/public/js/agent_ghost_cursor.js) 并注册至 [hooks.py](../apps/erpnext_zh/erpnext_zh/hooks.py)、[erp_v2_theme.css](../apps/erpnext_zh/erpnext_zh/public/css/erp_v2_theme.css) 与 [copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js)；全程运行在 `pointer-events: none` 独立覆盖层，绝不影响用户真实鼠标，支持平滑移动、点击波纹、目标字段高亮、逐字输入回显并同步 `cur_frm.set_value`、`1x/2x` 倍速、暂停、手动输入自动礼貌让位接管，并在提交按钮旁强制琥珀色悬停等待人工确认。
+- **前端动态画布虚拟鼠标同步体验**：新增 [GhostCursorOverlay.tsx](../agent_web/src/components/GhostCursorOverlay.tsx) 并在 [UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx)、[FloatingDrawerView.tsx](../agent_web/src/components/FloatingDrawerView.tsx)、[QuotationArtifactCard.tsx](../agent_web/src/components/QuotationArtifactCard.tsx)、[OrdersWorkbenchPanel.tsx](../agent_web/src/components/OrdersWorkbenchPanel.tsx) 与 [AlertCenterPanel.tsx](../agent_web/src/components/AlertCenterPanel.tsx) 注入 `data-agent-field` 精确锚点与「虚拟鼠标演示：开/关」开关，独立 `8096` 端口即可直接实时看到虚拟鼠标逐步定位填表与停在提交前的完整效果。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all` 退出码 0（`v2-Batch 1、2、3` 全绿，含 `node --check agent_ghost_cursor.js`、[test_v2_batch3.py](../agent_service/tests/test_v2_batch3.py) 及 `npm run build` 0 报错）。
+  - 全量回归通过：v1.0 `Batch 1–6` 全绿、`compileall`、74/74 既有 Python 单测、6/6 Node i18n 单测、`git diff --check`。
+- **分支与下一步**：v2-Batch 3 已提交至本地 `feat/agent-erp-v2`，待用户确认推送后进入 **v2-Batch 4（L2 未命中动态规划器：意图记忆 + 澄清追问 + “不对重分析” + 个人随时存快捷指令）**。
 
 ### 2026-12-15 AI-Native ERP v2.0 Batch 2（全站统一现代 UI 换肤 + ERPNext 左侧下栏直嵌 AI 中枢 + 常驻悬浮助手与真实 Session 鉴权）完成验收
 

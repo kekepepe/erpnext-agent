@@ -66,6 +66,13 @@ export const FloatingDrawerView: React.FC<FloatingDrawerViewProps> = ({
         },
       ]);
       if (res.previewDoc) onPreviewDoc(res.previewDoc);
+      if (res.visualPlan && res.visualPlan.steps.length > 0) {
+        try {
+          window.parent?.postMessage({ type: "erp:run_visual_plan", plan: res.visualPlan }, window.location.origin);
+        } catch {
+          // Ignore standalone mode without ERPNext parent
+        }
+      }
     } catch (err) {
       setMessages((prev) => [
         ...prev,

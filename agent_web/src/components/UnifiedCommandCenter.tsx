@@ -9,11 +9,13 @@ import type {
   QuotationRecordSummary,
   UnmatchedInquiryItem,
   V2WorkflowInfo,
+  VisualActionPlan,
 } from "../types/api";
 import { AlertCenterPanel } from "./AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./ApprovalGovernancePanel";
 import { RichTextWithDocLinks } from "./DocLink";
 import { FulfillmentBackorderPanel } from "./FulfillmentBackorderPanel";
+import { GhostCursorOverlay } from "./GhostCursorOverlay";
 import { ModelCenterPanel } from "./ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./OrdersWorkbenchPanel";
 import { QuotationArtifactCard } from "./QuotationArtifactCard";
@@ -115,6 +117,8 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [wideCanvas, setWideCanvas] = useState(false);
+  const [ghostEnabled, setGhostEnabled] = useState(true);
+  const [activeVisualPlan, setActiveVisualPlan] = useState<VisualActionPlan | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [canvasTabs, setCanvasTabs] = useState<CanvasTabEntry[]>([
@@ -179,6 +183,10 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
 
       if (res.canvas && res.canvas.widget && res.canvas.widget !== "keep") {
         openCanvas(res.canvas.widget, res.canvas.title || res.workflowName, res.canvas.props || {});
+      }
+
+      if (ghostEnabled && res.visualPlan && res.visualPlan.steps.length > 0) {
+        setActiveVisualPlan(res.visualPlan);
       }
 
       await onRefreshGlobal();
@@ -333,6 +341,15 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
             </button>
           ))}
           <div style={{ flex: 1 }} />
+          <button
+            type="button"
+            className={`btn ${ghostEnabled ? "primary" : ""}`}
+            style={{ padding: "4px 10px", fontSize: 12 }}
+            onClick={() => setGhostEnabled((v) => !v)}
+            title="开启后，助手每次操作均会用独立虚拟鼠标逐步定位并展示填表过程（绝不影响您的真实鼠标）"
+          >
+            {ghostEnabled ? "虚拟鼠标演示：开" : "虚拟鼠标演示：关"}
+          </button>
           {!wideCanvas && (
             <button type="button" className="btn" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setWideCanvas(true)}>
               宽屏专注画布
@@ -438,6 +455,7 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
           )}
         </div>
       </section>
+      <GhostCursorOverlay plan={activeVisualPlan} onDismiss={() => setActiveVisualPlan(null)} />
     </main>
   );
 };

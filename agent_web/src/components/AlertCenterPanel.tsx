@@ -181,7 +181,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
 
   return (
     <main className="workspace-single" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="panel" style={{ padding: 18 }}>
+      <div className="panel" style={{ padding: 18 }} data-agent-field="alert-center-header">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 18 }}>主动预警提醒中心（热销低库存预警 + 加急/超时订单提醒）</h2>
@@ -201,6 +201,7 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
 
         {/* KPI summary row */}
         <div
+          data-agent-field="alert-kpi-row"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",

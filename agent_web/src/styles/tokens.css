@@ -824,6 +824,100 @@ body,
   background: #ffffff;
 }
 
+/* --- v2-Batch 3: Independent Non-Blocking Ghost Cursor inside agent_web --- */
+.web-ghost-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.web-ghost-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  filter: drop-shadow(0 6px 14px rgba(29, 78, 216, 0.35));
+}
+
+.web-ghost-bubble {
+  margin-left: 20px;
+  margin-top: -6px;
+  max-width: 320px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(147, 197, 253, 0.5);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.26);
+}
+
+.web-ghost-ripple {
+  position: fixed;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  margin-top: -14px;
+  border-radius: 999px;
+  border: 2px solid var(--brand);
+  pointer-events: none;
+  animation: webGhostPulse 0.55s ease-out forwards;
+}
+
+@keyframes webGhostPulse {
+  0% { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+.web-agent-target-hl {
+  outline: 2px solid var(--brand) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(29, 78, 216, 0.16) !important;
+}
+
+.web-agent-confirm-hl {
+  outline: 2px solid var(--warn) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(217, 119, 6, 0.22) !important;
+}
+
+.web-ghost-hud {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9850;
+  background: #0f172a;
+  color: #ffffff;
+  padding: 7px 14px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+}
+
+.web-ghost-hud button {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  border-radius: 99px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.web-ghost-hud button:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
 @media (max-width: 1180px) {
   .workspace-split {
     grid-template-columns: 1fr;

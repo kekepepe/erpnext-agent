@@ -595,6 +595,25 @@ export interface V2CanvasInstruction {
   props: Record<string, unknown>;
 }
 
+export interface VisualActionStep {
+  stepNo: number;
+  action: "navigate" | "focus_and_type" | "fill_child_row" | "api_notice" | "await_confirm" | string;
+  label: string;
+  erpRoute?: string[];
+  erpField?: string;
+  webSelector?: string;
+  value?: string;
+  riskLevel: "read" | "write_draft" | "confirm_gate" | string;
+}
+
+export interface VisualActionPlan {
+  planId: string;
+  workflowId: string;
+  title: string;
+  requiresFinalConfirm: boolean;
+  steps: VisualActionStep[];
+}
+
 export interface V2DispatchResponse {
   workflowId: string;
   workflowName: string;
@@ -605,6 +624,7 @@ export interface V2DispatchResponse {
   previewDoc?: DocLinkRef;
   suggestedWorkflows?: V2WorkflowInfo[];
   canvas: V2CanvasInstruction;
+  visualPlan?: VisualActionPlan;
   data: Record<string, unknown>;
 }
 
