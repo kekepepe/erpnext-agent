@@ -251,3 +251,109 @@ export interface AuditLogRecord {
   detail: Record<string, unknown>;
   createdAt: string;
 }
+
+export interface OrderPartnerOption {
+  id: string;
+  label: string;
+  priceList?: string;
+  leadDays?: number;
+}
+
+export interface OrderLine {
+  lineNo: number;
+  productId: string;
+  productName: string;
+  englishName: string;
+  bilingualName: string;
+  specification: string;
+  model: string;
+  uom: string;
+  stockUom?: string;
+  conversionFactor?: string;
+  quantity: string;
+  shippedQty: string;
+  remainingQty: string;
+  rate: string;
+  amount: string;
+  priceSource?: string;
+  belowMinimumSale?: boolean;
+  aboveCostWarning?: boolean;
+  stockQty?: string;
+  stockShortage?: boolean;
+  rawText?: string;
+  englishRequirement?: string;
+  remark?: string;
+}
+
+export interface OrderDoc {
+  id: string;
+  orderType: "sales_order" | "purchase_order";
+  revision: number;
+  companyId: string;
+  partnerId: string;
+  partnerName: string;
+  priceList: string;
+  externalPoNo: string;
+  transactionDate: string;
+  deliveryDate: string;
+  currency: string;
+  urgency: string;
+  remarks: string;
+  grandTotal: string;
+  status: string;
+  approvalMode?: number;
+  createdBy: string;
+  submittedBy?: string;
+  confirmedBy?: string;
+  rejectReason?: string;
+  lines: OrderLine[];
+}
+
+export interface OrderResult {
+  recordId: string;
+  orderType: "sales_order" | "purchase_order";
+  erpOrderId: string;
+  erpMode: string;
+  parseMode: string;
+  profileId: string;
+  suggestedProfile: { headerRowHint: number; columnMap: Record<string, string> } | null;
+  sourceFilename: string;
+  sourceAttachmentUrl: string;
+  approvalMode: number;
+  approvalModeLabel: string;
+  requireManagerApproval: boolean;
+  stage: string;
+  humanDiff: HumanDiffItem[];
+  advisory: ApprovalAdvisory;
+  decisionOptions: DecisionOption[];
+  submittedBy: string;
+  confirmedBy: string;
+  rejectReason: string;
+  amendmentHistory: { revision: number; operator: string; reason: string; at: string }[];
+  unmatchedItems: UnmatchedInquiryItem[];
+  assistantReply: string;
+  order: OrderDoc;
+  exportUrl: string;
+  exportPdfUrl: string;
+}
+
+export interface OrderSummary {
+  id: string;
+  orderType: "sales_order" | "purchase_order";
+  erpOrderId: string;
+  partnerId: string;
+  partnerName: string;
+  externalPoNo: string;
+  status: string;
+  parseMode: string;
+  payload: OrderDoc;
+}
+
+export interface AmendmentPreview {
+  orderId: string;
+  canApply: boolean;
+  added: { productId: string; quantity: string; uom: string; rate: string }[];
+  modified: { productId: string; bilingualName: string; oldQty: string; newQty: string; shippedQty: string; oldRate: string; newRate: string }[];
+  removed: { productId: string; bilingualName: string; oldQty: string; shippedQty: string; uom: string }[];
+  blocked: { productId: string; bilingualName: string; code: string; message: string }[];
+}

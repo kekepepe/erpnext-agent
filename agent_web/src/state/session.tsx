@@ -4,6 +4,8 @@ import type { ActorIdentity } from "../api/client";
 export const DEMO_ACTORS: ActorIdentity[] = [
   { operator: "sales_clerk_01", role: "sales_clerk", label: "销售经办 (sales_clerk_01)" },
   { operator: "sales_mgr_01", role: "sales_manager", label: "销售经理 (sales_mgr_01)" },
+  { operator: "purch_clerk_01", role: "purchase_clerk", label: "采购经办 (purch_clerk_01)" },
+  { operator: "purch_mgr_01", role: "purchase_manager", label: "采购经理 (purch_mgr_01)" },
   { operator: "wh_clerk_01", role: "warehouse_clerk", label: "库存经办 (wh_clerk_01)" },
 ];
 

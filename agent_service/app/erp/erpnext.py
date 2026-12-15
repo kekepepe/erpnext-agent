@@ -169,3 +169,61 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         raise ErpAdapterError(501, "LIVE_QUICK_SKU_PENDING", "实站 ERPNext 快捷建品需先经管理员开通商品创建接口。")
+
+    def get_order_options(self, *, operator: str, role: str, order_type: str) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def create_order_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_type: str,
+        idempotency_key: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def update_order_draft(self, *, operator: str, role: str, order_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def get_order(self, *, operator: str, role: str, order_id: str) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def submit_order_for_manager(self, *, operator: str, role: str, order_id: str, submit_note: str = "") -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def reject_order_to_draft(self, *, operator: str, role: str, order_id: str, reason: str = "") -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def confirm_order(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        require_manager_approval: bool = True,
+        confirm_note: str = "",
+    ) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def set_order_line_shipped_qty(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        shipped_by_product: dict[str, str],
+    ) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")
+
+    def apply_order_amendment(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        new_lines: list[dict[str, Any]],
+        reason: str = "",
+    ) -> dict[str, Any]:
+        raise ErpAdapterError(501, "LIVE_ORDER_ADAPTER_PENDING", "实站 ERPNext 订单 L3 路由待实站联调接入。")

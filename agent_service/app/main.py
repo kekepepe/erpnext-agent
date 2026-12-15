@@ -20,6 +20,16 @@ from .llm.gateway import BYOKGateway, LLMGatewayError
 from .llm.presets import PROVIDER_PRESETS, SUPPORTED_PROTOCOLS, SUPPORTED_PROVIDER_TYPES
 from .security import SecretVault, mask_api_key
 from .storage import AgentStore
+from .workflows.order_flow import (
+    apply_order_amendment_flow,
+    confirm_order_flow,
+    create_order_flow,
+    get_order_detail_flow,
+    preview_order_amendment,
+    reject_order_flow,
+    submit_order_flow,
+    update_order_draft_flow,
+)
 from .workflows.quotation_flow import (
     apply_decision_option_flow,
     confirm_quotation_mode1_flow,
@@ -132,6 +142,58 @@ class PriceQuoteLookupRequest(BaseModel):
     quantity: str = "1"
     uom: str | None = None
     proposedRate: str | None = None
+
+
+class OrderProfileUpsertRequest(BaseModel):
+    id: str | None = None
+    customerId: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1, max_length=100)
+    fileTypes: list[str] = Field(default_factory=lambda: ["xlsx", "csv", "pdf", "txt"])
+    headerRowHint: int = 0
+    columnMap: dict[str, str]
+    defaultCurrency: str = "CNY"
+    defaultLanguage: str = "en"
+    notes: str = ""
+
+
+class ChatOrderRequest(BaseModel):
+    orderType: str = Field(default="sales_order")
+    message: str = Field(..., min_length=1, max_length=8000)
+    partnerId: str | None = None
+    externalPoNo: str = ""
+    approvalMode: int = Field(default=0, ge=0, le=3)
+
+
+class OrderLineEditItem(BaseModel):
+    productId: str = Field(..., min_length=1)
+    quantity: str = Field(..., min_length=1)
+    uom: str = ""
+    rate: str | None = None
+    priceSource: str = ""
+    rawText: str = ""
+    englishRequirement: str = ""
+    remark: str = ""
+
+
+class OrderUpdateRequest(BaseModel):
+    revision: int | None = None
+    partnerId: str | None = None
+    externalPoNo: str | None = None
+    transactionDate: str | None = None
+    deliveryDate: str | None = None
+    urgency: str | None = None
+    remarks: str | None = None
+    approvalMode: int | None = None
+    lines: list[OrderLineEditItem] = Field(..., min_length=1, max_length=100)
+
+
+class OrderAmendmentRequest(BaseModel):
+    reason: str = ""
+    lines: list[OrderLineEditItem] = Field(..., min_length=1, max_length=100)
+
+
+class OrderShippedQtyRequest(BaseModel):
+    shippedByProduct: dict[str, str]
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -726,6 +788,321 @@ def create_app(
     @app.get("/api/v1/audit-logs")
     def list_audit_logs() -> dict[str, Any]:
         return {"data": {"logs": store.list_audit_logs(limit=40)}}
+
+    # --- Batch 3: Customer Order Profiles, Bilingual Sales Orders, Purchase Orders & Amendment Diff ---
+
+    @app.get("/api/v1/erp/order-options")
+    def get_order_options(
+        orderType: str = "sales_order",
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = erp.get_order_options(operator=operator, role=role, order_type=orderType)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/order-profiles")
+    def list_order_profiles(customerId: str | None = None) -> dict[str, Any]:
+        return {"data": {"profiles": store.list_order_profiles(customer_id=customerId)}}
+
+    @app.post("/api/v1/order-profiles")
+    def upsert_order_profile(
+        req: OrderProfileUpsertRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        prof_id = (req.id or f"prof-{uuid.uuid4().hex[:8]}").strip()
+        saved = store.upsert_order_profile({**req.model_dump(), "id": prof_id}, operator=operator)
+        store.record_audit(
+            operator=operator,
+            role=role,
+            action="upsert_order_profile",
+            target_type="OrderProfile",
+            target_id=prof_id,
+            status="OK",
+            detail={"customerId": req.customerId, "name": req.name},
+        )
+        return {"data": saved}
+
+    @app.delete("/api/v1/order-profiles/{profile_id}")
+    def delete_order_profile(profile_id: str) -> dict[str, Any]:
+        if not store.delete_order_profile(profile_id):
+            raise HTTPException(status_code=404, detail="找不到该客户来单模板。")
+        return {"data": {"deleted": True, "id": profile_id}}
+
+    @app.post("/api/v1/orders/chat")
+    def create_order_from_chat(
+        req: ChatOrderRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        idem = (idempotency_key or f"ord-{uuid.uuid4().hex[:12]}").strip()
+        mode_arg = None if req.approvalMode == 0 else req.approvalMode
+        try:
+            data = create_order_flow(
+                order_type=req.orderType,
+                message=req.message,
+                operator=operator,
+                role=role,
+                idempotency_key=idem,
+                erp=erp,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+                export_dir=cfg.export_dir,
+                attachments_dir=cfg.data_dir / "attachments",
+                partner_id_override=req.partnerId,
+                requested_approval_mode=mode_arg,
+                external_po_no_override=req.externalPoNo,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/upload")
+    async def create_order_from_upload(
+        file: UploadFile = File(...),
+        orderType: str = Form(default="sales_order"),
+        message: str = Form(default=""),
+        partnerId: str | None = Form(default=None),
+        externalPoNo: str = Form(default=""),
+        approvalMode: int = Form(default=0),
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        idem = (idempotency_key or f"ord-file-{uuid.uuid4().hex[:12]}").strip()
+        raw_bytes = await file.read()
+        if len(raw_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail={"code": "FILE_TOO_LARGE", "message": "来单文件不得超过 15MB。"})
+        mode_arg = None if approvalMode == 0 else approvalMode
+        try:
+            data = create_order_flow(
+                order_type=orderType,
+                message=message,
+                operator=operator,
+                role=role,
+                idempotency_key=idem,
+                erp=erp,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+                export_dir=cfg.export_dir,
+                attachments_dir=cfg.data_dir / "attachments",
+                partner_id_override=partnerId or None,
+                requested_approval_mode=mode_arg,
+                external_po_no_override=externalPoNo,
+                file_name=file.filename or "customer_po.txt",
+                file_bytes=raw_bytes,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/orders")
+    def list_orders(orderType: str | None = None) -> dict[str, Any]:
+        return {"data": {"orders": store.list_order_records(order_type=orderType, limit=50)}}
+
+    @app.get("/api/v1/orders/{order_id}")
+    def get_order_detail(order_id: str) -> dict[str, Any]:
+        try:
+            data = get_order_detail_flow(order_id=order_id, erp=erp, store=store)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.put("/api/v1/orders/{order_id}")
+    def update_order(
+        order_id: str,
+        req: OrderUpdateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = update_order_draft_flow(
+                order_id=order_id,
+                payload=req.model_dump(exclude_none=True),
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/submit")
+    def submit_order(
+        order_id: str,
+        req: SubmitQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = submit_order_flow(
+                order_id=order_id,
+                submit_note=req.submitNote,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/reject")
+    def reject_order(
+        order_id: str,
+        req: RejectQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = reject_order_flow(
+                order_id=order_id,
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/confirm")
+    def confirm_order(
+        order_id: str,
+        req: ConfirmQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = confirm_order_flow(
+                order_id=order_id,
+                confirm_note=req.confirmNote,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+                require_submitted_stage=req.requireSubmittedStage,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/shipped-qty")
+    def record_order_shipped_qty(
+        order_id: str,
+        req: OrderShippedQtyRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        existing = store.get_order_record(order_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到订单记录。"})
+        try:
+            updated_doc = erp.set_order_line_shipped_qty(
+                operator=operator,
+                role=role,
+                order_id=existing["erpOrderId"],
+                shipped_by_product=req.shippedByProduct,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        store.save_order_record({**existing, "payload": updated_doc})
+        return {"data": get_order_detail_flow(order_id=existing["erpOrderId"], erp=erp, store=store)}
+
+    @app.post("/api/v1/orders/{order_id}/amend/preview")
+    def preview_amendment(order_id: str, req: OrderAmendmentRequest) -> dict[str, Any]:
+        try:
+            data = preview_order_amendment(
+                order_id=order_id,
+                proposed_lines=[ln.model_dump() for ln in req.lines],
+                erp=erp,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/orders/{order_id}/amend/apply")
+    def apply_amendment(
+        order_id: str,
+        req: OrderAmendmentRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = apply_order_amendment_flow(
+                order_id=order_id,
+                proposed_lines=[ln.model_dump() for ln in req.lines],
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/orders/{order_id}/export.xlsx")
+    def download_order_xlsx(order_id: str):
+        rec = store.get_order_record(order_id)
+        if not rec or not rec.get("exportXlsxPath"):
+            raise HTTPException(status_code=404, detail="订单 Excel 模板文件不存在。")
+        path = Path(rec["exportXlsxPath"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="订单 Excel 模板文件不存在。")
+        return FileResponse(
+            path=str(path),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename=f"{rec['erpOrderId']}.xlsx",
+        )
+
+    @app.get("/api/v1/orders/{order_id}/export.pdf")
+    def download_order_pdf(order_id: str):
+        rec = store.get_order_record(order_id)
+        if not rec or not rec.get("exportPdfPath"):
+            raise HTTPException(status_code=404, detail="订单 PDF 文件不存在。")
+        path = Path(rec["exportPdfPath"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="订单 PDF 文件不存在。")
+        return FileResponse(
+            path=str(path),
+            media_type="application/pdf",
+            filename=f"{rec['erpOrderId']}.pdf",
+        )
+
+    @app.get("/api/v1/orders/{order_id}/source-attachment")
+    def download_order_source_attachment(order_id: str):
+        rec = store.get_order_record(order_id)
+        if not rec or not rec.get("sourceAttachmentPath"):
+            raise HTTPException(status_code=404, detail="该订单未绑定客户原始来单附件。")
+        path = Path(rec["sourceAttachmentPath"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="原始来单附件不存在。")
+        return FileResponse(path=str(path), filename=rec.get("sourceFilename") or path.name)
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():

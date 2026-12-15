@@ -116,6 +116,67 @@ class AgentStore:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS customer_order_profiles (
+                    id TEXT PRIMARY KEY,
+                    customer_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    file_types_json TEXT NOT NULL DEFAULT '["xlsx","csv","pdf","txt"]',
+                    header_row_hint INTEGER NOT NULL DEFAULT 0,
+                    column_map_json TEXT NOT NULL,
+                    default_currency TEXT NOT NULL DEFAULT 'CNY',
+                    default_language TEXT NOT NULL DEFAULT 'en',
+                    notes TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_order_records (
+                    id TEXT PRIMARY KEY,
+                    order_type TEXT NOT NULL,
+                    erp_order_id TEXT NOT NULL,
+                    partner_id TEXT NOT NULL,
+                    partner_name TEXT NOT NULL,
+                    external_po_no TEXT NOT NULL DEFAULT '',
+                    currency TEXT NOT NULL DEFAULT 'CNY',
+                    approval_mode INTEGER NOT NULL DEFAULT 2,
+                    status TEXT NOT NULL,
+                    parse_mode TEXT NOT NULL DEFAULT 'rule_fallback',
+                    profile_id TEXT NOT NULL DEFAULT '',
+                    source_filename TEXT NOT NULL DEFAULT '',
+                    source_attachment_path TEXT NOT NULL DEFAULT '',
+                    source_message TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    export_xlsx_path TEXT NOT NULL DEFAULT '',
+                    export_pdf_path TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL,
+                    submitted_by TEXT NOT NULL DEFAULT '',
+                    confirmed_by TEXT NOT NULL DEFAULT '',
+                    confirmed_at TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_order_approval_packages (
+                    order_id TEXT PRIMARY KEY,
+                    order_type TEXT NOT NULL,
+                    approval_mode INTEGER NOT NULL DEFAULT 2,
+                    require_manager_approval INTEGER NOT NULL DEFAULT 1,
+                    stage TEXT NOT NULL DEFAULT 'draft',
+                    ai_original_json TEXT NOT NULL,
+                    human_diff_json TEXT NOT NULL DEFAULT '[]',
+                    advisory_json TEXT NOT NULL DEFAULT '{}',
+                    decision_options_json TEXT NOT NULL DEFAULT '[]',
+                    selected_option_id TEXT NOT NULL DEFAULT '',
+                    submitted_by TEXT NOT NULL DEFAULT '',
+                    submitted_at TEXT NOT NULL DEFAULT '',
+                    confirmed_by TEXT NOT NULL DEFAULT '',
+                    confirmed_at TEXT NOT NULL DEFAULT '',
+                    reject_reason TEXT NOT NULL DEFAULT '',
+                    amendment_history_json TEXT NOT NULL DEFAULT '[]',
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -631,3 +692,240 @@ class AgentStore:
             }
             for r in rows
         ]
+
+    # --- Customer Order Profiles (Multi-Format PO Parsing) ---
+
+    def upsert_order_profile(self, profile: dict[str, Any], operator: str = "") -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM customer_order_profiles WHERE id = ?", (profile["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO customer_order_profiles (
+                    id, customer_id, name, file_types_json, header_row_hint,
+                    column_map_json, default_currency, default_language, notes,
+                    updated_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    profile["id"],
+                    profile["customerId"],
+                    profile["name"],
+                    json.dumps(profile.get("fileTypes", ["xlsx", "csv", "pdf", "txt"]), ensure_ascii=False),
+                    int(profile.get("headerRowHint", 0)),
+                    json.dumps(profile.get("columnMap", {}), ensure_ascii=False),
+                    profile.get("defaultCurrency", "CNY"),
+                    profile.get("defaultLanguage", "en"),
+                    profile.get("notes", ""),
+                    operator,
+                    created_at,
+                    now,
+                ),
+            )
+        return self.get_order_profile(profile["id"])  # type: ignore[return-value]
+
+    def get_order_profile(self, profile_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM customer_order_profiles WHERE id = ? LIMIT 1", (profile_id,)
+            ).fetchone()
+        return self._profile_row_to_dict(row) if row else None
+
+    def list_order_profiles(self, customer_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if customer_id:
+                rows = conn.execute(
+                    "SELECT * FROM customer_order_profiles WHERE customer_id = ? ORDER BY updated_at DESC",
+                    (customer_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM customer_order_profiles ORDER BY updated_at DESC"
+                ).fetchall()
+        return [self._profile_row_to_dict(r) for r in rows]
+
+    def delete_order_profile(self, profile_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM customer_order_profiles WHERE id = ?", (profile_id,))
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _profile_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "customerId": row["customer_id"],
+            "name": row["name"],
+            "fileTypes": json.loads(row["file_types_json"]),
+            "headerRowHint": int(row["header_row_hint"]),
+            "columnMap": json.loads(row["column_map_json"]),
+            "defaultCurrency": row["default_currency"],
+            "defaultLanguage": row["default_language"],
+            "notes": row["notes"],
+            "updatedBy": row["updated_by"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    # --- Sales Orders & Purchase Orders ---
+
+    def save_order_record(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM agent_order_records WHERE id = ?", (rec["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_order_records (
+                    id, order_type, erp_order_id, partner_id, partner_name, external_po_no,
+                    currency, approval_mode, status, parse_mode, profile_id,
+                    source_filename, source_attachment_path, source_message, payload_json,
+                    export_xlsx_path, export_pdf_path, created_by, submitted_by,
+                    confirmed_by, confirmed_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["orderType"],
+                    rec["erpOrderId"],
+                    rec["partnerId"],
+                    rec["partnerName"],
+                    rec.get("externalPoNo", ""),
+                    rec.get("currency", "CNY"),
+                    int(rec.get("approvalMode", 2)),
+                    rec["status"],
+                    rec.get("parseMode", "rule_fallback"),
+                    rec.get("profileId", ""),
+                    rec.get("sourceFilename", ""),
+                    rec.get("sourceAttachmentPath", ""),
+                    rec.get("sourceMessage", ""),
+                    json.dumps(rec["payload"], ensure_ascii=False),
+                    rec.get("exportXlsxPath", ""),
+                    rec.get("exportPdfPath", ""),
+                    rec["createdBy"],
+                    rec.get("submittedBy", ""),
+                    rec.get("confirmedBy", ""),
+                    rec.get("confirmedAt", ""),
+                    created_at,
+                    now,
+                ),
+            )
+        return self.get_order_record(rec["id"])  # type: ignore[return-value]
+
+    def get_order_record(self, order_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_order_records WHERE id = ? OR erp_order_id = ? LIMIT 1",
+                (order_id, order_id),
+            ).fetchone()
+        return self._order_row_to_dict(row) if row else None
+
+    def list_order_records(self, order_type: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if order_type:
+                rows = conn.execute(
+                    "SELECT * FROM agent_order_records WHERE order_type = ? ORDER BY updated_at DESC LIMIT ?",
+                    (order_type, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_order_records ORDER BY updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return [self._order_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _order_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "orderType": row["order_type"],
+            "erpOrderId": row["erp_order_id"],
+            "partnerId": row["partner_id"],
+            "partnerName": row["partner_name"],
+            "externalPoNo": row["external_po_no"],
+            "currency": row["currency"],
+            "approvalMode": int(row["approval_mode"]),
+            "status": row["status"],
+            "parseMode": row["parse_mode"],
+            "profileId": row["profile_id"],
+            "sourceFilename": row["source_filename"],
+            "sourceAttachmentPath": row["source_attachment_path"],
+            "sourceMessage": row["source_message"],
+            "payload": json.loads(row["payload_json"]),
+            "exportXlsxPath": row["export_xlsx_path"],
+            "exportPdfPath": row["export_pdf_path"],
+            "createdBy": row["created_by"],
+            "submittedBy": row["submitted_by"],
+            "confirmedBy": row["confirmed_by"],
+            "confirmedAt": row["confirmed_at"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_order_approval_package(self, pkg: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_order_approval_packages (
+                    order_id, order_type, approval_mode, require_manager_approval, stage,
+                    ai_original_json, human_diff_json, advisory_json, decision_options_json,
+                    selected_option_id, submitted_by, submitted_at, confirmed_by, confirmed_at,
+                    reject_reason, amendment_history_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pkg["orderId"],
+                    pkg["orderType"],
+                    int(pkg.get("approvalMode", 2)),
+                    1 if pkg.get("requireManagerApproval", True) else 0,
+                    pkg.get("stage", "draft"),
+                    json.dumps(pkg.get("aiOriginal", {}), ensure_ascii=False),
+                    json.dumps(pkg.get("humanDiff", []), ensure_ascii=False),
+                    json.dumps(pkg.get("advisory", {}), ensure_ascii=False),
+                    json.dumps(pkg.get("decisionOptions", []), ensure_ascii=False),
+                    pkg.get("selectedOptionId", ""),
+                    pkg.get("submittedBy", ""),
+                    pkg.get("submittedAt", ""),
+                    pkg.get("confirmedBy", ""),
+                    pkg.get("confirmedAt", ""),
+                    pkg.get("rejectReason", ""),
+                    json.dumps(pkg.get("amendmentHistory", []), ensure_ascii=False),
+                    now,
+                ),
+            )
+        return self.get_order_approval_package(pkg["orderId"])  # type: ignore[return-value]
+
+    def get_order_approval_package(self, order_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_order_approval_packages WHERE order_id = ? LIMIT 1",
+                (order_id,),
+            ).fetchone()
+        return self._order_pkg_row_to_dict(row) if row else None
+
+    @staticmethod
+    def _order_pkg_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "orderId": row["order_id"],
+            "orderType": row["order_type"],
+            "approvalMode": int(row["approval_mode"]),
+            "requireManagerApproval": bool(row["require_manager_approval"]),
+            "stage": row["stage"],
+            "aiOriginal": json.loads(row["ai_original_json"]),
+            "humanDiff": json.loads(row["human_diff_json"]),
+            "advisory": json.loads(row["advisory_json"]),
+            "decisionOptions": json.loads(row["decision_options_json"]),
+            "selectedOptionId": row["selected_option_id"],
+            "submittedBy": row["submitted_by"],
+            "submittedAt": row["submitted_at"],
+            "confirmedBy": row["confirmed_by"],
+            "confirmedAt": row["confirmed_at"],
+            "rejectReason": row["reject_reason"],
+            "amendmentHistory": json.loads(row["amendment_history_json"]),
+            "updatedAt": row["updated_at"],
+        }

@@ -127,3 +127,93 @@ class ErpAdapter(ABC):
             require_manager_approval=True,
             confirm_note=confirm_note,
         )
+
+    # --- Batch 3: Sales Orders & Purchase Orders ---
+
+    @abstractmethod
+    def get_order_options(self, *, operator: str, role: str, order_type: str) -> dict[str, Any]:
+        """Return companies, partners (customers or suppliers), and products for SO or PO."""
+
+    @abstractmethod
+    def create_order_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_type: str,
+        idempotency_key: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Create a Sales Order or Purchase Order draft with bilingual names and pricing/cost checks."""
+
+    @abstractmethod
+    def update_order_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Manually edit an editable Sales Order or Purchase Order draft."""
+
+    @abstractmethod
+    def get_order(self, *, operator: str, role: str, order_id: str) -> dict[str, Any]:
+        """Fetch an existing Sales Order or Purchase Order."""
+
+    @abstractmethod
+    def submit_order_for_manager(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        submit_note: str = "",
+    ) -> dict[str, Any]:
+        """Stage 1: Operator submits SO/PO draft to manager (locks draft)."""
+
+    @abstractmethod
+    def reject_order_to_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Manager returns pending_manager SO/PO back to draft."""
+
+    @abstractmethod
+    def confirm_order(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        require_manager_approval: bool = True,
+        confirm_note: str = "",
+    ) -> dict[str, Any]:
+        """Confirm SO/PO (2-stage or single-person self-confirm per policy)."""
+
+    @abstractmethod
+    def set_order_line_shipped_qty(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        shipped_by_product: dict[str, str],
+    ) -> dict[str, Any]:
+        """Record shipped quantities per product on a Sales Order (prepares Batch 4 & enforces Amendment locks)."""
+
+    @abstractmethod
+    def apply_order_amendment(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        new_lines: list[dict[str, Any]],
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Apply a validated customer amendment to a Sales Order, strictly refusing qty < shippedQty or deleting shipped rows."""

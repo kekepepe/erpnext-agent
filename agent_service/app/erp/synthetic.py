@@ -13,12 +13,16 @@ from .port import ErpAdapter, ErpAdapterError
 ROLE_ALIASES = {
     "sales_clerk": "R1销售经办",
     "sales_manager": "R1销售经理",
+    "purchase_clerk": "R1采购经办",
+    "purchase_manager": "R1采购经理",
     "warehouse_clerk": "R1库存经办",
     "director": "R1业务负责人",
     "system_manager": "System Manager",
 }
 ALLOWED_QUOTATION_CREATOR_ROLES = {"R1销售经办", "R1销售经理", "System Manager"}
 ALLOWED_QUOTATION_APPROVER_ROLES = {"R1销售经理", "R1业务负责人", "System Manager"}
+ALLOWED_PO_CREATOR_ROLES = {"R1采购经办", "R1采购经理", "R1销售经办", "System Manager"}
+ALLOWED_PO_APPROVER_ROLES = {"R1采购经理", "R1销售经理", "R1业务负责人", "System Manager"}
 
 UOM_SYNONYMS = {
     "pcs": "件",
@@ -211,9 +215,34 @@ class SyntheticErpAdapter(ErpAdapter):
                     self._products.append(item)
                     existing_ids.add(item["id"])
 
+        self._suppliers = [
+            {
+                "id": "SUP-01",
+                "label": "温州恒固紧固件厂",
+                "aliases": ["恒固", "温州恒固", "紧固件厂", "SUP-01"],
+                "leadDays": 5,
+                "currency": "CNY",
+            },
+            {
+                "id": "SUP-02",
+                "label": "江苏精工工具制造厂",
+                "aliases": ["精工工具", "江苏精工", "工具厂", "SUP-02"],
+                "leadDays": 7,
+                "currency": "CNY",
+            },
+            {
+                "id": "SUP-TAOBAO",
+                "label": "淘宝/1688零星采购总户",
+                "aliases": ["淘宝", "1688", "零星采购", "Taobao"],
+                "leadDays": 3,
+                "currency": "CNY",
+            },
+        ]
         self._quotations: dict[str, dict[str, Any]] = {}
+        self._orders: dict[str, dict[str, Any]] = {}
         self._idempotency: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
         self._seq = 0
+        self._order_seq = 0
 
     def health(self) -> dict[str, Any]:
         return {
@@ -702,3 +731,418 @@ class SyntheticErpAdapter(ErpAdapter):
         }
         self._products.append(product)
         return dict(product)
+
+    # --- Batch 3: Sales Orders & Purchase Orders ---
+
+    def _order_roles(self, order_type: str) -> tuple[set[str], set[str]]:
+        if order_type == "purchase_order":
+            return ALLOWED_PO_CREATOR_ROLES, ALLOWED_PO_APPROVER_ROLES
+        return ALLOWED_QUOTATION_CREATOR_ROLES, ALLOWED_QUOTATION_APPROVER_ROLES
+
+    def get_order_options(self, *, operator: str, role: str, order_type: str) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        if order_type not in ("sales_order", "purchase_order"):
+            raise ErpAdapterError(400, "INVALID_ORDER_TYPE", "order_type 必须为 sales_order 或 purchase_order。")
+        base = self.get_quotation_options(operator=operator, role=role)
+        partners = base["customers"] if order_type == "sales_order" else list(self._suppliers)
+        return {
+            "orderType": order_type,
+            "companies": base["companies"],
+            "partners": partners,
+            "customers": base["customers"],
+            "suppliers": list(self._suppliers),
+            "products": base["products"],
+            "defaults": {
+                "companyId": base["defaults"]["companyId"],
+                "transactionDate": date.today().isoformat(),
+                "deliveryDate": (date.today() + timedelta(days=7)).isoformat(),
+            },
+        }
+
+    def _build_order_lines(
+        self,
+        order_type: str,
+        partner: dict[str, Any],
+        raw_lines: list[dict[str, Any]],
+        existing_shipped: dict[str, Decimal] | None = None,
+    ) -> tuple[list[dict[str, Any]], Decimal]:
+        lines: list[dict[str, Any]] = []
+        grand_total = Decimal("0.00")
+        shipped_map = existing_shipped or {}
+        for idx, item in enumerate(raw_lines):
+            product = next((p for p in self._products if p["id"] == item.get("productId")), None)
+            if not product:
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行商品不存在：{item.get('productId')}")
+            try:
+                qty_dec = Decimal(str(item["quantity"]))
+            except (InvalidOperation, KeyError, TypeError):
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行数量格式无效。") from None
+            if qty_dec <= 0:
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行数量须大于 0。")
+
+            eff_uom, conv_factor, uom_warning = self._resolve_uom(product, item.get("uom"))
+            if item.get("rate") is not None and str(item.get("rate")).strip() != "":
+                try:
+                    rate_dec = Decimal(str(item["rate"]))
+                except InvalidOperation:
+                    raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行单价格式无效。") from None
+                price_source = item.get("priceSource") or ("客户来单原价" if order_type == "sales_order" else "采购协议/手工单价")
+            else:
+                if order_type == "sales_order":
+                    pq = self.resolve_price_quote(
+                        operator="system",
+                        role="System Manager",
+                        company_id=self._companies[0]["id"],
+                        customer_id=partner["id"],
+                        product_id=product["id"],
+                        quantity=str(item["quantity"]),
+                        posting_date=date.today().isoformat(),
+                        uom=eff_uom,
+                    )
+                    rate_dec = Decimal(str(pq["selected"]["rate"]))
+                    price_source = pq["selected"]["sourceLabel"]
+                else:
+                    cost_base = Decimal(str(product.get("costPrice") or "1.00"))
+                    rate_dec = (cost_base * conv_factor).quantize(Decimal("0.01"))
+                    price_source = "参考采购成本价"
+
+            if rate_dec < 0:
+                raise ErpAdapterError(422, "VALIDATION_ERROR", f"第 {idx + 1} 行单价不能为负。")
+
+            stock_qty_needed = qty_dec * conv_factor
+            stock_available = Decimal(str(product["stockQty"]))
+            stock_uom_rate = (rate_dec / conv_factor) if conv_factor > 0 else rate_dec
+            min_dec = Decimal(str(product["minimumSale"]))
+            cost_dec = Decimal(str(product.get("costPrice", "0")))
+            amount_dec = (qty_dec * rate_dec).quantize(Decimal("0.01"))
+            grand_total += amount_dec
+
+            en_name = (product.get("englishName") or "").strip()
+            bilingual = f"{product['label']} / {en_name}" if en_name else product["label"]
+            shipped_val = Decimal(str(item.get("shippedQty") or shipped_map.get(product["id"], Decimal("0"))))
+            above_cost = order_type == "purchase_order" and cost_dec > 0 and stock_uom_rate > (cost_dec * Decimal("1.10"))
+
+            lines.append(
+                {
+                    "lineNo": idx + 1,
+                    "productId": product["id"],
+                    "productName": product["label"],
+                    "englishName": en_name,
+                    "bilingualName": bilingual,
+                    "specification": product["specification"],
+                    "model": product["model"],
+                    "uom": eff_uom,
+                    "stockUom": product["uom"],
+                    "conversionFactor": _fmt_qty(conv_factor),
+                    "stockQtyRequired": _fmt_qty(stock_qty_needed),
+                    "uomWarning": uom_warning or "",
+                    "quantity": _fmt_qty(qty_dec),
+                    "shippedQty": _fmt_qty(shipped_val),
+                    "remainingQty": _fmt_qty(max(Decimal("0"), qty_dec - shipped_val)),
+                    "rate": _fmt_dec(rate_dec),
+                    "stockUomRate": _fmt_dec(stock_uom_rate),
+                    "amount": _fmt_dec(amount_dec),
+                    "priceSource": price_source,
+                    "minimumSaleRate": product["minimumSale"],
+                    "costPrice": _fmt_dec(cost_dec),
+                    "belowMinimumSale": order_type == "sales_order" and min_dec > 0 and stock_uom_rate < min_dec,
+                    "aboveCostWarning": above_cost,
+                    "stockQty": product["stockQty"],
+                    "stockShortage": order_type == "sales_order" and stock_qty_needed > stock_available,
+                    "rawText": item.get("rawText", ""),
+                    "englishRequirement": item.get("englishRequirement", ""),
+                    "matchConfidence": item.get("matchConfidence", 1.0),
+                    "matchSource": item.get("matchSource", "manual"),
+                    "matchReason": item.get("matchReason", ""),
+                    "matchCandidates": item.get("matchCandidates", []),
+                    "needsReview": bool(item.get("needsReview", False)),
+                    "remark": item.get("remark", ""),
+                }
+            )
+        return lines, grand_total
+
+    def create_order_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_type: str,
+        idempotency_key: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        if order_type not in ("sales_order", "purchase_order"):
+            raise ErpAdapterError(400, "INVALID_ORDER_TYPE", "order_type 必须为 sales_order 或 purchase_order。")
+        creator_roles, _ = self._order_roles(order_type)
+        canonical_role = normalize_role(role)
+        if canonical_role not in creator_roles:
+            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权创建此类订单草稿。")
+        if not idempotency_key:
+            raise ErpAdapterError(400, "INVALID_IDEMPOTENCY_KEY", "缺少幂等标识 Idempotency-Key。")
+
+        digest = _canonical_digest({"orderType": order_type, **payload})
+        idem_slot = (f"{order_type}:{operator}", idempotency_key)
+        if idem_slot in self._idempotency:
+            prev_digest, prev_doc = self._idempotency[idem_slot]
+            if prev_digest != digest:
+                raise ErpAdapterError(409, "IDEMPOTENCY_CONFLICT", "相同幂等键被用于不同的订单内容。")
+            return dict(prev_doc)
+
+        partner_list = self._customers if order_type == "sales_order" else self._suppliers
+        partner = next((p for p in partner_list if p["id"] == payload.get("partnerId")), None)
+        if not partner:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", "请选择有效的客户或供应商。")
+        raw_lines = payload.get("lines") or []
+        if not raw_lines:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", "至少需要一行商品明细。")
+
+        lines, grand_total = self._build_order_lines(order_type, partner, raw_lines)
+        self._order_seq += 1
+        tx_date = payload.get("transactionDate") or date.today().isoformat()
+        delivery_date = payload.get("deliveryDate") or (date.today() + timedelta(days=7)).isoformat()
+        prefix = "SAL-ORD" if order_type == "sales_order" else "PUR-ORD"
+        oid = f"{prefix}-{tx_date.replace('-', '')}-{self._order_seq:04d}"
+
+        doc = {
+            "id": oid,
+            "orderType": order_type,
+            "revision": 1,
+            "companyId": payload.get("companyId") or self._companies[0]["id"],
+            "partnerId": partner["id"],
+            "partnerName": partner["label"],
+            "priceList": partner.get("priceList", "参考采购价"),
+            "externalPoNo": payload.get("externalPoNo") or "",
+            "transactionDate": tx_date,
+            "deliveryDate": delivery_date,
+            "currency": payload.get("currency") or partner.get("currency", "CNY"),
+            "urgency": payload.get("urgency") or "normal",
+            "remarks": payload.get("remarks") or "",
+            "grandTotal": _fmt_dec(grand_total),
+            "status": "draft",
+            "createdBy": operator,
+            "submittedBy": "",
+            "confirmedBy": "",
+            "confirmNote": "",
+            "rejectReason": "",
+            "lines": lines,
+        }
+        self._orders[oid] = doc
+        self._idempotency[idem_slot] = (digest, doc)
+        return dict(doc)
+
+    def update_order_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        creator_roles, _ = self._order_roles(doc["orderType"])
+        canonical_role = normalize_role(role)
+        if canonical_role not in creator_roles:
+            raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权编辑该订单。")
+        if doc["status"] != "draft":
+            raise ErpAdapterError(409, "DRAFT_LOCKED", "订单已提交审批或已确认，禁止直接编辑；如需修改请先退回或使用客户改单 Diff。")
+
+        expected_rev = payload.get("revision")
+        if expected_rev is not None and int(expected_rev) != int(doc.get("revision", 1)):
+            raise ErpAdapterError(409, "STALE_REVISION", "订单草稿已被更新，请刷新最新版本后重试。")
+
+        partner_list = self._customers if doc["orderType"] == "sales_order" else self._suppliers
+        partner_id = payload.get("partnerId") or doc["partnerId"]
+        partner = next((p for p in partner_list if p["id"] == partner_id), None)
+        if not partner:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", f"往来单位不存在：{partner_id}")
+
+        raw_lines = payload.get("lines")
+        if not isinstance(raw_lines, list) or not raw_lines:
+            raise ErpAdapterError(422, "VALIDATION_ERROR", "至少需要一行商品明细。")
+
+        shipped_map = {ln["productId"]: Decimal(str(ln.get("shippedQty") or "0")) for ln in doc["lines"]}
+        lines, grand_total = self._build_order_lines(doc["orderType"], partner, raw_lines, existing_shipped=shipped_map)
+        doc["partnerId"] = partner["id"]
+        doc["partnerName"] = partner["label"]
+        doc["priceList"] = partner.get("priceList", doc.get("priceList", ""))
+        if payload.get("externalPoNo") is not None:
+            doc["externalPoNo"] = payload["externalPoNo"]
+        if payload.get("transactionDate"):
+            doc["transactionDate"] = payload["transactionDate"]
+        if payload.get("deliveryDate") is not None:
+            doc["deliveryDate"] = payload["deliveryDate"]
+        if payload.get("urgency"):
+            doc["urgency"] = payload["urgency"]
+        if payload.get("remarks") is not None:
+            doc["remarks"] = payload["remarks"]
+        doc["lines"] = lines
+        doc["grandTotal"] = _fmt_dec(grand_total)
+        doc["revision"] = int(doc.get("revision", 1)) + 1
+        return dict(doc)
+
+    def get_order(self, *, operator: str, role: str, order_id: str) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        return dict(doc)
+
+    def submit_order_for_manager(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        submit_note: str = "",
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        creator_roles, _ = self._order_roles(doc["orderType"])
+        if normalize_role(role) not in creator_roles:
+            raise ErpAdapterError(403, "FORBIDDEN", "当前身份无权提交该订单。")
+        if doc["status"] != "draft":
+            raise ErpAdapterError(409, "INVALID_TRANSITION", f"当前状态为 {doc['status']}，仅草稿可提交经理审核。")
+        doc["status"] = "pending_manager"
+        doc["submittedBy"] = operator
+        doc["rejectReason"] = ""
+        if submit_note:
+            doc["remarks"] = (f"{doc.get('remarks', '')}\n经办提交说明：{submit_note}").strip()
+        return dict(doc)
+
+    def reject_order_to_draft(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        _, approver_roles = self._order_roles(doc["orderType"])
+        if normalize_role(role) not in approver_roles:
+            raise ErpAdapterError(403, "FORBIDDEN", "当前身份无权退回订单。")
+        if doc["status"] != "pending_manager":
+            raise ErpAdapterError(409, "INVALID_TRANSITION", "仅「待经理复核」状态的订单可退回草稿。")
+        if operator == doc.get("submittedBy") or operator == doc.get("createdBy"):
+            raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "制单/提交人不可替代经理退回或审批自己的订单。")
+        doc["status"] = "draft"
+        doc["rejectReason"] = reason.strip() or "经理退回修改。"
+        return dict(doc)
+
+    def confirm_order(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        require_manager_approval: bool = True,
+        confirm_note: str = "",
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        if doc["status"] == "confirmed":
+            raise ErpAdapterError(409, "ALREADY_CONFIRMED", "该订单已确认，不可重复确认。")
+
+        creator_roles, approver_roles = self._order_roles(doc["orderType"])
+        canonical_role = normalize_role(role)
+        if require_manager_approval:
+            if canonical_role not in approver_roles:
+                raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权审批确认该订单。")
+            if operator == doc["createdBy"] or (doc.get("submittedBy") and operator == doc["submittedBy"]):
+                raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "创建人/提交人不得审批确认自己的订单。")
+        else:
+            if canonical_role not in (creator_roles | approver_roles):
+                raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权确认该订单。")
+
+        doc["status"] = "confirmed"
+        doc["confirmedBy"] = operator
+        doc["confirmNote"] = confirm_note
+        return dict(doc)
+
+    def set_order_line_shipped_qty(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        shipped_by_product: dict[str, str],
+    ) -> dict[str, Any]:
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        for ln in doc["lines"]:
+            pid = ln["productId"]
+            if pid in shipped_by_product:
+                shipped = Decimal(str(shipped_by_product[pid]))
+                qty = Decimal(str(ln["quantity"]))
+                if shipped < 0 or shipped > qty:
+                    raise ErpAdapterError(422, "INVALID_SHIPPED_QTY", f"商品 {pid} 已发数量不能小于 0 或大于下单数量 {qty}。")
+                ln["shippedQty"] = _fmt_qty(shipped)
+                ln["remainingQty"] = _fmt_qty(qty - shipped)
+        return dict(doc)
+
+    def apply_order_amendment(
+        self,
+        *,
+        operator: str,
+        role: str,
+        order_id: str,
+        new_lines: list[dict[str, Any]],
+        reason: str = "",
+    ) -> dict[str, Any]:
+        if not operator or operator == "Guest":
+            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        doc = self._orders.get(order_id)
+        if not doc:
+            raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
+        creator_roles, approver_roles = self._order_roles(doc["orderType"])
+        if normalize_role(role) not in (creator_roles | approver_roles):
+            raise ErpAdapterError(403, "FORBIDDEN", "当前身份无权执行客户改单。")
+
+        old_by_pid = {ln["productId"]: ln for ln in doc["lines"]}
+        new_by_pid = {ln["productId"]: ln for ln in new_lines}
+        violations: list[str] = []
+
+        for pid, old_ln in old_by_pid.items():
+            shipped = Decimal(str(old_ln.get("shippedQty") or "0"))
+            if pid not in new_by_pid:
+                if shipped > 0:
+                    violations.append(f"商品 {pid} 已发货 {old_ln['shippedQty']}{old_ln['uom']}，禁止在改单中删除！")
+            else:
+                new_qty = Decimal(str(new_by_pid[pid]["quantity"]))
+                if new_qty < shipped:
+                    violations.append(
+                        f"商品 {pid} 新数量（{new_qty}）小于已发货数量（{shipped}），已触发已发量锁定拦截！"
+                    )
+
+        if violations:
+            raise ErpAdapterError(422, "AMENDMENT_SHIPPED_LOCKED", "；".join(violations))
+
+        partner_list = self._customers if doc["orderType"] == "sales_order" else self._suppliers
+        partner = next((p for p in partner_list if p["id"] == doc["partnerId"]), None)
+        assert partner is not None
+        shipped_map = {pid: Decimal(str(ln.get("shippedQty") or "0")) for pid, ln in old_by_pid.items()}
+        rebuilt, grand_total = self._build_order_lines(doc["orderType"], partner, new_lines, existing_shipped=shipped_map)
+        doc["lines"] = rebuilt
+        doc["grandTotal"] = _fmt_dec(grand_total)
+        doc["revision"] = int(doc.get("revision", 1)) + 1
+        if reason:
+            doc["remarks"] = (f"{doc.get('remarks', '')}\n[改单留痕 v{doc['revision']}] {reason}").strip()
+        return dict(doc)

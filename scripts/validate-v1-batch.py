@@ -263,9 +263,107 @@ def validate_batch_2() -> None:
     print("=== Batch 2 验收门禁全部通过（PASS） ===")
 
 
+def validate_batch_3() -> None:
+    print("=== Batch 3 验收门禁：多格式/纯英文来单转中英对照销售单 + 采购单同构 + 客户改单 Diff ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_batch3.py"], env=env, label="Agent Service Batch 3 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 Batch 3 编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-b3-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("Batch 3 agent_service 启动超时。")
+
+            # 1. Pure English Excel PO upload -> fixed bilingual SO
+            wb_in = openpyxl.Workbook()
+            ws_in = wb_in.active
+            ws_in.append(["PURCHASE ORDER", "PO No: GATE-EN-001"])
+            ws_in.append(["Part Description", "Size", "Order Qty", "Unit", "Special Note"])
+            ws_in.append(["304 Stainless Hex Socket Cap Bolt", "M8x30", 100, "pcs", "DIN912 carton label"])
+            in_xlsx = Path(tmpdir) / "en_po.xlsx"
+            wb_in.save(str(in_xlsx))
+
+            with open(in_xlsx, "rb") as fh:
+                r_en = httpx.post(
+                    f"{base_url}/api/v1/orders/upload",
+                    headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk", "Idempotency-Key": "gate-b3-en"},
+                    files={"file": ("en_po.xlsx", fh, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                    data={"orderType": "sales_order", "partnerId": "CUST-A"},
+                    timeout=10.0,
+                )
+            if r_en.status_code != 200:
+                raise RuntimeError(f"英文 Excel 来单转销售单失败：{r_en.status_code} {r_en.text}")
+            d_en = r_en.json()["data"]
+            so_id = d_en["erpOrderId"]
+            if "304 Stainless Hex Socket Cap Bolt" not in d_en["order"]["lines"][0]["bilingualName"]:
+                raise RuntimeError("固定销售单缺少中英对照品名。")
+
+            # 2. Record 60 shipped -> Amendment cutting qty to 40 MUST return 422
+            httpx.post(
+                f"{base_url}/api/v1/orders/{so_id}/shipped-qty",
+                headers={"X-Operator": "wh_clerk_01", "X-Role": "warehouse_clerk"},
+                json={"shippedByProduct": {"HW-BOLT-M8X30": "60"}},
+                timeout=10.0,
+            )
+            bad_amend = httpx.post(
+                f"{base_url}/api/v1/orders/{so_id}/amend/apply",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk"},
+                json={"reason": "非法减量", "lines": [{"productId": "HW-BOLT-M8X30", "quantity": "40", "uom": "件", "rate": "0.90"}]},
+                timeout=10.0,
+            )
+            if bad_amend.status_code != 422:
+                raise RuntimeError(f"改单未拦截新数量<已发量：{bad_amend.status_code}")
+
+            # 3. Verify exported bilingual xlsx
+            dl = httpx.get(f"{base_url}/api/v1/orders/{so_id}/export.xlsx", timeout=10.0)
+            out_path = Path(tmpdir) / "out_so.xlsx"
+            out_path.write_bytes(dl.content)
+            wb_out = openpyxl.load_workbook(str(out_path))
+            if "304不锈钢内六角螺栓" not in str(wb_out.active["C8"].value):
+                raise RuntimeError("导出的中英销售单缺少标准中文品名。")
+            print(f"[OK] Batch 3 实跑端到端链路通过：{so_id}（英文来单→固定中英对照销售单 + 已发量改单拦截 422）")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== Batch 3 验收门禁全部通过（PASS） ===")
+
+
 BATCH_RUNNERS = {
     1: validate_batch_1,
     2: validate_batch_2,
+    3: validate_batch_3,
 }
 
 

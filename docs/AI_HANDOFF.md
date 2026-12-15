@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
-current_task: Batch 2 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 3 start
+current_task: Batch 3 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 4 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,18 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v1.0 Batch 3（多格式/纯英文客户来单 → 固定中英对照销售单 + 采购单同构 + 客户改单 Diff）完成验收
+
+- **Batch 2 推送完成**：`4de9161` 已推送至 `origin/feat/agent-erp-v1` 并核验远端 SHA 一致。
+- **多格式 / 纯英文客户来单解析与 Profile 沉淀**：新增 [order_parser.py](../agent_service/app/ingestion/order_parser.py)（支持 `.xlsx / .csv / .pdf / .txt` 及邮件正文），采用「客户专属格式模板 `customer_order_profiles` 精确命中优先 → 动态列识别/BYOK 模型兜底」双轨策略，自动提取客户原单号、币种、交期与英文特殊要求，并在新格式识别后返回 `suggestedProfile` 支持一键保存沉淀。
+- **固定中英对照销售单与采购单双模板**：新增 [order_templates.py](../agent_service/app/templates/order_templates.py)（固定 `.xlsx` + 正式中文/英文 `.pdf`），销售单强制使用库存主数据输出「中文标准品名 + 英文标准品名」中英对照列，绝不打印快递信息，并将客户原始来单永久挂接为私有下载附件（`GET /api/v1/orders/{id}/source-attachment`）。
+- **采购单同构与客户改单已发量锁定**：在 [synthetic.py](../agent_service/app/erp/synthetic.py) 与 [order_flow.py](../agent_service/app/workflows/order_flow.py) 新增采购订单同构流程（含供应商主数据、参考成本对比、三模式与可配置两阶段审批），并实现客户改单逐行 Diff 预览与执行（`POST /api/v1/orders/{id}/amend/preview|apply`），严格拦截「新数量 < 已发数量」或「删除已发货行」（返回 `422 AMENDMENT_SHIPPED_LOCKED`）并记录改单历史。
+- **全新中英订单工作区前端**：新增 [OrdersWorkbenchPanel.tsx](../agent_web/src/components/OrdersWorkbenchPanel.tsx)（解锁侧栏 B3「中英销售单与采购单」），支持上传多格式/英文来单、一键保存客户模板 Profile、行内人工编辑、改单 Diff 预览与拦截提示、两阶段/单人确认与 `.xlsx`/`.pdf`/原单附件下载。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v1-batch.py --all` 退出码 0（Batch 1、Batch 2、Batch 3 全部 PASS；涵盖 [test_batch3.py](../agent_service/tests/test_batch3.py) 2/2、`npm run build` 0 报错、以及临时端口真实 HTTP 实测：英文 Excel PO → 固定中英对照销售单 + 改单减量低于已发量 422 拦截 + `.xlsx` 回读核验）。
+  - 全量回归通过：`compileall`、74 项既有 Python 单测、6 项 Node i18n 单测、`git diff --check`、敏感信息扫描 0 命中。
+- **分支与下一步**：Batch 3 已提交至本地 `feat/agent-erp-v1`，待用户确认推送至 `origin/feat/agent-erp-v1` 后进入 **Batch 4（分批发货、欠货补发池、一单多快递不印订单上、历史欠货对话精准问答、随箱装箱单与轻量售后补损）**。
 
 ### 2026-12-15 AI-Native ERP v1.0 Batch 2（报价完整闭环 + 全字段人工编辑 + 三模式与可配置两阶段审批）完成验收
 

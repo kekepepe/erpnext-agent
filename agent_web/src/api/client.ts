@@ -1,10 +1,14 @@
 import type {
+  AmendmentPreview,
   ApprovalPolicy,
   AuditLogRecord,
   ChatQuotationResult,
   HealthResponse,
   ModelPreset,
   ModelProvider,
+  OrderPartnerOption,
+  OrderResult,
+  OrderSummary,
   ProductOption,
   QuotationOptions,
   QuotationRecordSummary,
@@ -339,6 +343,162 @@ export const apiClient = {
       {
         method: "POST",
         body: JSON.stringify({ confirmNote, requireSubmittedStage }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  // --- Batch 3: Sales Orders & Purchase Orders ---
+
+  getOrderOptions: async (orderType: "sales_order" | "purchase_order", actor: ActorIdentity) => {
+    const res = await requestJson<{
+      data: { partners: OrderPartnerOption[]; products: ProductOption[] };
+    }>(`/api/v1/erp/order-options?orderType=${orderType}`, { actor });
+    return res.data;
+  },
+
+  createOrderFromChat: async (
+    payload: { orderType: "sales_order" | "purchase_order"; message: string; partnerId?: string; externalPoNo?: string; approvalMode?: number },
+    actor: ActorIdentity,
+    idempotencyKey: string,
+  ) => {
+    const res = await requestJson<{ data: OrderResult }>("/api/v1/orders/chat", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+      idempotencyKey,
+    });
+    return res.data;
+  },
+
+  uploadOrderFile: async (
+    file: File,
+    orderType: "sales_order" | "purchase_order",
+    message: string,
+    partnerId: string,
+    approvalMode: number,
+    actor: ActorIdentity,
+    idempotencyKey: string,
+  ) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("orderType", orderType);
+    form.append("message", message);
+    if (partnerId) form.append("partnerId", partnerId);
+    form.append("approvalMode", String(approvalMode));
+    const res = await requestJson<{ data: OrderResult }>("/api/v1/orders/upload", {
+      method: "POST",
+      body: form,
+      actor,
+      idempotencyKey,
+    });
+    return res.data;
+  },
+
+  listOrders: async (orderType?: "sales_order" | "purchase_order") => {
+    const qs = orderType ? `?orderType=${orderType}` : "";
+    const res = await requestJson<{ data: { orders: OrderSummary[] } }>(`/api/v1/orders${qs}`);
+    return res.data.orders;
+  },
+
+  getOrderDetail: async (orderId: string) => {
+    const res = await requestJson<{ data: OrderResult }>(`/api/v1/orders/${encodeURIComponent(orderId)}`);
+    return res.data;
+  },
+
+  updateOrderDraft: async (
+    orderId: string,
+    payload: {
+      revision?: number;
+      partnerId: string;
+      externalPoNo: string;
+      deliveryDate: string;
+      remarks: string;
+      approvalMode: number;
+      lines: {
+        productId: string;
+        quantity: string;
+        uom: string;
+        rate?: string;
+        rawText?: string;
+        englishRequirement?: string;
+        remark?: string;
+      }[];
+    },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: OrderResult }>(`/api/v1/orders/${encodeURIComponent(orderId)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  submitOrder: async (orderId: string, submitNote: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: OrderResult }>(`/api/v1/orders/${encodeURIComponent(orderId)}/submit`, {
+      method: "POST",
+      body: JSON.stringify({ submitNote }),
+      actor,
+    });
+    return res.data;
+  },
+
+  rejectOrder: async (orderId: string, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: OrderResult }>(`/api/v1/orders/${encodeURIComponent(orderId)}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+      actor,
+    });
+    return res.data;
+  },
+
+  confirmOrder: async (orderId: string, confirmNote: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: OrderResult }>(`/api/v1/orders/${encodeURIComponent(orderId)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ confirmNote, requireSubmittedStage: true }),
+      actor,
+    });
+    return res.data;
+  },
+
+  upsertOrderProfile: async (
+    payload: { customerId: string; name: string; headerRowHint: number; columnMap: Record<string, string> },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: { id: string; name: string } }>("/api/v1/order-profiles", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  previewOrderAmendment: async (
+    orderId: string,
+    payload: { reason: string; lines: { productId: string; quantity: string; uom: string; rate?: string }[] },
+  ) => {
+    const res = await requestJson<{ data: AmendmentPreview }>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}/amend/preview`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+    return res.data;
+  },
+
+  applyOrderAmendment: async (
+    orderId: string,
+    payload: { reason: string; lines: { productId: string; quantity: string; uom: string; rate?: string }[] },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: OrderResult }>(
+      `/api/v1/orders/${encodeURIComponent(orderId)}/amend/apply`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
         actor,
       },
     );

@@ -3,6 +3,7 @@ import { apiClient } from "./api/client";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
+import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
 import { QuotationArtifactCard } from "./components/QuotationArtifactCard";
 import { SidebarNav, type WorkspaceTab } from "./components/SidebarNav";
 import { TopStatusBar } from "./components/TopStatusBar";
@@ -306,6 +307,8 @@ export default function App() {
               onQuickProductCreated={handleQuickProductCreated}
             />
           </main>
+        ) : tab === "orders" ? (
+          <OrdersWorkbenchPanel />
         ) : tab === "governance" ? (
           <main className="workspace-single">
             <ApprovalGovernancePanel
