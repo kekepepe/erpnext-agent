@@ -757,3 +757,105 @@ export interface PersonalShortcutRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface EvolutionConfig {
+  enabled: boolean;
+  scheduleDay: string;
+  scheduleHour: number;
+  lookbackDays: number;
+  activeRecentDays: number;
+  minOccurrences: number;
+  minDistinctUsers: number;
+  minMultiUserOccurrences: number;
+  minConsistency: number;
+  minPositiveRate: number;
+  emptyWeekSilent: boolean;
+}
+
+export interface WorkflowCandidateRecord {
+  id: string;
+  clusterKey: string;
+  title: string;
+  description: string;
+  triggerKeywords: string[];
+  samplePrompt: string;
+  toolSequence: string[];
+  stepTemplates: { stepNo: number; tool: string; title: string; params: Record<string, unknown> }[];
+  evidence: {
+    occurrences30d: number;
+    occurrences7d: number;
+    distinctUsers: number;
+    userList: string[];
+    consistencyRate: number;
+    positiveRate: number;
+    estimatedWeeklyMinutesSaved: number;
+    samplePrompts: string[];
+  };
+  sandboxCheck: {
+    passed: boolean;
+    allowedRoles: string[];
+    requiresConfirm: boolean;
+    hasWriteStep?: boolean;
+    notes: string;
+  };
+  status: "pending_boss" | "approved" | "rejected";
+  reviewNote: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  promotedWorkflowId: string;
+  reportId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvolvedWorkflowRecord {
+  id: string;
+  clusterKey: string;
+  name: string;
+  category: string;
+  description: string;
+  triggerKeywords: string[];
+  samplePrompt: string;
+  toolSequence: string[];
+  stepTemplates: { stepNo: number; tool: string; title: string; params: Record<string, unknown> }[];
+  allowedRoles: string[];
+  version: number;
+  previousVersions: Record<string, unknown>[];
+  status: "active" | "disabled";
+  hitCount: number;
+  approvedBy: string;
+  approvedAt: string;
+  updatedAt: string;
+}
+
+export interface ReflectionReportRecord {
+  id: string;
+  triggerMode: string;
+  windowStart: string;
+  windowEnd: string;
+  tracesScanned: number;
+  clustersEvaluated: number;
+  proposalsGenerated: number;
+  silentWeek: boolean;
+  summary: string;
+  details: Record<string, unknown>;
+  triggeredBy: string;
+  createdAt: string;
+}
+
+export interface IgnoredClusterRecord {
+  clusterKey: string;
+  reason: string;
+  ignoredBy: string;
+  ignoredAt: string;
+}
+
+export interface EvolutionOverviewData {
+  config: EvolutionConfig;
+  pendingBossCount: number;
+  activeEvolvedCount: number;
+  candidates: WorkflowCandidateRecord[];
+  evolvedWorkflows: EvolvedWorkflowRecord[];
+  reports: ReflectionReportRecord[];
+  ignoredClusters: IgnoredClusterRecord[];
+}

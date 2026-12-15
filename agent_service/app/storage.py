@@ -370,6 +370,72 @@ class AgentStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_shortcuts_owner ON agent_personal_shortcuts(owner_operator);
 
+                CREATE TABLE IF NOT EXISTS agent_workflow_candidates (
+                    id TEXT PRIMARY KEY,
+                    cluster_key TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    trigger_keywords_json TEXT NOT NULL DEFAULT '[]',
+                    sample_prompt TEXT NOT NULL DEFAULT '',
+                    tool_sequence_json TEXT NOT NULL DEFAULT '[]',
+                    step_templates_json TEXT NOT NULL DEFAULT '[]',
+                    evidence_json TEXT NOT NULL DEFAULT '{}',
+                    sandbox_check_json TEXT NOT NULL DEFAULT '{}',
+                    status TEXT NOT NULL DEFAULT 'pending_boss',
+                    review_note TEXT NOT NULL DEFAULT '',
+                    reviewed_by TEXT NOT NULL DEFAULT '',
+                    reviewed_at TEXT NOT NULL DEFAULT '',
+                    promoted_workflow_id TEXT NOT NULL DEFAULT '',
+                    report_id TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_wf_candidates_status ON agent_workflow_candidates(status);
+                CREATE INDEX IF NOT EXISTS idx_wf_candidates_cluster ON agent_workflow_candidates(cluster_key);
+
+                CREATE TABLE IF NOT EXISTS agent_evolved_workflows (
+                    id TEXT PRIMARY KEY,
+                    cluster_key TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '自进化工作流',
+                    description TEXT NOT NULL,
+                    trigger_keywords_json TEXT NOT NULL DEFAULT '[]',
+                    sample_prompt TEXT NOT NULL DEFAULT '',
+                    tool_sequence_json TEXT NOT NULL DEFAULT '[]',
+                    step_templates_json TEXT NOT NULL DEFAULT '[]',
+                    allowed_roles_json TEXT NOT NULL DEFAULT '[]',
+                    version INTEGER NOT NULL DEFAULT 1,
+                    previous_versions_json TEXT NOT NULL DEFAULT '[]',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    hit_count INTEGER NOT NULL DEFAULT 0,
+                    approved_by TEXT NOT NULL DEFAULT '',
+                    approved_at TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_evolved_wf_status ON agent_evolved_workflows(status);
+
+                CREATE TABLE IF NOT EXISTS agent_reflection_reports (
+                    id TEXT PRIMARY KEY,
+                    trigger_mode TEXT NOT NULL DEFAULT 'sunday_schedule',
+                    window_start TEXT NOT NULL,
+                    window_end TEXT NOT NULL,
+                    traces_scanned INTEGER NOT NULL DEFAULT 0,
+                    clusters_evaluated INTEGER NOT NULL DEFAULT 0,
+                    proposals_generated INTEGER NOT NULL DEFAULT 0,
+                    silent_week INTEGER NOT NULL DEFAULT 1,
+                    summary TEXT NOT NULL DEFAULT '',
+                    details_json TEXT NOT NULL DEFAULT '{}',
+                    triggered_by TEXT NOT NULL DEFAULT 'system_sunday_cron',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_ignored_clusters (
+                    cluster_key TEXT PRIMARY KEY,
+                    reason TEXT NOT NULL DEFAULT '',
+                    ignored_by TEXT NOT NULL DEFAULT '',
+                    ignored_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -2057,3 +2123,300 @@ class AgentStore:
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
+
+    # --- v2-Batch 5: Weekly Sunday High-Threshold Self-Evolution & Boss Workshop ---
+
+    def get_evolution_config(self) -> dict[str, Any]:
+        default_cfg = {
+            "enabled": True,
+            "scheduleDay": "sunday",
+            "scheduleHour": 20,
+            "lookbackDays": 30,
+            "activeRecentDays": 7,
+            "minOccurrences": 5,
+            "minDistinctUsers": 2,
+            "minMultiUserOccurrences": 3,
+            "minConsistency": 0.70,
+            "minPositiveRate": 0.80,
+            "emptyWeekSilent": True,
+        }
+        stored = self.get_setting("evolution_reflection_policy", {}) or {}
+        merged = {**default_cfg, **stored}
+        return {
+            "enabled": bool(merged["enabled"]),
+            "scheduleDay": str(merged["scheduleDay"] or "sunday"),
+            "scheduleHour": max(0, min(23, int(merged["scheduleHour"]))),
+            "lookbackDays": max(7, min(180, int(merged["lookbackDays"]))),
+            "activeRecentDays": max(1, min(30, int(merged["activeRecentDays"]))),
+            "minOccurrences": max(2, min(100, int(merged["minOccurrences"]))),
+            "minDistinctUsers": max(1, min(20, int(merged["minDistinctUsers"]))),
+            "minMultiUserOccurrences": max(2, min(100, int(merged["minMultiUserOccurrences"]))),
+            "minConsistency": round(max(0.5, min(1.0, float(merged["minConsistency"]))), 2),
+            "minPositiveRate": round(max(0.5, min(1.0, float(merged["minPositiveRate"]))), 2),
+            "emptyWeekSilent": bool(merged["emptyWeekSilent"]),
+        }
+
+    def set_evolution_config(self, updates: dict[str, Any], operator: str = "") -> dict[str, Any]:
+        current = self.get_evolution_config()
+        merged = {**current, **{k: v for k, v in updates.items() if v is not None}}
+        self.set_setting("evolution_reflection_policy", merged, operator=operator)
+        return self.get_evolution_config()
+
+    def save_workflow_candidate(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM agent_workflow_candidates WHERE id = ?", (rec["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_workflow_candidates (
+                    id, cluster_key, title, description, trigger_keywords_json, sample_prompt,
+                    tool_sequence_json, step_templates_json, evidence_json, sandbox_check_json,
+                    status, review_note, reviewed_by, reviewed_at, promoted_workflow_id,
+                    report_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["clusterKey"],
+                    rec["title"],
+                    rec.get("description", ""),
+                    json.dumps(rec.get("triggerKeywords") or [], ensure_ascii=False),
+                    rec.get("samplePrompt", ""),
+                    json.dumps(rec.get("toolSequence") or [], ensure_ascii=False),
+                    json.dumps(rec.get("stepTemplates") or [], ensure_ascii=False),
+                    json.dumps(rec.get("evidence") or {}, ensure_ascii=False),
+                    json.dumps(rec.get("sandboxCheck") or {}, ensure_ascii=False),
+                    rec.get("status", "pending_boss"),
+                    rec.get("reviewNote", ""),
+                    rec.get("reviewedBy", ""),
+                    rec.get("reviewedAt", ""),
+                    rec.get("promotedWorkflowId", ""),
+                    rec.get("reportId", ""),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_workflow_candidates WHERE id = ?", (rec["id"],)).fetchone()
+        return self._candidate_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_workflow_candidate(self, candidate_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_workflow_candidates WHERE id = ? LIMIT 1", (candidate_id,)
+            ).fetchone()
+        return self._candidate_row_to_dict(row) if row else None
+
+    def list_workflow_candidates(self, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM agent_workflow_candidates WHERE status = ? ORDER BY updated_at DESC LIMIT ?",
+                    (status, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_workflow_candidates ORDER BY CASE status WHEN 'pending_boss' THEN 0 ELSE 1 END, updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return [self._candidate_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _candidate_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "clusterKey": row["cluster_key"],
+            "title": row["title"],
+            "description": row["description"],
+            "triggerKeywords": json.loads(row["trigger_keywords_json"] or "[]"),
+            "samplePrompt": row["sample_prompt"],
+            "toolSequence": json.loads(row["tool_sequence_json"] or "[]"),
+            "stepTemplates": json.loads(row["step_templates_json"] or "[]"),
+            "evidence": json.loads(row["evidence_json"] or "{}"),
+            "sandboxCheck": json.loads(row["sandbox_check_json"] or "{}"),
+            "status": row["status"],
+            "reviewNote": row["review_note"],
+            "reviewedBy": row["reviewed_by"],
+            "reviewedAt": row["reviewed_at"],
+            "promotedWorkflowId": row["promoted_workflow_id"],
+            "reportId": row["report_id"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_evolved_workflow(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_evolved_workflows (
+                    id, cluster_key, name, category, description, trigger_keywords_json,
+                    sample_prompt, tool_sequence_json, step_templates_json, allowed_roles_json,
+                    version, previous_versions_json, status, hit_count, approved_by, approved_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["clusterKey"],
+                    rec["name"],
+                    rec.get("category", "自进化工作流"),
+                    rec.get("description", ""),
+                    json.dumps(rec.get("triggerKeywords") or [], ensure_ascii=False),
+                    rec.get("samplePrompt", ""),
+                    json.dumps(rec.get("toolSequence") or [], ensure_ascii=False),
+                    json.dumps(rec.get("stepTemplates") or [], ensure_ascii=False),
+                    json.dumps(rec.get("allowedRoles") or [], ensure_ascii=False),
+                    int(rec.get("version", 1)),
+                    json.dumps(rec.get("previousVersions") or [], ensure_ascii=False),
+                    rec.get("status", "active"),
+                    int(rec.get("hitCount", 0)),
+                    rec.get("approvedBy", ""),
+                    rec.get("approvedAt") or now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_evolved_workflows WHERE id = ?", (rec["id"],)).fetchone()
+        return self._evolved_wf_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_evolved_workflow(self, workflow_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_evolved_workflows WHERE id = ? OR cluster_key = ? LIMIT 1",
+                (workflow_id, workflow_id),
+            ).fetchone()
+        return self._evolved_wf_row_to_dict(row) if row else None
+
+    def list_evolved_workflows(self, only_active: bool = False) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if only_active:
+                rows = conn.execute(
+                    "SELECT * FROM agent_evolved_workflows WHERE status = 'active' ORDER BY hit_count DESC, updated_at DESC"
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_evolved_workflows ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, updated_at DESC"
+                ).fetchall()
+        return [self._evolved_wf_row_to_dict(r) for r in rows]
+
+    def increment_evolved_workflow_hit(self, workflow_id: str) -> None:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE agent_evolved_workflows SET hit_count = hit_count + 1, updated_at = ? WHERE id = ?",
+                (now, workflow_id),
+            )
+
+    @staticmethod
+    def _evolved_wf_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "clusterKey": row["cluster_key"],
+            "name": row["name"],
+            "category": row["category"],
+            "description": row["description"],
+            "triggerKeywords": json.loads(row["trigger_keywords_json"] or "[]"),
+            "samplePrompt": row["sample_prompt"],
+            "toolSequence": json.loads(row["tool_sequence_json"] or "[]"),
+            "stepTemplates": json.loads(row["step_templates_json"] or "[]"),
+            "allowedRoles": json.loads(row["allowed_roles_json"] or "[]"),
+            "version": int(row["version"]),
+            "previousVersions": json.loads(row["previous_versions_json"] or "[]"),
+            "status": row["status"],
+            "hitCount": int(row["hit_count"]),
+            "approvedBy": row["approved_by"],
+            "approvedAt": row["approved_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_reflection_report(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = rec.get("createdAt") or utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_reflection_reports (
+                    id, trigger_mode, window_start, window_end, traces_scanned,
+                    clusters_evaluated, proposals_generated, silent_week, summary,
+                    details_json, triggered_by, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec.get("triggerMode", "sunday_schedule"),
+                    rec["windowStart"],
+                    rec["windowEnd"],
+                    int(rec.get("tracesScanned", 0)),
+                    int(rec.get("clustersEvaluated", 0)),
+                    int(rec.get("proposalsGenerated", 0)),
+                    1 if rec.get("silentWeek", True) else 0,
+                    rec.get("summary", ""),
+                    json.dumps(rec.get("details") or {}, ensure_ascii=False),
+                    rec.get("triggeredBy", "system_sunday_cron"),
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_reflection_reports WHERE id = ?", (rec["id"],)).fetchone()
+        return self._reflection_row_to_dict(row)  # type: ignore[arg-type]
+
+    def list_reflection_reports(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_reflection_reports ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._reflection_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _reflection_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "triggerMode": row["trigger_mode"],
+            "windowStart": row["window_start"],
+            "windowEnd": row["window_end"],
+            "tracesScanned": int(row["traces_scanned"]),
+            "clustersEvaluated": int(row["clusters_evaluated"]),
+            "proposalsGenerated": int(row["proposals_generated"]),
+            "silentWeek": bool(row["silent_week"]),
+            "summary": row["summary"],
+            "details": json.loads(row["details_json"] or "{}"),
+            "triggeredBy": row["triggered_by"],
+            "createdAt": row["created_at"],
+        }
+
+    def add_ignored_cluster(self, cluster_key: str, *, reason: str, operator: str) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_ignored_clusters (cluster_key, reason, ignored_by, ignored_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (cluster_key, reason or "老板驳回，不再重复提议", operator, now),
+            )
+            row = conn.execute(
+                "SELECT * FROM agent_ignored_clusters WHERE cluster_key = ?", (cluster_key,)
+            ).fetchone()
+        return {
+            "clusterKey": row["cluster_key"],
+            "reason": row["reason"],
+            "ignoredBy": row["ignored_by"],
+            "ignoredAt": row["ignored_at"],
+        }
+
+    def list_ignored_clusters(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM agent_ignored_clusters ORDER BY ignored_at DESC").fetchall()
+        return [
+            {
+                "clusterKey": r["cluster_key"],
+                "reason": r["reason"],
+                "ignoredBy": r["ignored_by"],
+                "ignoredAt": r["ignored_at"],
+            }
+            for r in rows
+        ]
+
+    def remove_ignored_cluster(self, cluster_key: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM agent_ignored_clusters WHERE cluster_key = ?", (cluster_key,))
+            return cur.rowcount > 0

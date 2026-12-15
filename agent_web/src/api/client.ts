@@ -15,6 +15,9 @@ import type {
   DocumentFilesBundle,
   DynamicPlanExecutionResult,
   DynamicPlanRecord,
+  EvolutionConfig,
+  EvolutionOverviewData,
+  EvolvedWorkflowRecord,
   HealthResponse,
   ModelPreset,
   ModelProvider,
@@ -27,12 +30,14 @@ import type {
   ProductOption,
   QuotationOptions,
   QuotationRecordSummary,
+  ReflectionReportRecord,
   ScreenshotPurchaseRecord,
   ShipmentRecord,
   SkuAliasRecord,
   V2DispatchResponse,
   V2WorkflowInfo,
   WakeupTodoRecord,
+  WorkflowCandidateRecord,
 } from "../types/api";
 
 export interface ActorIdentity {
@@ -944,5 +949,93 @@ export const apiClient = {
 
   deletePersonalShortcut: async (shortcutId: string, actor: ActorIdentity) => {
     await requestJson(`/api/v2/shortcuts/${encodeURIComponent(shortcutId)}`, { method: "DELETE", actor });
+  },
+
+  // --- v2-Batch 5: L3 Weekly Sunday Self-Evolution & Boss Approval Workshop ---
+
+  getEvolutionOverview: async () => {
+    const res = await requestJson<{ data: EvolutionOverviewData }>("/api/v2/evolution/overview");
+    return res.data;
+  },
+
+  updateEvolutionConfig: async (payload: Partial<EvolutionConfig>, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { config: EvolutionConfig } }>("/api/v2/evolution/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data.config;
+  },
+
+  runWeeklyReflection: async (triggerMode: "manual" | "sunday_schedule", actor: ActorIdentity) => {
+    const res = await requestJson<{
+      data: {
+        report: ReflectionReportRecord;
+        generatedCandidates: WorkflowCandidateRecord[];
+        silentWeek: boolean;
+      };
+    }>("/api/v2/evolution/reflect", {
+      method: "POST",
+      body: JSON.stringify({ triggerMode }),
+      actor,
+    });
+    return res.data;
+  },
+
+  approveWorkflowCandidate: async (
+    candidateId: string,
+    payload: { name?: string; description?: string; reviewNote?: string },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{
+      data: { candidate: WorkflowCandidateRecord; workflow: EvolvedWorkflowRecord };
+    }>(`/api/v2/evolution/candidates/${encodeURIComponent(candidateId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      actor,
+    });
+    return res.data;
+  },
+
+  rejectWorkflowCandidate: async (candidateId: string, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { candidate: WorkflowCandidateRecord } }>(
+      `/api/v2/evolution/candidates/${encodeURIComponent(candidateId)}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  toggleEvolvedWorkflow: async (workflowId: string, status: "active" | "disabled", actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { workflow: EvolvedWorkflowRecord } }>(
+      `/api/v2/evolution/workflows/${encodeURIComponent(workflowId)}/toggle`,
+      {
+        method: "POST",
+        body: JSON.stringify({ status }),
+        actor,
+      },
+    );
+    return res.data.workflow;
+  },
+
+  rollbackEvolvedWorkflow: async (workflowId: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { workflow: EvolvedWorkflowRecord; rollbackMode: string } }>(
+      `/api/v2/evolution/workflows/${encodeURIComponent(workflowId)}/rollback`,
+      {
+        method: "POST",
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  removeIgnoredCluster: async (clusterKey: string, actor: ActorIdentity) => {
+    await requestJson(`/api/v2/evolution/ignored/${encodeURIComponent(clusterKey)}`, {
+      method: "DELETE",
+      actor,
+    });
   },
 };

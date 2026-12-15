@@ -77,6 +77,15 @@ from .workflows.screenshot_purchase_flow import (
     update_screenshot_purchase_flow,
 )
 from .workflows.v2_router import BUILTIN_WORKFLOWS, dispatch_v2_chat
+from .workflows.workflow_evolution import (
+    approve_workflow_candidate_flow,
+    get_evolution_overview,
+    reject_workflow_candidate_flow,
+    rollback_evolved_workflow_flow,
+    run_weekly_reflection_flow,
+    toggle_evolved_workflow_flow,
+    _require_boss_role,
+)
 
 
 class ModelProviderUpsertRequest(BaseModel):
@@ -349,6 +358,38 @@ class PersonalShortcutCreateRequest(BaseModel):
     title: str = Field(default="", max_length=80)
     promptTemplate: str = Field(..., min_length=1, max_length=1000)
     intentId: str | None = None
+
+
+class EvolutionConfigUpdateRequest(BaseModel):
+    enabled: bool | None = None
+    scheduleDay: str | None = None
+    scheduleHour: int | None = Field(default=None, ge=0, le=23)
+    lookbackDays: int | None = Field(default=None, ge=7, le=180)
+    activeRecentDays: int | None = Field(default=None, ge=1, le=30)
+    minOccurrences: int | None = Field(default=None, ge=2, le=100)
+    minDistinctUsers: int | None = Field(default=None, ge=1, le=20)
+    minMultiUserOccurrences: int | None = Field(default=None, ge=2, le=100)
+    minConsistency: float | None = Field(default=None, ge=0.5, le=1.0)
+    minPositiveRate: float | None = Field(default=None, ge=0.5, le=1.0)
+    emptyWeekSilent: bool | None = None
+
+
+class EvolutionReflectRequest(BaseModel):
+    triggerMode: str = Field(default="manual", max_length=40)
+
+
+class CandidateApproveRequest(BaseModel):
+    name: str = Field(default="", max_length=80)
+    description: str = Field(default="", max_length=240)
+    reviewNote: str = Field(default="", max_length=300)
+
+
+class CandidateRejectRequest(BaseModel):
+    reason: str = Field(default="", max_length=300)
+
+
+class EvolvedWorkflowToggleRequest(BaseModel):
+    status: str = Field(..., description="active | disabled")
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -1769,7 +1810,22 @@ def create_app(
 
     @app.get("/api/v2/workflows")
     def list_v2_workflows() -> dict[str, Any]:
-        return {"data": {"workflows": BUILTIN_WORKFLOWS}}
+        evolved_items = [
+            {
+                "id": wf["id"],
+                "name": wf["name"],
+                "category": f"自进化 L1 · v{wf['version']}",
+                "widget": "dynamic_plan",
+                "description": wf["description"],
+                "samplePrompt": wf["samplePrompt"],
+                "source": "evolved",
+                "version": wf["version"],
+                "hitCount": wf["hitCount"],
+            }
+            for wf in store.list_evolved_workflows(only_active=True)
+        ]
+        builtins = [{**w, "source": "builtin"} for w in BUILTIN_WORKFLOWS]
+        return {"data": {"workflows": builtins + evolved_items}}
 
     @app.post("/api/v2/chat/dispatch")
     async def v2_chat_dispatch(
@@ -2024,6 +2080,167 @@ def create_app(
     @app.get("/api/v2/traces")
     def list_v2_traces(limit: int = 50) -> dict[str, Any]:
         return {"data": {"traces": store.list_execution_traces(limit=limit)}}
+
+    # --- v2-Batch 5: L3 Weekly Sunday High-Threshold Self-Evolution & Boss Approval Workshop ---
+
+    @app.get("/api/v2/evolution/overview")
+    def get_v2_evolution_overview() -> dict[str, Any]:
+        return {"data": get_evolution_overview(store)}
+
+    @app.put("/api/v2/evolution/config")
+    def update_v2_evolution_config(
+        req: EvolutionConfigUpdateRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            _require_boss_role(role)
+            updated = store.set_evolution_config(req.model_dump(exclude_none=True), operator=operator)
+            store.record_audit(
+                operator=operator,
+                role=role,
+                action="update_evolution_config",
+                target_type="EvolutionConfig",
+                target_id="evolution_reflection_policy",
+                status="OK",
+                detail=updated,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": {"config": updated}}
+
+    @app.post("/api/v2/evolution/reflect")
+    def trigger_v2_weekly_reflection(
+        req: EvolutionReflectRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = run_weekly_reflection_flow(
+                trigger_mode=req.triggerMode,
+                operator=operator,
+                role=role,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v2/evolution/candidates/{candidate_id}/approve")
+    def approve_v2_workflow_candidate(
+        candidate_id: str,
+        req: CandidateApproveRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = approve_workflow_candidate_flow(
+                candidate_id=candidate_id,
+                name_override=req.name,
+                description_override=req.description,
+                review_note=req.reviewNote,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v2/evolution/candidates/{candidate_id}/reject")
+    def reject_v2_workflow_candidate(
+        candidate_id: str,
+        req: CandidateRejectRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = reject_workflow_candidate_flow(
+                candidate_id=candidate_id,
+                reason=req.reason,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v2/evolution/workflows/{workflow_id}/toggle")
+    def toggle_v2_evolved_workflow(
+        workflow_id: str,
+        req: EvolvedWorkflowToggleRequest,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = toggle_evolved_workflow_flow(
+                workflow_id=workflow_id,
+                status=req.status,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": {"workflow": data}}
+
+    @app.post("/api/v2/evolution/workflows/{workflow_id}/rollback")
+    def rollback_v2_evolved_workflow(
+        workflow_id: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            data = rollback_evolved_workflow_flow(
+                workflow_id=workflow_id,
+                operator=operator,
+                role=role,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.delete("/api/v2/evolution/ignored/{cluster_key}")
+    def unignore_v2_cluster(
+        cluster_key: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        try:
+            _require_boss_role(role)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        removed = store.remove_ignored_cluster(cluster_key)
+        if not removed:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "未找到该忽略项。"})
+        store.record_audit(
+            operator=operator,
+            role=role,
+            action="remove_ignored_cluster",
+            target_type="IgnoredCluster",
+            target_id=cluster_key,
+            status="OK",
+            detail={},
+        )
+        return {"data": {"removed": True, "clusterKey": cluster_key}}
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():

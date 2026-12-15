@@ -2,14 +2,28 @@
 project: ERPNext-agent
 status: active
 current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2-Batch 4 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 5 start
-last_updated: 2026-12-15
+current_task: v2-Batch 5 DONE locally on feat/agent-erp-v2 — awaiting owner push confirmation and v2-Batch 6 start
+last_updated: 2026-12-16
 updated_by: Antigravity
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-16 AI-Native ERP v2.0 Batch 5（L3 每周周日高阈值自总结自进化工作流引擎：空周静默 + 老板审批工坊批准转正/驳回忽略/回滚）完成验收
+
+- **v2-Batch 4 推送完成**：`bce51c3f1679655e6448d238cfc4e82bc9d496fc` 已推送核验至 `origin/feat/agent-erp-v2`。
+- **自进化存储与高阈值策略**：在 [storage.py](../agent_service/app/storage.py) 新增 `agent_workflow_candidates`、`agent_evolved_workflows`、`agent_reflection_reports`、`agent_ignored_clusters` 四张独立台账表及可配置高阈值策略（默认每周周日 20:00、回看 30 天且近 7 天活跃、满足 `≥5` 次成功或 `≥2` 位不同员工且 `≥3` 次、主工具链一致率 `≥70%`、正反馈率 `≥80%`，默认开启空周静默）。
+- **周日高阈值复盘引擎与老板审批闭环**：新增 [workflow_evolution.py](../agent_service/app/workflows/workflow_evolution.py) 并接入 [v2_router.py](../agent_service/app/workflows/v2_router.py) 与 [main.py](../agent_service/app/main.py)：
+  - **空周静默不打扰**：本周若无达标高频需求簇，仅落盘一条只读静默报告（`silentWeek=true`，`proposalsGenerated=0`），零提案噪音；
+  - **沙盒白名单校验与老板专属审批门禁**：候选提案所有步骤均强校验位于 `GOVERNED_TOOLS` 白名单内；仅老板/经理角色可调整阈值、批准转正、驳回或启停/回滚（普通专员操作直接 `403 BOSS_APPROVAL_REQUIRED` 拦截）；
+  - **批准即刻转正 L1 / 驳回永久防再打扰 / 版本回滚**：老板批准后立即升格为 `active` 企业级 L1 自进化工作流并纳入 `/api/v2/workflows` 列表，员工下次匹配对话直接以 `matchType="evolved_l1"` 命中并累计 `hitCount`；老板驳回后将需求簇写入 `agent_ignored_clusters` 避免周日重复提议；支持随时停用、重新启用与安全回滚。
+- **前端老板审批工作流工坊**：新增 [WorkflowWorkshopPanel.tsx](../agent_web/src/components/WorkflowWorkshopPanel.tsx) 并接入 [SidebarNav.tsx](../agent_web/src/components/SidebarNav.tsx)（「工作流自进化工坊」待审批徽标）、[UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx)、[App.tsx](../agent_web/src/App.tsx)、[client.ts](../agent_web/src/api/client.ts)、[api.ts](../agent_web/src/types/api.ts) 与 [zhLabels.ts](../agent_web/src/utils/zhLabels.ts)，支持周日高阈值配置、一键触发复盘、提案证据审查（30天/本周频次、员工数、一致率、预计省时）、批准转正、驳回入忽略池、一键试跑与版本回滚。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all` 退出码 0（`v2-Batch 1、2、3、4、5` 全绿，含 [test_v2_batch5.py](../agent_service/tests/test_v2_batch5.py) 覆盖空周静默、高阈值触发、普通员工 403 拦截、老板批准转正并立即 L1 命中、版本回滚降级及老板驳回入忽略池防再打扰，`npm run build` 0 报错）。
+  - 全量回归通过：v1.0 `Batch 1–6` 全绿、`compileall`、74/74 既有 Python 单测、6/6 Node i18n 单测、`git diff --check`。
+- **分支与下一步**：v2-Batch 5 已提交至本地 `feat/agent-erp-v2`，待用户确认推送后进入最后一个切片 **v2-Batch 6（Tier 3 受控 Computer Use 兜底执行器：白名单沙盒 + 敏感点击截图确认 + v2.0 全量封板）**。
 
 ### 2026-12-15 AI-Native ERP v2.0 Batch 4（L2 未命中动态规划器：意图记忆 + 澄清追问 + “不对重分析” + 个人随时存快捷指令）完成验收
 

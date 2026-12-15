@@ -24,6 +24,7 @@ import { OrdersWorkbenchPanel } from "./OrdersWorkbenchPanel";
 import { QuotationArtifactCard } from "./QuotationArtifactCard";
 import { ScreenshotPurchasePanel } from "./ScreenshotPurchasePanel";
 import type { WorkspaceTab } from "./SidebarNav";
+import { WorkflowWorkshopPanel } from "./WorkflowWorkshopPanel";
 
 interface CommandMessage {
   id: string;
@@ -485,6 +486,18 @@ export const UnifiedCommandCenter: React.FC<UnifiedCommandCenterProps> = ({
               onPreviewDoc={onPreviewDoc}
               onShortcutSaved={loadShortcuts}
             />
+          )}
+
+          {currentCanvas?.widget === "evolution" && (
+            <div style={{ padding: 16 }}>
+              <WorkflowWorkshopPanel
+                onWorkflowsChanged={() => {
+                  apiClient.listV2Workflows().then(setWorkflows).catch(() => {});
+                  void onRefreshGlobal();
+                }}
+                onTryPrompt={(p) => void dispatchMessage(p, null)}
+              />
+            </div>
           )}
 
           {currentCanvas?.widget === "models" && (

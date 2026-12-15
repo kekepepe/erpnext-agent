@@ -13,6 +13,7 @@ import { ScreenshotPurchasePanel } from "./components/ScreenshotPurchasePanel";
 import { SidebarNav, type WorkspaceTab } from "./components/SidebarNav";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { UnifiedCommandCenter } from "./components/UnifiedCommandCenter";
+import { WorkflowWorkshopPanel } from "./components/WorkflowWorkshopPanel";
 import { useSession } from "./state/session";
 import { formatOperatorName } from "./utils/zhLabels";
 import type {
@@ -60,20 +61,23 @@ export default function App() {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [quoteWide, setQuoteWide] = useState(false);
+  const [pendingEvolutionCount, setPendingEvolutionCount] = useState(0);
 
   const refreshState = useCallback(async () => {
     try {
-      const [h, who, list, opts] = await Promise.all([
+      const [h, who, list, opts, evo] = await Promise.all([
         apiClient.getHealth(),
         apiClient.getAuthWhoAmI(actor).catch(() => null),
         apiClient.listQuotations(),
         apiClient.getQuotationOptions(actor),
+        apiClient.getEvolutionOverview().catch(() => null),
       ]);
       setHealth(h);
       if (who) setAuthInfo(who);
       setHistory(list);
       setCustomers(opts.customers);
       setProducts(opts.products);
+      if (evo) setPendingEvolutionCount(evo.pendingBossCount);
     } catch {
       // Backend might still be booting
     }
@@ -346,6 +350,7 @@ export default function App() {
           activeTab={tab}
           onSelectTab={setTab}
           alertBadgeCount={health?.alertSummary?.badgeTotal ?? 0}
+          pendingEvolutionCount={pendingEvolutionCount}
         />
       )}
       <div className="main-column">
@@ -415,6 +420,13 @@ export default function App() {
           <ScreenshotPurchasePanel />
         ) : tab === "alerts" ? (
           <AlertCenterPanel onNavigateTab={setTab} onChanged={refreshState} />
+        ) : tab === "evolution" ? (
+          <main className="workspace-single">
+            <WorkflowWorkshopPanel
+              onWorkflowsChanged={() => void refreshState()}
+              onTryPrompt={() => setTab("command")}
+            />
+          </main>
         ) : tab === "governance" ? (
           <main className="workspace-single">
             <ApprovalGovernancePanel

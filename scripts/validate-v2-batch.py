@@ -243,11 +243,22 @@ def validate_v2_batch_4() -> None:
     print("=== v2-Batch 4 验收门禁全部通过（PASS） ===")
 
 
+def validate_v2_batch_5() -> None:
+    print("=== v2-Batch 5 验收门禁：L3 每周周日高阈值自总结自进化工作流（空周静默）+ 老板审批工坊 ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_v2_batch5.py"], env=env, label="v2-Batch 5 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 v2-Batch 5 编译构建")
+    print("=== v2-Batch 5 验收门禁全部通过（PASS） ===")
+
+
 V2_BATCH_RUNNERS = {
     1: validate_v2_batch_1,
     2: validate_v2_batch_2,
     3: validate_v2_batch_3,
     4: validate_v2_batch_4,
+    5: validate_v2_batch_5,
 }
 
 

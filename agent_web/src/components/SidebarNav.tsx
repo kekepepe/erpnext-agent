@@ -7,6 +7,7 @@ export type WorkspaceTab =
   | "fulfillment"
   | "screenshot"
   | "alerts"
+  | "evolution"
   | "governance"
   | "models";
 
@@ -14,12 +15,14 @@ interface SidebarNavProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   alertBadgeCount?: number;
+  pendingEvolutionCount?: number;
 }
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   activeTab,
   onSelectTab,
   alertBadgeCount = 0,
+  pendingEvolutionCount = 0,
 }) => {
   return (
     <aside className="sidebar" style={{ justifyContent: "space-between" }}>
@@ -96,6 +99,22 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             <span>★ AI 对话中枢</span>
             <span className="nav-tag" style={{ background: "#2563eb", color: "#fff" }}>
               统一
+            </span>
+          </button>
+          <button
+            className={`nav-item ${activeTab === "evolution" ? "active" : ""}`}
+            onClick={() => onSelectTab("evolution")}
+          >
+            <span>工作流自进化工坊</span>
+            <span
+              className="nav-tag"
+              style={
+                pendingEvolutionCount > 0
+                  ? { background: "#d97706", color: "#fff", fontWeight: 700 }
+                  : undefined
+              }
+            >
+              {pendingEvolutionCount > 0 ? pendingEvolutionCount : "进化"}
             </span>
           </button>
           <button

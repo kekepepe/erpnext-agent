@@ -27,9 +27,14 @@ from .visual_choreographer import (
     build_quotation_visual_plan,
     build_screenshot_visual_plan,
 )
+from .workflow_evolution import match_evolved_l1_workflow
 
 DOC_ID_RE = re.compile(r"\b((?:SAL-QTN|SAL-ORD|PUR-ORD|TB|SHP)-[A-Za-z0-9\-]+)\b", re.IGNORECASE)
 QTY_HINT_RE = re.compile(r"\d+\s*(?:件|把|支|盒|箱|套|个|包|pcs|pc|box|boxes|set|ea)", re.IGNORECASE)
+ANALYTICS_QUERY_RE = re.compile(
+    r"(筛选|排序|倒序|降序|升序|排出来|汇总|统计|导出\s*excel|导出表格|导出清单|金额超过|金额大于)",
+    re.IGNORECASE,
+)
 
 BUILTIN_WORKFLOWS: list[dict[str, Any]] = [
     {
@@ -321,6 +326,18 @@ def dispatch_v2_chat(
             "data": {},
         }
 
+    if re.search(r"(工作流工坊|自进化|周日复盘|本周复盘|候选工作流|审批工作流)", msg, re.IGNORECASE):
+        return {
+            "workflowId": "wf.governance.evolution",
+            "workflowName": "自进化工作流工坊（周日高阈值复盘）",
+            "matchType": "builtin",
+            "confidence": 0.94,
+            "reply": "已在右侧为您打开「自进化工作流工坊」，可查看每周周日高阈值复盘报告、审批候选工作流转正，或管理已上线 L1 工作流的启停与回滚。",
+            "docLinks": [],
+            "canvas": {"widget": "evolution", "title": "工作流工坊（自进化审批）", "props": {}},
+            "data": {},
+        }
+
     # 7. Taobao / 1688 screenshot purchase intent (text fallback or open workbench)
     if re.search(r"(淘宝|1688|拼多多|京东|截图采购|截图入库|实付款)", msg, re.IGNORECASE):
         if re.search(r"(订单编号|实付款|实付)", msg):
@@ -360,8 +377,10 @@ def dispatch_v2_chat(
             "data": {},
         }
 
-    # 8. Purchase Order intent
-    if re.search(r"(采购单|采购订单|向.+采购|供应商采购|进货单)", msg, re.IGNORECASE):
+    # 8. Purchase Order intent (skip pure analytics/export queries without quantities so L3/L2 handles them)
+    if re.search(r"(采购单|采购订单|向.+采购|供应商采购|进货单)", msg, re.IGNORECASE) and not (
+        ANALYTICS_QUERY_RE.search(msg) and not QTY_HINT_RE.search(msg)
+    ):
         if QTY_HINT_RE.search(msg):
             data = create_order_flow(
                 order_type="purchase_order",
@@ -412,8 +431,12 @@ def dispatch_v2_chat(
             "data": {},
         }
 
-    # 9. Sales Order intent
-    if re.search(r"(销售单|销售订单|中英对照|客户下单|客户采购单|下单|purchase\s+order|\bpo\s*#|\bpo\s*no)", msg, re.IGNORECASE):
+    # 9. Sales Order intent (skip pure analytics/export queries without quantities)
+    if re.search(
+        r"(销售单|销售订单|中英对照|客户下单|客户采购单|下单|purchase\s+order|\bpo\s*#|\bpo\s*no)",
+        msg,
+        re.IGNORECASE,
+    ) and not (ANALYTICS_QUERY_RE.search(msg) and not QTY_HINT_RE.search(msg)):
         if QTY_HINT_RE.search(msg):
             data = create_order_flow(
                 order_type="sales_order",
@@ -464,10 +487,11 @@ def dispatch_v2_chat(
             "data": {},
         }
 
-    # 10. Quotation intent (explicit keyword OR has customer + quantity)
-    if re.search(r"(报价|询价|报个价|quote|quotation)", msg, re.IGNORECASE) or (
-        QTY_HINT_RE.search(msg) and re.search(r"(客户|螺栓|螺母|扳手|钻头)", msg)
-    ):
+    # 10. Quotation intent (explicit keyword OR has customer + quantity; skip pure analytics/export queries)
+    if (
+        re.search(r"(报价|询价|报个价|quote|quotation)", msg, re.IGNORECASE)
+        or (QTY_HINT_RE.search(msg) and re.search(r"(客户|螺栓|螺母|扳手|钻头)", msg))
+    ) and not (ANALYTICS_QUERY_RE.search(msg) and not QTY_HINT_RE.search(msg)):
         if QTY_HINT_RE.search(msg):
             try:
                 data = run_quotation_walking_skeleton(
@@ -509,6 +533,34 @@ def dispatch_v2_chat(
             "docLinks": [],
             "canvas": {"widget": "quotation", "title": "智能询价报价工作台", "props": {}},
             "data": {},
+        }
+
+    # 10.5 Boss-approved Evolved L1 Workflows (promoted from weekly Sunday reflection!)
+    evolved_hit = match_evolved_l1_workflow(
+        prompt=msg,
+        operator=operator,
+        role=role,
+        store=store,
+    )
+    if evolved_hit:
+        ewf = evolved_hit["workflow"]
+        plan_rec = evolved_hit["planRecord"]
+        return {
+            "workflowId": ewf["id"],
+            "workflowName": f"{ewf['name']}（已转正 L1）",
+            "matchType": "evolved_l1",
+            "confidence": evolved_hit["confidence"],
+            "reply": (
+                f"已命中老板批准转正的企业级自进化 L1 工作流「{ewf['name']}」（v{ewf['version']}，累计命中 {ewf['hitCount']} 次）。"
+                "右侧已按固化模板拆解好执行步骤并完成实时权限预检，请核对后点击「确认执行」。"
+            ),
+            "docLinks": mentioned_links,
+            "canvas": {
+                "widget": "dynamic_plan",
+                "title": f"L1自进化 · {ewf['name'][:14]}",
+                "props": {"intentId": plan_rec["id"]},
+            },
+            "data": plan_rec,
         }
 
     # 11. Unmatched intent -> v2-Batch 4 L2 Dynamic Planner (records intent memory + generates governed Plan Card!)
