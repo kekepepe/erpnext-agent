@@ -48,6 +48,14 @@ from .workflows.quotation_flow import (
     submit_quotation_for_manager_flow,
     update_quotation_draft_flow,
 )
+from .workflows.screenshot_purchase_flow import (
+    confirm_and_receive_screenshot_flow,
+    ingest_screenshot_purchase_flow,
+    reject_screenshot_purchase_flow,
+    reship_from_wakeup_todo_flow,
+    submit_screenshot_purchase_flow,
+    update_screenshot_purchase_flow,
+)
 
 
 class ModelProviderUpsertRequest(BaseModel):
@@ -246,6 +254,32 @@ class AfterSalesCreateRequest(BaseModel):
 
 class OperationalQARequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
+
+
+class ScreenshotLineEditItem(BaseModel):
+    rawTitle: str = ""
+    productId: str = ""
+    uom: str = "件"
+    quantity: str = "1"
+    unitPrice: str = "0.00"
+
+
+class ScreenshotUpdateRequest(BaseModel):
+    platform: str | None = None
+    externalOrderNo: str | None = None
+    shopName: str | None = None
+    carrierName: str | None = None
+    trackingNo: str | None = None
+    targetMode: str | None = None
+    freightAmount: str | None = None
+    discountAmount: str | None = None
+    paidAmount: str | None = None
+    lines: list[ScreenshotLineEditItem] | None = None
+
+
+class WakeupReshipRequest(BaseModel):
+    carrierName: str = "顺丰速运"
+    trackingNo: str = ""
 
 
 def _public_provider_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -1326,6 +1360,174 @@ def create_app(
                 role=role,
                 erp=erp,
                 store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    # --- Batch 5: Taobao/1688 Purchase Screenshot Ingestion, Stock-In & Backorder Auto-Wakeup ---
+
+    @app.post("/api/v1/screenshot-purchases/ingest")
+    async def ingest_screenshot_purchase(
+        file: UploadFile | None = File(default=None),
+        fallbackText: str = Form(default=""),
+        targetMode: str = Form(default="po_and_receipt"),
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        img_bytes = await file.read() if file is not None else None
+        if img_bytes and len(img_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail={"code": "FILE_TOO_LARGE", "message": "截图文件不得超过 15MB。"})
+        try:
+            data = ingest_screenshot_purchase_flow(
+                image_filename=file.filename or "screenshot.png" if file is not None else "",
+                image_bytes=img_bytes,
+                fallback_text=fallbackText,
+                target_mode=targetMode,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                vault=vault,
+                gateway=llm_gateway,
+                attachments_dir=cfg.data_dir / "attachments",
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/screenshot-purchases")
+    def list_screenshot_purchases() -> dict[str, Any]:
+        policy = store.get_approval_policy()
+        rows = [
+            {
+                **r,
+                "requireManagerApproval": policy["requireManagerApproval"],
+                "imageUrl": f"/api/v1/screenshot-purchases/{r['id']}/image" if r.get("imagePath") else "",
+            }
+            for r in store.list_screenshot_purchases(limit=50)
+        ]
+        return {"data": {"records": rows}}
+
+    @app.get("/api/v1/screenshot-purchases/{record_id}")
+    def get_screenshot_purchase(record_id: str) -> dict[str, Any]:
+        rec = store.get_screenshot_purchase(record_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到截图采购记录。"})
+        policy = store.get_approval_policy()
+        return {
+            "data": {
+                **rec,
+                "requireManagerApproval": policy["requireManagerApproval"],
+                "imageUrl": f"/api/v1/screenshot-purchases/{rec['id']}/image" if rec.get("imagePath") else "",
+            }
+        }
+
+    @app.put("/api/v1/screenshot-purchases/{record_id}")
+    def update_screenshot_purchase(
+        record_id: str,
+        req: ScreenshotUpdateRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = update_screenshot_purchase_flow(
+                record_id=record_id,
+                payload=req.model_dump(exclude_none=True),
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/screenshot-purchases/{record_id}/submit")
+    def submit_screenshot_purchase(
+        record_id: str,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = submit_screenshot_purchase_flow(record_id=record_id, operator=operator, role=role, store=store)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/screenshot-purchases/{record_id}/reject")
+    def reject_screenshot_purchase(
+        record_id: str,
+        req: RejectQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = reject_screenshot_purchase_flow(
+                record_id=record_id, reason=req.reason, operator=operator, role=role, store=store
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.post("/api/v1/screenshot-purchases/{record_id}/confirm")
+    def confirm_screenshot_purchase(
+        record_id: str,
+        req: ConfirmQuotationRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = confirm_and_receive_screenshot_flow(
+                record_id=record_id,
+                confirm_note=req.confirmNote,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                require_submitted_stage=req.requireSubmittedStage,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v1/screenshot-purchases/{record_id}/image")
+    def download_screenshot_image(record_id: str):
+        rec = store.get_screenshot_purchase(record_id)
+        if not rec or not rec.get("imagePath"):
+            raise HTTPException(status_code=404, detail="截图原图不存在。")
+        path = Path(rec["imagePath"])
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="截图原图不存在。")
+        return FileResponse(path=str(path), filename=rec.get("imageFilename") or path.name)
+
+    @app.get("/api/v1/wakeup-todos")
+    def list_wakeup_todos(onlyOpen: bool = True) -> dict[str, Any]:
+        return {"data": {"todos": store.list_wakeup_todos(only_open=onlyOpen)}}
+
+    @app.post("/api/v1/wakeup-todos/{todo_id}/reship")
+    def reship_from_wakeup_todo(
+        todo_id: str,
+        req: WakeupReshipRequest,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        operator, role = _actor(x_operator, x_role)
+        try:
+            data = reship_from_wakeup_todo_flow(
+                todo_id=todo_id,
+                carrier_name=req.carrierName,
+                tracking_no=req.trackingNo,
+                operator=operator,
+                role=role,
+                erp=erp,
+                store=store,
+                export_dir=cfg.export_dir,
             )
         except ErpAdapterError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None

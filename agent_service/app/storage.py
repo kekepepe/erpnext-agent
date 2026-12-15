@@ -249,6 +249,60 @@ class AgentStore:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS agent_screenshot_purchases (
+                    id TEXT PRIMARY KEY,
+                    platform TEXT NOT NULL,
+                    external_order_no TEXT NOT NULL,
+                    shop_name TEXT NOT NULL DEFAULT '',
+                    supplier_id TEXT NOT NULL DEFAULT 'SUP-TAOBAO',
+                    order_time TEXT NOT NULL DEFAULT '',
+                    carrier_name TEXT NOT NULL DEFAULT '',
+                    tracking_no TEXT NOT NULL DEFAULT '',
+                    subtotal_amount TEXT NOT NULL DEFAULT '0.00',
+                    freight_amount TEXT NOT NULL DEFAULT '0.00',
+                    discount_amount TEXT NOT NULL DEFAULT '0.00',
+                    paid_amount TEXT NOT NULL DEFAULT '0.00',
+                    math_balanced INTEGER NOT NULL DEFAULT 1,
+                    math_diff TEXT NOT NULL DEFAULT '0.00',
+                    math_warning TEXT NOT NULL DEFAULT '',
+                    parse_track TEXT NOT NULL DEFAULT 'local_ocr_rule',
+                    ocr_text TEXT NOT NULL DEFAULT '',
+                    image_filename TEXT NOT NULL DEFAULT '',
+                    image_path TEXT NOT NULL DEFAULT '',
+                    target_mode TEXT NOT NULL DEFAULT 'po_and_receipt',
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    approval_mode INTEGER NOT NULL DEFAULT 2,
+                    lines_json TEXT NOT NULL DEFAULT '[]',
+                    linked_po_id TEXT NOT NULL DEFAULT '',
+                    receipt_id TEXT NOT NULL DEFAULT '',
+                    woken_backorders_json TEXT NOT NULL DEFAULT '[]',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    submitted_by TEXT NOT NULL DEFAULT '',
+                    confirmed_by TEXT NOT NULL DEFAULT '',
+                    confirmed_at TEXT NOT NULL DEFAULT '',
+                    reject_reason TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(platform, external_order_no)
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_wakeup_todos (
+                    id TEXT PRIMARY KEY,
+                    backorder_id TEXT NOT NULL,
+                    sales_order_id TEXT NOT NULL,
+                    customer_id TEXT NOT NULL,
+                    customer_name TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    product_name TEXT NOT NULL,
+                    backorder_qty TEXT NOT NULL,
+                    restocked_qty TEXT NOT NULL,
+                    source_receipt_id TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    message TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS agent_audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     operator TEXT NOT NULL,
@@ -1304,4 +1358,196 @@ class AgentStore:
             "trackingNo": row["tracking_no"],
             "operator": row["operator"],
             "createdAt": row["created_at"],
+        }
+
+    # --- Batch 5: Taobao / E-Commerce Screenshot Purchases & Backorder Wakeup Todos ---
+
+    def find_screenshot_by_external_order(self, platform: str, external_order_no: str) -> dict[str, Any] | None:
+        if not external_order_no.strip():
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM agent_screenshot_purchases
+                WHERE LOWER(platform) = LOWER(?) AND UPPER(external_order_no) = UPPER(?)
+                LIMIT 1
+                """,
+                (platform.strip(), external_order_no.strip()),
+            ).fetchone()
+        return self._screenshot_row_to_dict(row) if row else None
+
+    def save_screenshot_purchase(self, rec: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at FROM agent_screenshot_purchases WHERE id = ?", (rec["id"],)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_screenshot_purchases (
+                    id, platform, external_order_no, shop_name, supplier_id, order_time,
+                    carrier_name, tracking_no, subtotal_amount, freight_amount, discount_amount,
+                    paid_amount, math_balanced, math_diff, math_warning, parse_track, ocr_text,
+                    image_filename, image_path, target_mode, status, approval_mode, lines_json,
+                    linked_po_id, receipt_id, woken_backorders_json, created_by, submitted_by,
+                    confirmed_by, confirmed_at, reject_reason, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["id"],
+                    rec["platform"],
+                    rec["externalOrderNo"],
+                    rec.get("shopName", ""),
+                    rec.get("supplierId", "SUP-TAOBAO"),
+                    rec.get("orderTime", ""),
+                    rec.get("carrierName", ""),
+                    rec.get("trackingNo", ""),
+                    str(rec.get("subtotalAmount", "0.00")),
+                    str(rec.get("freightAmount", "0.00")),
+                    str(rec.get("discountAmount", "0.00")),
+                    str(rec.get("paidAmount", "0.00")),
+                    1 if rec.get("mathBalanced", True) else 0,
+                    str(rec.get("mathDiff", "0.00")),
+                    rec.get("mathWarning", ""),
+                    rec.get("parseTrack", "local_ocr_rule"),
+                    rec.get("ocrText", ""),
+                    rec.get("imageFilename", ""),
+                    rec.get("imagePath", ""),
+                    rec.get("targetMode", "po_and_receipt"),
+                    rec.get("status", "draft"),
+                    int(rec.get("approvalMode", 2)),
+                    json.dumps(rec.get("lines", []), ensure_ascii=False),
+                    rec.get("linkedPoId", ""),
+                    rec.get("receiptId", ""),
+                    json.dumps(rec.get("wokenBackorders", []), ensure_ascii=False),
+                    rec.get("createdBy", ""),
+                    rec.get("submittedBy", ""),
+                    rec.get("confirmedBy", ""),
+                    rec.get("confirmedAt", ""),
+                    rec.get("rejectReason", ""),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_screenshot_purchases WHERE id = ?", (rec["id"],)).fetchone()
+        return self._screenshot_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_screenshot_purchase(self, record_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_screenshot_purchases WHERE id = ? LIMIT 1", (record_id,)
+            ).fetchone()
+        return self._screenshot_row_to_dict(row) if row else None
+
+    def list_screenshot_purchases(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_screenshot_purchases ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._screenshot_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _screenshot_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "platform": row["platform"],
+            "externalOrderNo": row["external_order_no"],
+            "shopName": row["shop_name"],
+            "supplierId": row["supplier_id"],
+            "orderTime": row["order_time"],
+            "carrierName": row["carrier_name"],
+            "trackingNo": row["tracking_no"],
+            "subtotalAmount": row["subtotal_amount"],
+            "freightAmount": row["freight_amount"],
+            "discountAmount": row["discount_amount"],
+            "paidAmount": row["paid_amount"],
+            "mathBalanced": bool(row["math_balanced"]),
+            "mathDiff": row["math_diff"],
+            "mathWarning": row["math_warning"],
+            "parseTrack": row["parse_track"],
+            "ocrText": row["ocr_text"],
+            "imageFilename": row["image_filename"],
+            "imagePath": row["image_path"],
+            "targetMode": row["target_mode"],
+            "status": row["status"],
+            "approvalMode": int(row["approval_mode"]),
+            "lines": json.loads(row["lines_json"]),
+            "linkedPoId": row["linked_po_id"],
+            "receiptId": row["receipt_id"],
+            "wokenBackorders": json.loads(row["woken_backorders_json"]),
+            "createdBy": row["created_by"],
+            "submittedBy": row["submitted_by"],
+            "confirmedBy": row["confirmed_by"],
+            "confirmedAt": row["confirmed_at"],
+            "rejectReason": row["reject_reason"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_wakeup_todo(self, todo: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            existing = conn.execute("SELECT created_at FROM agent_wakeup_todos WHERE id = ?", (todo["id"],)).fetchone()
+            created_at = existing["created_at"] if existing else now
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO agent_wakeup_todos (
+                    id, backorder_id, sales_order_id, customer_id, customer_name,
+                    product_id, product_name, backorder_qty, restocked_qty,
+                    source_receipt_id, status, message, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    todo["id"],
+                    todo["backorderId"],
+                    todo["salesOrderId"],
+                    todo["customerId"],
+                    todo["customerName"],
+                    todo["productId"],
+                    todo["productName"],
+                    str(todo["backorderQty"]),
+                    str(todo["restockedQty"]),
+                    todo["sourceReceiptId"],
+                    todo.get("status", "open"),
+                    todo["message"],
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM agent_wakeup_todos WHERE id = ?", (todo["id"],)).fetchone()
+        return self._wakeup_row_to_dict(row)  # type: ignore[arg-type]
+
+    def get_wakeup_todo(self, todo_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM agent_wakeup_todos WHERE id = ? LIMIT 1", (todo_id,)).fetchone()
+        return self._wakeup_row_to_dict(row) if row else None
+
+    def list_wakeup_todos(self, only_open: bool = True) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if only_open:
+                rows = conn.execute(
+                    "SELECT * FROM agent_wakeup_todos WHERE status = 'open' ORDER BY created_at DESC"
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM agent_wakeup_todos ORDER BY created_at DESC LIMIT 100").fetchall()
+        return [self._wakeup_row_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _wakeup_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "backorderId": row["backorder_id"],
+            "salesOrderId": row["sales_order_id"],
+            "customerId": row["customer_id"],
+            "customerName": row["customer_name"],
+            "productId": row["product_id"],
+            "productName": row["product_name"],
+            "backorderQty": row["backorder_qty"],
+            "restockedQty": row["restocked_qty"],
+            "sourceReceiptId": row["source_receipt_id"],
+            "status": row["status"],
+            "message": row["message"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
         }

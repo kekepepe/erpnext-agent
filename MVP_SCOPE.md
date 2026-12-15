@@ -31,5 +31,5 @@
 | **Batch 2** | 报价完整闭环 + 三模式审批（文件解析、SKU 三层匹配与别名回写、多单位换算防错、行内快捷建品、**草稿全字段人工编辑与 Diff 留痕**、**可配置两阶段确认流：默认经办修改提交→经理复核/退回，支持后续一键切单人自确认**、模式 1/2/3 审批与审计、完整固定报价单 Excel/PDF） | `.venv-agent/bin/python scripts/validate-v1-batch.py --batch 2` | `DONE` |
 | **Batch 3** | 多格式/纯英文客户来单 → 固定中英对照销售单 + 采购单同构 + 客户改单 Diff（锁定已发量） | `.venv-agent/bin/python scripts/validate-v1-batch.py --batch 3` | `DONE` |
 | **Batch 4** | 分批发货、欠货补发池、一单多快递（不印订单上）、历史欠货对话精准问答、随箱装箱单与轻量售后补损 | `.venv-agent/bin/python scripts/validate-v1-batch.py --batch 4` | `DONE` |
-| **Batch 5** | 淘宝等采购截图转采购入库（本地 OCR + LLM 双轨、防重、算术平账、原图挂账）+ 到货自动唤醒欠货补发 | `.venv-agent/bin/python scripts/validate-v1-batch.py --batch 5` | `PENDING` |
+| **Batch 5** | 淘宝等采购截图转采购入库（本地 OCR + LLM 双轨、防重、算术平账、原图挂账）+ 到货自动唤醒欠货补发 | `.venv-agent/bin/python scripts/validate-v1-batch.py --batch 5` | `DONE` |
 | **Batch 6** | 主动预警提醒引擎（热销 ABC 低库存 + 加急/超时 SLA）+ v1.0 全量端到端回归与收尾封板 | `.venv-agent/bin/python scripts/validate-v1-batch.py --all` | `PENDING` |

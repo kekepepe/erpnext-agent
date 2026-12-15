@@ -2,7 +2,7 @@
 project: ERPNext-agent
 status: active
 current_phase: v1.0 Refactor (Route A — AI-Native Workbench + Agent Service + Headless ERPNext Kernel)
-current_task: Batch 4 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 5 start
+current_task: Batch 5 DONE locally on feat/agent-erp-v1 — awaiting owner push confirmation and Batch 6 start
 last_updated: 2026-12-15
 updated_by: Antigravity
 ---
@@ -10,6 +10,18 @@ updated_by: Antigravity
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-15 AI-Native ERP v1.0 Batch 5（淘宝等采购截图转采购入库 + 算术平账防重 + 到货自动唤醒欠货补发）完成验收
+
+- **Batch 4 推送完成**：`6bb80a7` 已核验推送至 `origin/feat/agent-erp-v1`。
+- **本地 RapidOCR + BYOK LLM 双轨截图解析与算术平账**：新增 [screenshot_parser.py](../agent_service/app/ingestion/screenshot_parser.py)（基于 `rapidocr-onnxruntime` 本地提取文字与坐标并按 Y 轴同行聚合，结合 BYOK DeepSeek / MiniMax 或确定性解析器剥离「满减/红包/官方立减/88VIP」等营销噪音，识别平台、订单号、实际店铺名、商品行、运费、优惠与实付总额；由确定性 `Decimal` 执行 `货款小计 + 运费 - 优惠 == 实付总额` 强校验）。
+- **采购单防重、原图挂账与两阶段/单人入库过账**：在 [storage.py](../agent_service/app/storage.py) 新增 `agent_screenshot_purchases`（`UNIQUE(platform, external_order_no)` 防重复提交返回 `409 DUPLICATE_SCREENSHOT_ORDER`）与 `agent_wakeup_todos` 表；新增 [screenshot_purchase_flow.py](../agent_service/app/workflows/screenshot_purchase_flow.py) 实现截图上传永久保存原图（`GET /api/v1/screenshot-purchases/{id}/image`）、行内人工核改与别名回写、平账不齐拦截（`422 SCREENSHOT_UNBALANCED`）、支持默认「零星电商采购商（`SUP-TAOBAO`）+ 实际店铺名留痕」、以及按审批策略确认后自动落盘 ERP 采购单与采购入库并回补库存。
+- **到货自动唤醒欠货补发池与一键补发**：采购截图审批入库过账后，自动扫描 `sales_order_backorders` 中匹配 SKU 的 `waiting_restock` 记录，将状态流转为 `ready_to_reship` 并写入 `agent_wakeup_todos` 待办；支持在工作台一键触发补发（`POST /api/v1/wakeup-todos/{id}/reship`），自动扣减新库存、生成随箱分批装箱单并关闭原欠货行。
+- **前端工作区落地**：新增 [ScreenshotPurchasePanel.tsx](../agent_web/src/components/ScreenshotPurchasePanel.tsx)（解锁侧栏 B5「淘宝截图转采购入库」），支持截图上传与原图预览、平账校验状态展示、行内编辑核改、两阶段/单人入库审批与到货补发待办一键补发。
+- **实测验证通过**：
+  - `.venv-agent/bin/python scripts/validate-v1-batch.py --all` 退出码 0（Batch 1–5 全部 PASS；涵盖 [test_batch5.py](../agent_service/tests/test_batch5.py) 真实渲染合成淘宝截图 PNG + RapidOCR 端到端解析、重复订单号 409 拦截、算术不平 422 拦截与人工修正、两阶段入库过账、欠货自动唤醒与一键补发，`npm run build` 0 报错，及临时端口实跑 HTTP 烟测）。
+  - 全量回归通过：`compileall`、74 项既有 Python 单测、6 项 Node i18n 单测、`git diff --check`、敏感信息扫描 0 命中。
+- **分支与下一步**：Batch 5 已提交至本地 `feat/agent-erp-v1`，待用户确认推送至 `origin/feat/agent-erp-v1` 后进入 **Batch 6（主动预警提醒引擎：热销 ABC 低库存预警 + 加急/超时未处理订单 SLA 提醒 + v1.0 全量回归与封板）**。
 
 ### 2026-12-15 AI-Native ERP v1.0 Batch 4（分批发货 + 欠货补发池 + 一单多快递隔离 + 历史欠货精准问答）完成验收
 

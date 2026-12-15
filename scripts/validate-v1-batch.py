@@ -471,11 +471,124 @@ def validate_batch_4() -> None:
     print("=== Batch 4 验收门禁全部通过（PASS） ===")
 
 
+def validate_batch_5() -> None:
+    print("=== Batch 5 验收门禁：淘宝等采购截图转采购入库（RapidOCR + 防重 + 平账 + 自动唤醒欠货） ===")
+
+    py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_batch5.py"], env=env, label="Agent Service Batch 5 单测")
+    _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 Batch 5 编译构建")
+
+    port = _free_port()
+    with tempfile.TemporaryDirectory(prefix="agent-erp-b5-gate-") as tmpdir:
+        run_env = {
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT),
+            "AGENT_ERP_DATA_DIR": tmpdir,
+            "ERP_BACKEND_MODE": "synthetic",
+        }
+        proc = subprocess.Popen(
+            [py_agent, "-m", "uvicorn", "agent_service.app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            ready = False
+            for _ in range(40):
+                try:
+                    r = httpx.get(f"{base_url}/health", timeout=1.0)
+                    if r.status_code == 200 and r.json().get("status") == "ok":
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("Batch 5 agent_service 启动超时。")
+
+            # 1. Create open backorder for 65 wrenches
+            so_r = httpx.post(
+                f"{base_url}/api/v1/orders/chat",
+                headers={"X-Operator": "sales_clerk_01", "X-Role": "sales_clerk", "Idempotency-Key": "gate-b5-so"},
+                json={"orderType": "sales_order", "partnerId": "CUST-A", "message": "客户A下单 150把 14mm梅花扳手"},
+                timeout=10.0,
+            )
+            so_id = so_r.json()["data"]["erpOrderId"]
+            httpx.post(
+                f"{base_url}/api/v1/orders/{so_id}/shipments",
+                headers={"X-Operator": "wh_clerk_01", "X-Role": "warehouse_clerk"},
+                json={"autoSplitByStock": True},
+                timeout=10.0,
+            )
+
+            # 2. Ingest Taobao purchase -> verify duplicate 409 -> 2-stage approve stock-in -> verify wakeup -> 1-click reship
+            tb_text = (
+                "淘宝订单详情\n店铺: 精工五金旗舰店\n订单编号: 5566778899001122\n"
+                "包邮加厚铬钒钢棘轮梅花扳手14mm 18.00 x 70\n运费: 10.00\n优惠: 20.00\n实付款: 1250.00"
+            )
+            ing = httpx.post(
+                f"{base_url}/api/v1/screenshot-purchases/ingest",
+                headers={"X-Operator": "purch_clerk_01", "X-Role": "purchase_clerk"},
+                data={"fallbackText": tb_text, "targetMode": "po_and_receipt"},
+                timeout=15.0,
+            )
+            if ing.status_code != 200 or not ing.json()["data"]["mathBalanced"]:
+                raise RuntimeError(f"淘宝采购解析失败：{ing.status_code} {ing.text}")
+            rec_id = ing.json()["data"]["id"]
+
+            dup = httpx.post(
+                f"{base_url}/api/v1/screenshot-purchases/ingest",
+                headers={"X-Operator": "purch_clerk_01", "X-Role": "purchase_clerk"},
+                data={"fallbackText": tb_text, "targetMode": "po_and_receipt"},
+                timeout=10.0,
+            )
+            if dup.status_code != 409:
+                raise RuntimeError(f"重复淘宝订单号未被拦截：{dup.status_code}")
+
+            httpx.post(
+                f"{base_url}/api/v1/screenshot-purchases/{rec_id}/submit",
+                headers={"X-Operator": "purch_clerk_01", "X-Role": "purchase_clerk"},
+                timeout=10.0,
+            )
+            conf = httpx.post(
+                f"{base_url}/api/v1/screenshot-purchases/{rec_id}/confirm",
+                headers={"X-Operator": "purch_mgr_01", "X-Role": "purchase_manager"},
+                json={"confirmNote": "Batch 5 门禁审批入库", "requireSubmittedStage": True},
+                timeout=10.0,
+            )
+            if conf.status_code != 200 or len(conf.json()["data"]["wokenBackorders"]) != 1:
+                raise RuntimeError(f"入库后未自动唤醒欠货：{conf.status_code} {conf.text}")
+
+            todo_id = conf.json()["data"]["wokenBackorders"][0]["id"]
+            reship = httpx.post(
+                f"{base_url}/api/v1/wakeup-todos/{todo_id}/reship",
+                headers={"X-Operator": "wh_clerk_01", "X-Role": "warehouse_clerk"},
+                json={"carrierName": "顺丰速运", "trackingNo": "SF_B5_RESHIP"},
+                timeout=10.0,
+            )
+            if reship.status_code != 200 or reship.json()["data"]["todo"]["status"] != "reshipped":
+                raise RuntimeError(f"到货唤醒一键补发失败：{reship.status_code} {reship.text}")
+            print(f"[OK] Batch 5 实跑端到端链路通过：{rec_id}（防重 409 + 算术平账 + 审批入库唤醒 {so_id} + 一键补发结案）")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    print("=== Batch 5 验收门禁全部通过（PASS） ===")
+
+
 BATCH_RUNNERS = {
     1: validate_batch_1,
     2: validate_batch_2,
     3: validate_batch_3,
     4: validate_batch_4,
+    5: validate_batch_5,
 }
 
 

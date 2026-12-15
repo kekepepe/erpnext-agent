@@ -433,3 +433,67 @@ export interface OperationalQAResponse {
   answer: string;
   records: Record<string, unknown>[];
 }
+
+export interface ScreenshotPurchaseLine {
+  lineNo: number;
+  rawTitle: string;
+  cleanTitle: string;
+  productId: string;
+  productName: string;
+  uom: string;
+  quantity: string;
+  unitPrice: string;
+  matchConfidence: number;
+  matchReason: string;
+  needsReview: boolean;
+}
+
+export interface WakeupTodoRecord {
+  id: string;
+  backorderId: string;
+  salesOrderId: string;
+  customerId: string;
+  customerName: string;
+  productId: string;
+  productName: string;
+  backorderQty: string;
+  restockedQty: string;
+  sourceReceiptId: string;
+  status: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface ScreenshotPurchaseRecord {
+  id: string;
+  platform: string;
+  externalOrderNo: string;
+  shopName: string;
+  supplierId: string;
+  orderTime: string;
+  carrierName: string;
+  trackingNo: string;
+  subtotalAmount: string;
+  freightAmount: string;
+  discountAmount: string;
+  paidAmount: string;
+  mathBalanced: boolean;
+  mathDiff: string;
+  mathWarning: string;
+  parseTrack: string;
+  ocrText: string;
+  imageFilename: string;
+  imageUrl: string;
+  targetMode: "po_only" | "po_and_receipt";
+  status: string;
+  approvalMode: number;
+  requireManagerApproval: boolean;
+  lines: ScreenshotPurchaseLine[];
+  linkedPoId: string;
+  receiptId: string;
+  wokenBackorders: WakeupTodoRecord[];
+  createdBy: string;
+  submittedBy: string;
+  confirmedBy: string;
+  rejectReason: string;
+}

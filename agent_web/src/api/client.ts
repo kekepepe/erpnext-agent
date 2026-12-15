@@ -16,8 +16,10 @@ import type {
   ProductOption,
   QuotationOptions,
   QuotationRecordSummary,
+  ScreenshotPurchaseRecord,
   ShipmentRecord,
   SkuAliasRecord,
+  WakeupTodoRecord,
 } from "../types/api";
 
 export interface ActorIdentity {
@@ -641,6 +643,100 @@ export const apiClient = {
       body: JSON.stringify({ question }),
       actor,
     });
+    return res.data;
+  },
+
+  // --- Batch 5: Taobao/1688 Screenshot Purchase & Backorder Wakeup ---
+
+  ingestScreenshotPurchase: async (
+    file: File | null,
+    fallbackText: string,
+    targetMode: "po_only" | "po_and_receipt",
+    actor: ActorIdentity,
+  ) => {
+    const form = new FormData();
+    if (file) form.append("file", file);
+    form.append("fallbackText", fallbackText);
+    form.append("targetMode", targetMode);
+    const res = await requestJson<{ data: ScreenshotPurchaseRecord }>("/api/v1/screenshot-purchases/ingest", {
+      method: "POST",
+      body: form,
+      actor,
+    });
+    return res.data;
+  },
+
+  listScreenshotPurchases: async () => {
+    const res = await requestJson<{ data: { records: ScreenshotPurchaseRecord[] } }>("/api/v1/screenshot-purchases");
+    return res.data.records;
+  },
+
+  updateScreenshotPurchase: async (
+    recordId: string,
+    payload: {
+      platform?: string;
+      externalOrderNo?: string;
+      shopName?: string;
+      trackingNo?: string;
+      targetMode?: string;
+      freightAmount?: string;
+      discountAmount?: string;
+      paidAmount?: string;
+      lines?: { rawTitle: string; productId: string; uom: string; quantity: string; unitPrice: string }[];
+    },
+    actor: ActorIdentity,
+  ) => {
+    const res = await requestJson<{ data: ScreenshotPurchaseRecord }>(
+      `/api/v1/screenshot-purchases/${encodeURIComponent(recordId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+        actor,
+      },
+    );
+    return res.data;
+  },
+
+  submitScreenshotPurchase: async (recordId: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ScreenshotPurchaseRecord }>(
+      `/api/v1/screenshot-purchases/${encodeURIComponent(recordId)}/submit`,
+      { method: "POST", actor },
+    );
+    return res.data;
+  },
+
+  rejectScreenshotPurchase: async (recordId: string, reason: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ScreenshotPurchaseRecord }>(
+      `/api/v1/screenshot-purchases/${encodeURIComponent(recordId)}/reject`,
+      { method: "POST", body: JSON.stringify({ reason }), actor },
+    );
+    return res.data;
+  },
+
+  confirmScreenshotPurchase: async (recordId: string, confirmNote: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: ScreenshotPurchaseRecord }>(
+      `/api/v1/screenshot-purchases/${encodeURIComponent(recordId)}/confirm`,
+      { method: "POST", body: JSON.stringify({ confirmNote, requireSubmittedStage: true }), actor },
+    );
+    return res.data;
+  },
+
+  listWakeupTodos: async (onlyOpen = true) => {
+    const res = await requestJson<{ data: { todos: WakeupTodoRecord[] } }>(
+      `/api/v1/wakeup-todos?onlyOpen=${onlyOpen ? "true" : "false"}`,
+    );
+    return res.data.todos;
+  },
+
+  reshipFromWakeupTodo: async (todoId: string, carrierName: string, trackingNo: string, actor: ActorIdentity) => {
+    const res = await requestJson<{ data: { todo: WakeupTodoRecord } }>(
+      `/api/v1/wakeup-todos/${encodeURIComponent(todoId)}/reship`,
+      {
+        method: "POST",
+        body: JSON.stringify({ carrierName, trackingNo }),
+        actor,
+      },
+    );
     return res.data;
   },
 };

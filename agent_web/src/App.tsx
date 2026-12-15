@@ -6,6 +6,7 @@ import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPane
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
 import { QuotationArtifactCard } from "./components/QuotationArtifactCard";
+import { ScreenshotPurchasePanel } from "./components/ScreenshotPurchasePanel";
 import { SidebarNav, type WorkspaceTab } from "./components/SidebarNav";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { useSession } from "./state/session";
@@ -312,6 +313,8 @@ export default function App() {
           <OrdersWorkbenchPanel />
         ) : tab === "fulfillment" ? (
           <FulfillmentBackorderPanel />
+        ) : tab === "screenshot" ? (
+          <ScreenshotPurchasePanel />
         ) : tab === "governance" ? (
           <main className="workspace-single">
             <ApprovalGovernancePanel

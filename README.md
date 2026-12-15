@@ -13,12 +13,12 @@
 ```
 
 - **配置 BYOK 模型**：进入工作台「BYOK 模型与密钥」，选择 **DeepSeek API**（OpenAI 兼容）或 **MiniMax Coding Plan**（Anthropic 协议，默认 `https://api.minimaxi.com/anthropic`）填入自有 Key 并测试连通性；密钥仅以 Fernet 密文存于本机 `agent_service/data/`，不会进入 Git。
-- **Batch 1–4 验收门禁**：
+- **Batch 1–5 验收门禁**：
 
 ```bash
 .venv-agent/bin/python scripts/validate-v1-batch.py --all
-# 单独验证 Batch 4（分批发货 + 欠货补发池 + 一单多快递隔离打印 + 历史欠货零幻觉问答）：
-.venv-agent/bin/python scripts/validate-v1-batch.py --batch 4
+# 单独验证 Batch 5（淘宝截图 RapidOCR 解析 + 防重 409 + 平账自检 + 审批入库自动唤醒欠货）：
+.venv-agent/bin/python scripts/validate-v1-batch.py --batch 5
 ```
 
 ---
