@@ -2,6 +2,7 @@
 
 ## AI-Native 全定制企业 ERP（v2.0 完整版 · v2-Batch 1–6 & v1.0 Batch 1–6 全闭环）
 
+- **需求与文档目录**：[v1 & v2 产品需求规格说明书](docs/01-需求与设计/v1-v2-产品需求规格说明书.md) · [文档总目录](docs/README.md)
 - **范围契约**：[V2_SCOPE.md](V2_SCOPE.md)（v2.0 5 项 DoD 全达标）· [MVP_SCOPE.md](MVP_SCOPE.md)（v1.0 DoD-1 ~ DoD-5 全达标）· **红线清单**：[NON_GOALS.md](NON_GOALS.md) · **后期池**：[BACKLOG.md](BACKLOG.md)
 - **架构定位**：统一现代 UI 单入口 AI 对话中枢（`agent_web/`）+ 独立 Python 3.12 FastAPI Agent 编排层（`agent_service/`）+ ERPNext Desk 无侵入换肤与左侧下栏直嵌/常驻悬浮助手（`apps/erpnext_zh/`）+ 受控 L3 Business API（`apps/hardware_erp/`）+ ERPNext v16 账务/库存内核（未启动 Docker 时自动切换合约一致的合成 L3 适配器，零直连 ERP 数据库）。
 
@@ -81,7 +82,7 @@ docker compose -f phase0/compose.yaml -f phase0/compose.zh.yaml -f phase0/compos
 ## W6 出入库录单试点与 ERPNext 适配
 
 - **ERPNext 同源录单**：启动工作台后，使用已登录系统账号打开 <http://localhost:8080/w6-entry>，通过 `/api/business/v1` 读写原生 `Purchase Receipt` / `Delivery Note` 草稿，遵循原生角色、公司/仓库权限及审批守卫。运行 `.venv/bin/python scripts/phase0-validate-w6-adapter.py` 可复验实站权限、仓库越权、并发幂等与零过账边界。
-- **独立合成演示**：运行 `python3 scripts/phase0-pilot-api.py` 并打开 <http://127.0.0.1:8093/>，使用合成主数据体验，草稿保存在本机进程内，关闭服务即清空。接口及验收说明见 [W6 Business API](docs/BUSINESS_API_W6.md)。
+- **独立合成演示**：运行 `python3 scripts/phase0-pilot-api.py` 并打开 <http://127.0.0.1:8093/>，使用合成主数据体验，草稿保存在本机进程内，关闭服务即清空。接口及验收说明见 [W6 Business API](docs/02-架构与接口/01-出入库试点业务接口规范-W6.md)。
 
 ## 商品价格档位与订单核对
 
@@ -169,13 +170,13 @@ python3 scripts/phase0-validate-reporting.py
 
 脚本读取 `phase0/reporting-validation.json`，通过原生报表 API 和 REST 只读验证库存余额与流水、采购/销售分析、应收应付、总账、撤销记录和采购/销售单据中英文 HTML 预览。它核对采购退货原单关联及具体科目冲回金额，不创建业务交易。报表日期固定为原始合成场景的 `2026-10-03`；复验日期单独记入证据文档。
 
-P0.9 的 N1–N4 合成技术实施已完成：九类单据分级审批与最小权限、已批准的独立审批守卫、七类原生报表、十类中文 PDF、实时连接及操作 SOP 均有执行证据。见 [验收记录](docs/P09_ACCEPTANCE.md) 和 [操作 SOP](docs/OPERATOR_SOP.md)。P0.10/C0 固定版本合成生命周期已通过，见 [C0验收记录](docs/C0_ACCEPTANCE.md)。中文工作台入口为 `/desk/hardware-workbench`；完整语义/操作验收、真实映射、全量迁移、恢复和岗位 UAT 仍未完成。
+P0.9 的 N1–N4 合成技术实施已完成：九类单据分级审批与最小权限、已批准的独立审批守卫、七类原生报表、十类中文 PDF、实时连接及操作 SOP 均有执行证据。见 [验收记录](docs/04-验收与运维手册/05-P0.9技术验收记录.md) 和 [操作 SOP](docs/04-验收与运维手册/01-首版操作手册-SOP.md)。P0.10/C0 固定版本合成生命周期已通过，见 [C0验收记录](docs/04-验收与运维手册/06-C0固定版本生命周期验收记录.md)。中文工作台入口为 `/desk/hardware-workbench`；完整语义/操作验收、真实映射、全量迁移、恢复和岗位 UAT 仍未完成。
 
 中文扩展安装后，必须使用上述启动脚本或同时传入 `phase0/compose.zh.yaml` 与 `phase0/compose.workbench.yaml`，不能仅用基础 Compose 重建服务。首次启动前创建 `.venv` 并执行 `.venv/bin/pip install -r phase0/localization/requirements.txt`。这是一次性 Phase 0 环境，不是生产部署方案。
 
 ## 首版原生配置合成基线
 
-范围见 `docs/FIRST_RELEASE_SCOPE.md`，N1配置及受控生产映射流程见 `docs/NATIVE_CONFIGURATION.md`。
+范围见 [首版范围与需求验收矩阵](docs/01-需求与设计/02-首版范围与需求验收矩阵.md)，N1配置及受控生产映射流程见 [原生配置基线](docs/02-架构与接口/03-原生配置基线-P0.9.md)。
 
 ```bash
 .venv/bin/python scripts/phase0-configure-release.py --apply

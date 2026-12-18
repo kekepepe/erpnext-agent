@@ -34,6 +34,7 @@ Code may invalidate documentation. When it does, trust the implementation eviden
 - Do not start P1 or P2 work while a P0 item remains, unless that lower-priority work is a necessary dependency of the current P0 item.
 - Do not implement later roadmap phases opportunistically.
 - If the current task is blocked, record the blocker and the smallest concrete unblocking action in `docs/AI_HANDOFF.md`; do not silently switch scope.
+- **Unplanned change gate (strictly mandatory)**: Whenever the user proposes an unplanned modification or new requirement outside the currently approved plan/batch, **DO NOT edit code first**. First record the requirement in `docs/01-需求与设计/v1-v2-产品需求规格说明书.md` (clearly listing: goal, strict file/module scope boundary, explicit Out-of-Scope items, concrete implementation plan, and objective acceptance criteria), present it to the user, and wait for explicit owner confirmation before writing any implementation code.
 
 ## Implementation and validation
 
