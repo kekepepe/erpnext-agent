@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -36,8 +36,16 @@ from .workflows.computer_use_sandbox import (
     start_computer_use_task_flow,
 )
 from .workflows.doc_preview import (
+    _parse_docx_bytes_preview,
+    _parse_xlsx_bytes_preview,
     build_file_preview_payload,
     collect_document_files,
+    collect_live_erp_document_bundle,
+    fetch_and_preview_erp_attachment,
+    fetch_live_erp_doc,
+    render_erp_doc_docx_bytes,
+    render_erp_doc_pdf_bytes,
+    render_erp_doc_xlsx_bytes,
     resolve_authorized_file_path,
 )
 from .workflows.dynamic_planner import (
@@ -1883,6 +1891,119 @@ def create_app(
                 gateway=llm_gateway,
                 export_dir=cfg.export_dir,
                 idempotency_key=idempotency_key,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": data}
+
+    @app.get("/api/v2/documents/erp-doc/{doctype}/{docname}/bundle")
+    def get_erp_document_preview_bundle(
+        doctype: str,
+        docname: str,
+        request: Request,
+        x_operator: str | None = Header(default=None),
+        x_role: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        cookie_header = request.headers.get("cookie")
+        operator, role = _actor(x_operator, x_role, cookie_header)
+        try:
+            bundle = collect_live_erp_document_bundle(
+                erpnext_base_url=cfg.erpnext_base_url,
+                doctype=doctype,
+                docname=docname,
+                cookie_header=cookie_header,
+                operator=operator,
+                role=role,
+                store=store,
+                data_dir=cfg.data_dir,
+            )
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": bundle}
+
+    @app.get("/api/v2/documents/erp-doc/{doctype}/{docname}/stream/{fmt}")
+    def stream_erp_document_export(
+        doctype: str,
+        docname: str,
+        fmt: str,
+        request: Request,
+        download: int = 0,
+    ):
+        cookie_header = request.headers.get("cookie")
+        fmt_clean = (fmt or "").strip().lower()
+        if fmt_clean not in ("pdf", "xlsx", "docx"):
+            raise HTTPException(status_code=400, detail={"code": "INVALID_FORMAT", "message": "仅支持 pdf / xlsx / docx 格式。"})
+        try:
+            doc = fetch_live_erp_doc(
+                erpnext_base_url=cfg.erpnext_base_url,
+                doctype=doctype,
+                docname=docname,
+                cookie_header=cookie_header,
+            )
+            if fmt_clean == "pdf":
+                content = render_erp_doc_pdf_bytes(doctype, doc)
+                mime = "application/pdf"
+            elif fmt_clean == "xlsx":
+                content = render_erp_doc_xlsx_bytes(doctype, doc)
+                mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            else:
+                content = render_erp_doc_docx_bytes(doctype, doc)
+                mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+
+        filename = f"{docname}.{fmt_clean}"
+        disp = "attachment" if download else "inline"
+        ascii_fallback = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in filename) or f"document.{fmt_clean}"
+        encoded_name = quote(filename, safe="")
+        return Response(
+            content=content,
+            media_type=mime,
+            headers={
+                "Content-Disposition": f'{disp}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_name}',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.get("/api/v2/documents/erp-doc/{doctype}/{docname}/preview/{fmt}")
+    def preview_erp_document_export(
+        doctype: str,
+        docname: str,
+        fmt: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        cookie_header = request.headers.get("cookie")
+        fmt_clean = (fmt or "").strip().lower()
+        if fmt_clean not in ("xlsx", "docx"):
+            raise HTTPException(status_code=400, detail={"code": "INVALID_FORMAT", "message": "结构化预览仅支持 xlsx / docx 格式。"})
+        try:
+            doc = fetch_live_erp_doc(
+                erpnext_base_url=cfg.erpnext_base_url,
+                doctype=doctype,
+                docname=docname,
+                cookie_header=cookie_header,
+            )
+            if fmt_clean == "xlsx":
+                raw = render_erp_doc_xlsx_bytes(doctype, doc)
+                parsed = _parse_xlsx_bytes_preview(raw, f"{docname}.xlsx")
+            else:
+                raw = render_erp_doc_docx_bytes(doctype, doc)
+                parsed = _parse_docx_bytes_preview(raw)
+        except ErpAdapterError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+        return {"data": {"filename": f"{docname}.{fmt_clean}", **parsed}}
+
+    @app.get("/api/v2/documents/erp-attachment/preview")
+    def preview_erp_attachment_offline(
+        fileUrl: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        cookie_header = request.headers.get("cookie")
+        try:
+            data = fetch_and_preview_erp_attachment(
+                erpnext_base_url=cfg.erpnext_base_url,
+                file_url=fileUrl,
+                cookie_header=cookie_header,
             )
         except ErpAdapterError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None

@@ -309,8 +309,8 @@
   },
   {
     "id": "settings",
-    "label": "系统设置",
-    "label_en": "Settings",
+    "label": "基础信息",
+    "label_en": "Basic Info",
     "items": [
       {
         "id": "company",
@@ -338,13 +338,6 @@
         "label": "角色",
         "label_en": "Role",
         "doctype": "Role",
-        "filters": {}
-      },
-      {
-        "id": "system",
-        "label": "系统设置",
-        "label_en": "System Settings",
-        "doctype": "System Settings",
         "filters": {}
       }
     ]

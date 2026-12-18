@@ -2,14 +2,30 @@
 project: ERPNext-agent
 status: active
 current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2.0 COMPLETE (v2-Batch 1–6 ALL DONE locally on feat/agent-erp-v2) — awaiting owner push confirmation for final v2-Batch 6 seal
-last_updated: 2026-12-16
+current_task: v2.0 COMPLETE + Live-Trial ERP Refinements & Docs Reorganization committed locally on feat/agent-erp-v2 — awaiting owner push confirmation to origin/feat/agent-erp-v2
+last_updated: 2026-12-18
 updated_by: Antigravity
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-18 v2.0 实机试用期精细化 ERP 界面定制、右上角「查看」离线预览升级与文档体系整理
+
+- **ERP 单据右上角「查看」升级为 V2-REQ-02 多格式离线预览（`UI-REQ-08`）**：
+  - 在 [doc_preview.py](../agent_service/app/workflows/doc_preview.py) 与 [main.py](../agent_service/app/main.py) 新增同源离线预览接口（`/api/v2/documents/erp-doc/{doctype}/{docname}/bundle|stream|preview` 及 `/api/v2/documents/erp-attachment/preview`），透传浏览器真实 Frappe `sid` Cookie 严格校验读权限（未登录拦截 `401`、越权/非法外链 SSRF 拦截 `403`）；离线渲染草稿/已提交/已撤销全状态正式中文 PDF、Excel（`.xlsx`）与 Word（`.docx`），并自动聚合该单据绑定的全部真实 ERPNext 附件与智能助手原件。
+  - 在 [copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js) 与 [erp_v2_theme.css](../apps/erpnext_zh/erpnext_zh/public/css/erp_v2_theme.css) 覆盖全部 10 类业务单据，保留列表点击单号进单据编辑页，将表单右上角原「查看」下拉替换为居中 `92vw × 88vh` 离线多格式预览弹窗（支持 PDF / 多 Sheet Excel / 无 XSS Word / 图片缩放旋转 / 一键下载）。
+- **实机试用期 ERP 体验深度定制（`UI-REQ-01 ~ UI-REQ-07` + 悬浮球 & 虚拟鼠标加固）**：
+  - 虚拟鼠标与背后 ERP 页面联动 fail-closed 加固（[agent_ghost_cursor.js](../apps/erpnext_zh/erpnext_zh/public/js/agent_ghost_cursor.js)、[visual_choreographer.py](../agent_service/app/workflows/visual_choreographer.py)、[FloatingDrawerView.tsx](../agent_web/src/components/FloatingDrawerView.tsx)、[test_v2_batch3.py](../agent_service/tests/test_v2_batch3.py)）：错误页/缺控件立即红色中止并回传聊天窗，绝不伪造完成。
+  - 圆形可拖动、贴边半隐悬浮球（[FloatingOrb.tsx](../agent_web/src/components/FloatingOrb.tsx)、[copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js)）；彻底封堵底层原生 ERPNext 桌面露出；左侧导览栏可收起/展开；「系统设置」拆分至左下角「设置 ⚙️」（字体/中英文/缩放/系统参数）并将原分组改名为「基础信息」（[workbench_catalog.json](../apps/erpnext_zh/erpnext_zh/workbench_catalog.json)）；全局移除内部邮件与全站评论，右侧栏改造成紧凑「流程进度」卡片；修复嵌入式智能对话中枢子页返回路径（[TopStatusBar.tsx](../agent_web/src/components/TopStatusBar.tsx)、[App.tsx](../agent_web/src/App.tsx)、[vite.config.ts](../agent_web/vite.config.ts)）；统一采销列表列序与像素对齐竖向列线、去掉金额「人民币」字样；将地址/联系方式内嵌绑定在客户/供应商正下方并移除「更多信息」页签。
+- **文档体系重组与计划外需求变更红线**：
+  - 整理 22 份历史文档归档至 `docs/01-需求与设计/`、`02-架构与接口/`、`03-界面与中文工作台/`、`04-验收与运维手册/`、`99-历史归档/`，新增总目录 [docs/README.md](README.md) 与完整需求总览 [v1-v2-产品需求规格说明书.md](01-需求与设计/v1-v2-产品需求规格说明书.md)，更新 [README.md](../README.md) 全部链接（0 断链）。
+  - 在 [v1-v2-产品需求规格说明书.md](01-需求与设计/v1-v2-产品需求规格说明书.md) 第五节与 [AGENTS.md](../AGENTS.md) 正式固化**计划外修改需求变更契约**：今后凡计划外修改需求，必须先写进 PRD 明确目标、改动文件边界、不做清单、实施方案与验收标准，待项目所有者明确确认后再动代码。
+- **实测验证通过**：
+  - 本地 Docker ERPNext（`http://localhost:8080`）与 `agent_service`（`0.0.0.0:8096`）同源实测通过：`ACC-PINV-2026-00003`（已撤销）与 `PUR-ORD-2026-00001` 的离线 PDF / Excel / Word 预览全绿，未登录 `401` 与 SSRF `403` 拦截生效。
+  - `.venv-agent/bin/python scripts/validate-v2-batch.py --all`（v2-Batch 1–6 全绿，含新增 `test_v2_live_erp_doc_offline_renderers_and_guards`）、`node --test scripts/test_ui_i18n.js`（5/5）、`git diff --check` 与敏感信息/数据库扫描全部通过。
+- **分支与下一步**：`v2-Batch 6` 及本轮实机定制/文档整理已提交至本地 `feat/agent-erp-v2`（4 个既有的无关本地改动文件严格原样保留未暂存），待项目所有者确认后推送至 `origin/feat/agent-erp-v2`。
 
 ### 2026-12-16 AI-Native ERP v2.0 Batch 6（Tier 3 受控 Computer Use 兜底执行器 + v2.0 全量封板）完成验收
 

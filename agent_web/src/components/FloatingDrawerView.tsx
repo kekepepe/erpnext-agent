@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
 import type { AuthWhoAmI, DocLinkRef, ErpPageContext } from "../types/api";
@@ -45,6 +45,36 @@ export const FloatingDrawerView: React.FC<FloatingDrawerViewProps> = ({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onVisualState = (evt: MessageEvent) => {
+      if (evt.origin !== window.location.origin) return;
+      if (evt.data?.type !== "erp:visual_state" || !evt.data.data) return;
+      const st = evt.data.data as { failed?: boolean; error?: string; awaitingConfirm?: boolean };
+      if (st.failed && st.error) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `vf-${Date.now()}`,
+            role: "error",
+            content: `⚠ ERP 页面联动执行中止：${st.error}（未自动完成，请检查页面状态或在对话中枢中核对单据）。`,
+          },
+        ]);
+      } else if (st.awaitingConfirm) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `vc-${Date.now()}`,
+            role: "assistant",
+            workflowName: "虚拟鼠标状态",
+            content: "左侧 ERP 表单已填入草稿明细，虚拟鼠标已停在保存/提交按钮旁等待您核对后手工确认。",
+          },
+        ]);
+      }
+    };
+    window.addEventListener("message", onVisualState);
+    return () => window.removeEventListener("message", onVisualState);
+  }, []);
 
   const send = async (text: string, uploadFile: File | null) => {
     const label = uploadFile ? `[上传：${uploadFile.name}]${text ? ` ${text}` : ""}` : text;

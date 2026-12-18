@@ -216,3 +216,69 @@ def test_v2_offline_preview_docx_xlsx_pdf_and_role_guards(tmp_path: Path) -> Non
     assert denied.status_code == 403
     denied_stream = client.get(f"/api/v2/documents/sales_order/{so_id}/files/{pdf_key}/stream", headers=buyer)
     assert denied_stream.status_code == 403
+
+
+def test_v2_live_erp_doc_offline_renderers_and_guards(tmp_path: Path) -> None:
+    from agent_service.app.workflows.doc_preview import (
+        _parse_docx_bytes_preview,
+        _parse_xlsx_bytes_preview,
+        render_erp_doc_docx_bytes,
+        render_erp_doc_pdf_bytes,
+        render_erp_doc_xlsx_bytes,
+    )
+
+    sample_cancelled_pinv = {
+        "name": "ACC-PINV-2026-00003",
+        "company": "R1合成发布验证公司",
+        "supplier_name": "R1合成供应商",
+        "posting_date": "2026-10-12",
+        "due_date": "2026-11-11",
+        "currency": "CNY",
+        "docstatus": 2,
+        "status": "Cancelled",
+        "workflow_state": "已拒绝",
+        "grand_total": 10000.00,
+        "owner": "finance_01",
+        "modified_by": "finance_reviewer",
+        "items": [
+            {
+                "item_code": "HW-BOLT-M8X30",
+                "item_name": "304不锈钢内六角螺栓 M8x30",
+                "description": "304 Stainless Socket Cap Bolt M8x30",
+                "uom": "件",
+                "qty": 1000,
+                "rate": 10.0,
+                "amount": 10000.0,
+            }
+        ],
+    }
+
+    # 1. Formal PDF works even on cancelled docs (docstatus=2) without ERPNext 403 print block
+    pdf_bytes = render_erp_doc_pdf_bytes("Purchase Invoice", sample_cancelled_pinv)
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert len(pdf_bytes) > 1000
+
+    # 2. Excel (.xlsx) bytes render & round-trip offline preview without "人民币" prefix
+    xlsx_bytes = render_erp_doc_xlsx_bytes("Purchase Invoice", sample_cancelled_pinv)
+    xlsx_prev = _parse_xlsx_bytes_preview(xlsx_bytes, "ACC-PINV-2026-00003.xlsx")
+    assert xlsx_prev["kind"] == "xlsx"
+    flat_xlsx = " ".join(" ".join(r) for r in xlsx_prev["sheets"][0]["rows"])
+    assert "ACC-PINV-2026-00003" in flat_xlsx
+    assert "10,000.00" in flat_xlsx
+    assert "人民币" not in flat_xlsx
+
+    # 3. Word (.docx) bytes render & round-trip offline structured zero-XSS preview
+    docx_bytes = render_erp_doc_docx_bytes("Purchase Invoice", sample_cancelled_pinv)
+    docx_prev = _parse_docx_bytes_preview(docx_bytes)
+    assert docx_prev["kind"] == "docx"
+    assert any(b["type"] == "heading" and "已撤销单据" in b["text"] for b in docx_prev["blocks"])
+    assert any(b["type"] == "table" and any("HW-BOLT-M8X30" in " ".join(r) for r in b["rows"]) for b in docx_prev["blocks"])
+
+    # 4. API guards: missing session -> 401; SSRF / external URL on attachment preview -> 403
+    client = _make_client(tmp_path)
+    no_cookie = client.get("/api/v2/documents/erp-doc/Purchase%20Invoice/ACC-PINV-2026-00003/bundle")
+    assert no_cookie.status_code == 401
+    bad_att = client.get("/api/v2/documents/erp-attachment/preview?fileUrl=http://169.254.169.254/latest")
+    assert bad_att.status_code == 403
+    bad_traversal = client.get("/api/v2/documents/erp-attachment/preview?fileUrl=/files/../etc/passwd")
+    assert bad_traversal.status_code == 403

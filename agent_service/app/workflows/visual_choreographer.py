@@ -20,8 +20,9 @@ def build_quotation_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
         {
             "stepNo": 1,
             "action": "navigate",
-            "label": f"打开报价单工作台（{qid}）",
+            "label": f"打开报价单表单（{qid}）",
             "erpRoute": ["Form", "Quotation", qid],
+            "erpFallbackNewDoc": "Quotation",
             "webSelector": "[data-agent-field='quotation-header']",
             "value": qid,
             "riskLevel": "read",
@@ -40,15 +41,26 @@ def build_quotation_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
     step_no = 3
     for idx, ln in enumerate(lines[:8]):
         pname = ln.get("productName") or ln.get("productId") or ""
+        pcode = ln.get("productId") or ""
         qty = ln.get("quantity") or ""
         uom = ln.get("uom") or ""
         rate = ln.get("rate") or ""
+        amount = ln.get("amount") or ""
         steps.append(
             {
                 "stepNo": step_no,
                 "action": "fill_child_row",
                 "label": f"第 {idx + 1} 行定位商品：{pname}",
                 "erpField": f"items[{idx}].item_code",
+                "erpRowData": {
+                    "idx": idx,
+                    "itemCode": pcode,
+                    "itemName": pname,
+                    "qty": qty,
+                    "uom": uom,
+                    "rate": rate,
+                    "amount": amount,
+                },
                 "webSelector": f"[data-agent-field='quotation-line-{idx}-product']",
                 "value": pname,
                 "riskLevel": "write_draft",
@@ -61,8 +73,17 @@ def build_quotation_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
                 "action": "focus_and_type",
                 "label": f"第 {idx + 1} 行填入数量 {qty}{uom}、档位单价 ¥{rate}",
                 "erpField": f"items[{idx}].rate",
+                "erpRowData": {
+                    "idx": idx,
+                    "itemCode": pcode,
+                    "itemName": pname,
+                    "qty": qty,
+                    "uom": uom,
+                    "rate": rate,
+                    "amount": amount,
+                },
                 "webSelector": f"[data-agent-field='quotation-line-{idx}-rate']",
-                "value": f"{qty}{uom} × ¥{rate}",
+                "value": str(rate),
                 "riskLevel": "write_draft",
             }
         )
@@ -114,8 +135,9 @@ def build_order_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
         {
             "stepNo": 1,
             "action": "navigate",
-            "label": f"切换到{type_cn}工作台（{oid}）",
+            "label": f"切换到{type_cn}表单（{oid}）",
             "erpRoute": ["Form", doctype, oid],
+            "erpFallbackNewDoc": doctype,
             "webSelector": "[data-agent-field='order-header']",
             "value": oid,
             "riskLevel": "read",
@@ -140,8 +162,17 @@ def build_order_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
                 "action": "fill_child_row",
                 "label": f"第 {idx + 1} 行匹配中英品名：{bilingual} × {ln.get('quantity')}{ln.get('uom')}",
                 "erpField": f"items[{idx}].item_code",
+                "erpRowData": {
+                    "idx": idx,
+                    "itemCode": ln.get("productId") or "",
+                    "itemName": bilingual,
+                    "qty": ln.get("quantity") or "",
+                    "uom": ln.get("uom") or "",
+                    "rate": ln.get("rate") or "",
+                    "amount": ln.get("amount") or "",
+                },
                 "webSelector": f"[data-agent-field='order-line-{idx}-product']",
-                "value": f"{ln.get('quantity')} × ¥{ln.get('rate')}",
+                "value": bilingual,
                 "riskLevel": "write_draft",
             }
         )

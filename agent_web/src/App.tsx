@@ -6,6 +6,7 @@ import { ChatPane, type ChatMessage } from "./components/ChatPane";
 import { ComputerUsePanel } from "./components/ComputerUsePanel";
 import { DocPreviewModal } from "./components/DocPreviewModal";
 import { FloatingDrawerView } from "./components/FloatingDrawerView";
+import { FloatingOrb } from "./components/FloatingOrb";
 import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
@@ -94,6 +95,9 @@ export default function App() {
       if (evt.origin !== window.location.origin) return;
       if (evt.data && evt.data.type === "erp:context" && evt.data.data) {
         setErpContext(evt.data.data as ErpPageContext);
+      }
+      if (evt.data && evt.data.type === "erp:select_tab" && evt.data.tab) {
+        setTab(evt.data.tab as WorkspaceTab);
       }
     };
     window.addEventListener("message", onMsg);
@@ -359,6 +363,10 @@ export default function App() {
           health={health}
           authInfo={authInfo}
           erpContext={erpContext}
+          activeTab={tab}
+          embedMode={embedMode}
+          pendingEvolutionCount={pendingEvolutionCount}
+          onSelectTab={setTab}
           onOpenModels={() => setTab("models")}
           onOpenGovernance={() => setTab("governance")}
           onOpenAlerts={() => setTab("alerts")}
@@ -446,24 +454,12 @@ export default function App() {
           </main>
         )}
       </div>
-      {/* Standalone floating assistant launcher when viewing individual business tabs */}
+      {/* Standalone draggable edge-docking floating assistant orb when viewing individual business tabs */}
       {embedMode === "none" && tab !== "command" && !localDrawerOpen && (
-        <button
-          type="button"
-          className="btn primary"
-          style={{
-            position: "fixed",
-            right: 22,
-            bottom: 22,
-            zIndex: 900,
-            borderRadius: 99,
-            padding: "10px 18px",
-            boxShadow: "0 10px 24px rgba(29, 78, 216, 0.32)",
-          }}
-          onClick={() => setLocalDrawerOpen(true)}
-        >
-          ✦ 悬浮智能助手
-        </button>
+        <FloatingOrb
+          badgeCount={health?.alertSummary?.badgeTotal ?? 0}
+          onOpenDrawer={() => setLocalDrawerOpen(true)}
+        />
       )}
       {embedMode === "none" && localDrawerOpen && (
         <div
