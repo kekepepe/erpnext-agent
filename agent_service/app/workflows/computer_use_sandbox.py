@@ -263,6 +263,17 @@ def start_computer_use_task_flow(
     data_dir: Path,
 ) -> dict[str, Any]:
     """Validate whitelist, plan ARIA steps, execute safe read steps, and pause before any irreversible click."""
+    from ..auth import get_current_actor_context
+    from ..agent.permissions import is_permitted
+
+    actor_ctx = get_current_actor_context()
+    if actor_ctx is not None:
+        if not actor_ctx.get("canonicalRoles"):
+            raise ErpAdapterError(403, "FORBIDDEN", "当前账号未映射 ERP 岗位，禁止使用受控浏览器兜底。")
+        perms = actor_ctx.get("_permissions")
+        if perms and not is_permitted(perms, "open_erp_view"):
+            raise ErpAdapterError(403, "FORBIDDEN", "当前岗位策略已禁止页面/浏览器操作，不得经受控浏览器绕过。")
+
     policy = store.get_computer_use_policy()
     if not policy["enabled"]:
         raise ErpAdapterError(403, "COMPUTER_USE_DISABLED", "管理员已全局关闭 Tier 3 受控浏览器兜底功能。")
@@ -385,6 +396,7 @@ def start_computer_use_task_flow(
                 "allowedHostMatched": host,
                 "playwrightInstalled": _playwright_available(),
                 "engineMode": "playwright_aria" if _playwright_available() else "offline_aria_sandbox",
+                "provesErpSuccess": False,
             },
             "ariaTree": aria_tree,
             "steps": steps,

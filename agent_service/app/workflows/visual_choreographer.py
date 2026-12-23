@@ -119,6 +119,8 @@ def build_quotation_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
         "workflowId": "wf.sales.quotation",
         "title": f"报价单可视化填单演示 · {qid}",
         "requiresFinalConfirm": True,
+        "visualOnly": True,
+        "provesErpSuccess": False,
         "steps": steps,
     }
 
@@ -236,6 +238,8 @@ def build_screenshot_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
         "workflowId": "wf.purchase.taobao_screenshot",
         "title": f"淘宝截图采购可视化核对 · {rec_id}",
         "requiresFinalConfirm": True,
+        "visualOnly": True,
+        "provesErpSuccess": False,
         "steps": [
             {
                 "stepNo": 1,
@@ -254,6 +258,32 @@ def build_screenshot_visual_plan(data: dict[str, Any]) -> dict[str, Any]:
                 "webSelector": "[data-agent-field='screenshot-confirm-bar']",
                 "value": "",
                 "riskLevel": "confirm_gate",
+            },
+        ],
+    }
+
+
+def build_open_view_visual_plan(target: dict[str, Any]) -> dict[str, Any]:
+    """Read-only navigation visual choreography (never clicks submit or proves ERP write)."""
+    doctype = str(target.get("doctype") or "Quotation")
+    docname = str(target.get("docname") or "")
+    route = list(target.get("erpRoute") or (["Form", doctype, docname] if docname else ["List", doctype]))
+    label = f"定位到 {doctype} {docname}".strip()
+    return {
+        "planId": f"VP-{uuid.uuid4().hex[:8].upper()}",
+        "workflowId": "agent.open_erp_view",
+        "title": label,
+        "requiresFinalConfirm": False,
+        "visualOnly": True,
+        "provesErpSuccess": False,
+        "steps": [
+            {
+                "stepNo": 1,
+                "action": "navigate",
+                "label": label,
+                "erpRoute": route,
+                "value": docname or doctype,
+                "riskLevel": "read",
             },
         ],
     }

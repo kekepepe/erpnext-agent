@@ -30,7 +30,10 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from ..agent.permissions import require_tool
 from ..erp.port import ErpAdapterError
+from ..agent.registry import DOC_ROLES
+from ..auth import ADMIN_ROLES, actor_roles, get_current_actor_context
 from ..erp.synthetic import normalize_role
 from ..storage import AgentStore
 
@@ -82,22 +85,7 @@ ERP_STATUS_ZH: dict[str, str] = {
 }
 
 # Role read-permission matrix per document domain
-DOC_READ_ROLES: dict[str, set[str]] = {
-    "quotation": {"R1销售经办", "R1销售经理", "R1业务负责人", "System Manager"},
-    "sales_order": {"R1销售经办", "R1销售经理", "R1库存经办", "R1业务负责人", "System Manager"},
-    "purchase_order": {"R1采购经办", "R1采购经理", "R1库存经办", "R1业务负责人", "System Manager"},
-    "screenshot_purchase": {"R1采购经办", "R1采购经理", "R1库存经办", "R1业务负责人", "System Manager"},
-    "shipment": {"R1销售经办", "R1销售经理", "R1库存经办", "R1业务负责人", "System Manager"},
-    "computer_use_artifact": {
-        "R1销售经办",
-        "R1销售经理",
-        "R1采购经办",
-        "R1采购经理",
-        "R1库存经办",
-        "R1业务负责人",
-        "System Manager",
-    },
-}
+DOC_READ_ROLES = DOC_ROLES
 
 DOC_TYPE_LABELS: dict[str, str] = {
     "quotation": "报价单",
@@ -134,12 +122,52 @@ def _assert_read_permission(doc_type: str, operator: str, role: str) -> None:
         raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录后再预览单据文件。")
     canonical = normalize_role(role)
     allowed = DOC_READ_ROLES.get(doc_type)
-    if allowed is not None and canonical not in allowed:
+    if not actor_roles(role).intersection(allowed or set()):
         raise ErpAdapterError(
             403,
             "FORBIDDEN",
             f"当前角色「{canonical}」无权预览{DOC_TYPE_LABELS.get(doc_type, doc_type)}文件。",
         )
+
+
+def _check_file_scope(doc):
+    permissions = (get_current_actor_context() or {}).get("_permissions")
+    if not permissions:
+        return
+    scopes = permissions["scopes"]
+    company = doc.get("companyId") or doc.get("company")
+    warehouses = {row.get("warehouse") or row.get("warehouseId") for row in
+                  (doc.get("items") or doc.get("lines") or [doc])}
+    if ((scopes["companies"] is not None and company not in scopes["companies"])
+            or (scopes["warehouses"] is not None and not warehouses.issubset(scopes["warehouses"]))
+            or permissions["blockedFields"]):
+        raise ErpAdapterError(403, "FORBIDDEN", "无法确认文件全部内容在授权范围内。")
+
+
+def check_legacy_read(request, actor, store):
+    """Use the same document guard for direct V1 links as the preview modal."""
+    path, params = request.url.path, request.path_params
+    record = None
+    if path.startswith("/api/v1/quotations"):
+        domain = "quotation"
+        if "quotation_id" in params:
+            record = store.get_quotation_record(params["quotation_id"])
+    elif path.startswith("/api/v1/orders"):
+        if "order_id" in params:
+            record = store.get_order_record(params["order_id"])
+        domain = (record or {}).get("orderType")
+    elif path.startswith("/api/v1/screenshot-purchases"):
+        domain = "screenshot_purchase"
+        if "record_id" in params:
+            record = store.get_screenshot_purchase(params["record_id"])
+    elif path.startswith("/api/v1/shipments"):
+        domain = "shipment"
+    else:
+        return
+    require_tool(actor["_permissions"], "read_document")
+    if domain:
+        _assert_read_permission(domain, actor["operator"], actor["role"])
+    _check_file_scope((record or {}).get("payload") or record or {})
 
 
 def _detect_preview_kind(path: Path) -> str:
@@ -214,6 +242,7 @@ def collect_document_files(
         rec = store.get_quotation_record(doc_id)
         if not rec:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{doc_id}")
+        _check_file_scope(rec.get("payload") or {})
         pkg = store.get_approval_package(rec["erpQuotationId"]) or {}
         partner_name = rec.get("customerName", "")
         status_text = pkg.get("stage") or rec.get("status", "")
@@ -224,6 +253,7 @@ def collect_document_files(
         rec = store.get_order_record(doc_id)
         if not rec:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{doc_id}")
+        _check_file_scope(rec.get("payload") or {})
         eff_type = rec["orderType"]
         _assert_read_permission(eff_type, operator, role)
         title = f"{DOC_TYPE_LABELS.get(eff_type, eff_type)} {rec['erpOrderId']}"
@@ -252,6 +282,7 @@ def collect_document_files(
         rec = store.get_screenshot_purchase(doc_id)
         if not rec:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到淘宝截图采购单：{doc_id}")
+        _check_file_scope(rec)
         partner_name = rec.get("shopName") or rec.get("platform", "")
         status_text = rec.get("status", "")
         _add("screenshot_img", "原始采购截图", rec.get("imagePath"), rec.get("imageFilename") or f"{rec['id']}.png")
@@ -266,6 +297,7 @@ def collect_document_files(
         if not shipments:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到发货单：{doc_id}")
         sh = shipments[0]
+        _check_file_scope(sh)
         partner_name = sh.get("salesOrderId", "")
         status_text = f"第{sh.get('batchNo', 1)}批发货"
         _add("pack_pdf", "随箱分批装箱单 (PDF)", sh.get("packingListPdfPath"), f"装箱单-{sh['id']}.pdf")
@@ -275,9 +307,8 @@ def collect_document_files(
         task = store.get_computer_use_task(doc_id)
         if not task:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到受控沙盒任务：{doc_id}")
-        canonical = normalize_role(role)
-        if task["operator"] != operator and canonical not in {"R1业务负责人", "R1销售经理", "R1采购经理", "System Manager"}:
-            raise ErpAdapterError(403, "FORBIDDEN", "受控浏览器沙盒产物仅限任务发起人或老板/经理预览。")
+        if task["operator"] != operator and not actor_roles(role).intersection(ADMIN_ROLES):
+            raise ErpAdapterError(403, "FORBIDDEN", "受控浏览器沙盒产物仅限任务发起人或管理员预览。")
         partner_name = task.get("targetHost", "")
         status_text = task.get("status", "")
         for art in task.get("artifacts") or []:
@@ -523,6 +554,16 @@ def fetch_live_erp_doc(
     if not _has_valid_sid_cookie(cookie_header):
         raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录 ERP 系统后再预览单据。")
 
+    actor = get_current_actor_context()
+    if actor:
+        domain = {
+            "Quotation": "quotation", "Sales Order": "sales_order", "Purchase Order": "purchase_order",
+            "Delivery Note": "shipment", "Sales Invoice": "quotation", "Purchase Receipt": "purchase_order",
+            "Purchase Invoice": "purchase_order",
+        }.get(doctype)
+        if domain:
+            _assert_read_permission(domain, actor["operator"], actor["role"])
+
     url = f"{erpnext_base_url.rstrip('/')}/api/resource/{quote(doctype, safe='')}/{quote(docname, safe='')}"
     headers = {"Accept": "application/json", "Cookie": str(cookie_header)}
     try:
@@ -531,8 +572,8 @@ def fetch_live_erp_doc(
         else:
             with httpx.Client(timeout=8.0) as client:
                 resp = client.get(url, headers=headers)
-    except Exception as exc:
-        raise ErpAdapterError(502, "ERP_UNREACHABLE", f"连接 ERPNext 读取单据失败：{exc}") from None
+    except Exception:
+        raise ErpAdapterError(502, "ERP_UNREACHABLE", "连接 ERPNext 读取单据失败。") from None
 
     if resp.status_code == 401:
         raise ErpAdapterError(401, "UNAUTHORIZED", "ERP 登录会话已失效，请重新登录。")
@@ -547,6 +588,7 @@ def fetch_live_erp_doc(
     data = body.get("data") if isinstance(body, dict) else None
     if not isinstance(data, dict):
         raise ErpAdapterError(502, "ERP_INVALID_PAYLOAD", "ERP 返回单据数据格式异常。")
+    _check_file_scope(data)
     return data
 
 
@@ -1209,6 +1251,7 @@ def fetch_and_preview_erp_attachment(
     if not _has_valid_sid_cookie(cookie_header):
         raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录后再预览单据附件。")
 
+    _check_file_scope({})
     url = f"{erpnext_base_url.rstrip('/')}{furl}"
     headers = {"Cookie": str(cookie_header)}
     try:
@@ -1217,8 +1260,8 @@ def fetch_and_preview_erp_attachment(
         else:
             with httpx.Client(timeout=10.0, follow_redirects=False) as client:
                 resp = client.get(url, headers=headers)
-    except Exception as exc:
-        raise ErpAdapterError(502, "ATTACHMENT_FETCH_FAILED", f"读取附件失败：{exc}") from None
+    except Exception:
+        raise ErpAdapterError(502, "ATTACHMENT_FETCH_FAILED", "读取附件失败。") from None
 
     if resp.status_code == 401:
         raise ErpAdapterError(401, "UNAUTHORIZED", "登录会话已失效，请重新登录。")

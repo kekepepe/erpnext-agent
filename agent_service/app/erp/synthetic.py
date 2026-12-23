@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
+from functools import wraps
+from threading import RLock
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .port import ErpAdapter, ErpAdapterError
+from ..agent.registry import DOC_ROLES, FULFILLMENT, PURCHASE, SALES
+from ..auth import actor_roles, get_current_actor_context
+from .port import ErpAdapter, ErpAdapterError, enforce_current_policy
 
 ROLE_ALIASES = {
     "sales_clerk": "R1销售经办",
@@ -21,8 +26,8 @@ ROLE_ALIASES = {
 }
 ALLOWED_QUOTATION_CREATOR_ROLES = {"R1销售经办", "R1销售经理", "System Manager"}
 ALLOWED_QUOTATION_APPROVER_ROLES = {"R1销售经理", "R1业务负责人", "System Manager"}
-ALLOWED_PO_CREATOR_ROLES = {"R1采购经办", "R1采购经理", "R1销售经办", "System Manager"}
-ALLOWED_PO_APPROVER_ROLES = {"R1采购经理", "R1销售经理", "R1业务负责人", "System Manager"}
+ALLOWED_PO_CREATOR_ROLES = {"R1采购经办", "R1采购经理", "System Manager"}
+ALLOWED_PO_APPROVER_ROLES = {"R1采购经理", "R1业务负责人", "System Manager"}
 
 UOM_SYNONYMS = {
     "pcs": "件",
@@ -48,6 +53,15 @@ UOM_SYNONYMS = {
     "包": "包",
     "pack": "包",
 }
+
+
+def _require_role(operator, role, allowed=None):
+    if not operator or operator == "Guest":
+        raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+    roles = actor_roles(role)
+    if not roles or (allowed is not None and not roles.intersection(allowed)):
+        raise ErpAdapterError(403, "FORBIDDEN", "当前岗位无权访问此业务。")
+    return roles
 
 
 def normalize_role(role: str) -> str:
@@ -80,12 +94,42 @@ def _canonical_digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _require_draft_scope(doc):
+    actor = get_current_actor_context() or {}
+    scopes = (actor.get("_permissions") or actor).get("scopes") or {}
+    if scopes.get("companies") is not None and doc.get("companyId") not in scopes["companies"]:
+        raise ErpAdapterError(403, "FORBIDDEN", "公司超出授权。")
+    warehouses = scopes.get("warehouses")
+    if warehouses is not None and any((r.get("warehouseId") or r.get("warehouse")) not in warehouses
+                                      for r in doc.get("lines", [])):
+        raise ErpAdapterError(403, "FORBIDDEN", "仓库超出授权。")
+
+
+def _draft_write(fn):
+    @wraps(fn)
+    def guarded(self, **kw):
+        with self._draft_lock:
+            payload = kw["payload"]
+            company = payload.get("companyId") or self.default_company_id
+            if company != self.default_company_id:
+                raise ErpAdapterError(403, "FORBIDDEN", "公司超出授权。")
+            if any(key in payload for key in ("submit", "docstatus", "workflow_state")):
+                raise ErpAdapterError(422, "INVALID_REQUEST", "只允许保存草稿。")
+            _require_draft_scope({**payload, "companyId": company})
+            target = self._orders.get(kw.get("order_id")) or self._quotations.get(kw.get("quotation_id"))
+            if target:
+                _require_draft_scope(target)
+            return deepcopy(fn(self, **kw))
+    return guarded
+
+
 class SyntheticErpAdapter(ErpAdapter):
     """In-memory synthetic ERP adapter mirroring ERPNext v16 + hardware_erp pricing, UOM & approval guards."""
 
     mode_name = "synthetic"
 
     def __init__(self, extra_products: list[dict[str, Any]] | None = None) -> None:
+        self._draft_lock = RLock()
         self._companies = [
             {"id": "R1合成五金贸易有限公司", "label": "R1合成五金贸易有限公司"},
         ]
@@ -268,6 +312,210 @@ class SyntheticErpAdapter(ErpAdapter):
         self._seq = 0
         self._order_seq = 0
 
+    @property
+    def default_company_id(self):
+        return self._companies[0]["id"]
+
+    def _visible_warehouses(self, tool, operator, role, filters, roles=None):
+        _require_role(operator, role, roles)
+        enforce_current_policy(tool, company=filters.get("companyId"))
+        actor = get_current_actor_context() or {}
+        scopes = (actor.get("_permissions") or actor).get("scopes") or {}
+        if (filters.get("companyId", self.default_company_id) != self.default_company_id or
+                scopes.get("companies") is not None and self.default_company_id not in scopes["companies"]):
+            raise ErpAdapterError(403, "FORBIDDEN", "公司超出授权。")
+        visible = {"一号仓", "二号仓"}
+        if scopes.get("warehouses") is not None:
+            visible.intersection_update(scopes["warehouses"])
+        if filters.get("warehouses"):
+            visible.intersection_update(filters["warehouses"])
+        return visible
+
+    @staticmethod
+    def _snapshot(rows, label):
+        return {"rows": rows, "source": "synthetic", "asOf": datetime.now(timezone.utc).isoformat(),
+                "coverage": f"演练{label}授权范围内 {len(rows)} 行", "complete": True}
+
+    def get_stock(self, *, operator, role, **filters):
+        visible = self._visible_warehouses("get_stock", operator, role, filters)
+        rows = []
+        # First warehouse (on hand, reserved, inbound). The second holds the rest of the legacy total.
+        bins = {"HW-BOLT-M8X30": (80, 10, 40), "HW-NUT-M8": (120, 20, 30),
+                "HW-WRENCH-14": (30, 5, 10), "HW-DRILL-6MM": (100, 10, 15)}
+        for p in self._products:
+            sku = p["id"]
+            if filters.get("skus") and sku not in filters["skus"]:
+                continue
+            total = Decimal(str(p["stockQty"])) if p.get("stockQty") is not None else None
+            first, reserved, incoming = bins.get(sku, (None, None, None))
+            for wh in sorted(visible):
+                qty = held = transit = available = projected = None
+                if first is not None and total is not None:
+                    qty = min(total, Decimal(first)) if wh == "一号仓" else max(Decimal(0), total - first)
+                    held, transit = (reserved, incoming) if wh == "一号仓" else (2, 5)
+                    available = qty - held
+                    projected = available + transit
+                values = dict(actualQty=qty, reservedQty=held, inTransitQty=transit,
+                              actualAvailableQty=available, projectedAvailableQty=projected)
+                rows.append({"sku": sku, "productId": sku, "productName": p["label"], "warehouse": wh,
+                             "stockUom": p["uom"], "companyId": self.default_company_id,
+                             "basis": "实际可发为现存减占用，预计可用另加在途",
+                             **{k: str(v) if v is not None else None for k, v in values.items()}})
+        return self._snapshot(rows, "分仓库存")
+
+    def _demo_lines(self, tool, operator, role, filters):
+        visible = self._visible_warehouses(tool, operator, role, filters, FULFILLMENT)
+        products = {p["id"]: p for p in self._products}
+        fixtures = [
+            ("SO-A-001", "HW-BOLT-M8X30", "一号仓", 60, 10),
+            ("SO-A-002", "HW-BOLT-M8X30", "一号仓", 35, 5),
+            ("SO-A-003", "HW-NUT-M8", "一号仓", 150, 25),
+            ("SO-A-004", "HW-DRILL-6MM", "一号仓", 20, 0),
+            ("SO-A-005", "HW-WRENCH-14", "二号仓", 30, 0),
+        ]
+        for order, sku, wh, qty, sent in fixtures:
+            day = "2026-12-20"
+            if (wh not in visible or filters.get("customerId") not in ("", None, "CUST-A")
+                    or filters.get("salesOrderId") not in ("", None, order)
+                    or filters.get("dateFrom", "") > day or (filters.get("dateTo") or day) < day):
+                continue
+            p = products[sku]
+            yield {"rowId": order + "-1", "salesOrderId": order, "sku": sku, "productId": sku,
+                   "productName": p["label"], "warehouse": wh, "uom": p["uom"], "stockUom": p["uom"],
+                   "customerId": "CUST-A", "companyId": self.default_company_id, "transactionDate": day,
+                   "quantity": str(qty), "deliveredQty": str(sent), "demandQty": str(qty - sent),
+                   "backorderQty": str(qty - sent)}
+
+    def get_backorders(self, *, operator, role, **filters):
+        return self._snapshot(list(self._demo_lines("get_backorders", operator, role, filters)), "欠货")
+
+    def get_shipments(self, *, operator, role, **filters):
+        rows = []
+        for row in self._demo_lines("get_shipments", operator, role, filters):
+            if row["deliveredQty"] == "0":
+                continue
+            order = row["salesOrderId"]
+            rows.append({**row, "shipmentId": "DN-" + order, "shippedQty": row["deliveredQty"],
+                         "packingListRef": "PACK-" + order, "trackingNo": "DEMO-" + order})
+        return self._snapshot(rows, "发货批次")
+
+    def query_analytics(self, *, operator, role, payload):
+        reports = {"Stock Balance": "Bin", "Stock Ledger": "Bin", "Sales Analytics": "Sales Order",
+                   "Purchase Analytics": "Purchase Order", "Accounts Receivable": "Sales Invoice",
+                   "Accounts Payable": "Purchase Invoice", "Sales Order Analysis": "Sales Order",
+                   "Purchase Order Analysis": "Purchase Order"}
+        mode = payload.get("mode", "doctype")
+        report = payload.get("reportName", "") if mode == "report" else ""
+        dt = reports.get(report) if mode == "report" else payload.get("doctype")
+        masters = {"Item", "Bin", "Customer", "Supplier"}
+        allowed = {"Quotation": SALES, "Sales Order": SALES, "Delivery Note": FULFILLMENT,
+                   "Sales Invoice": SALES, "Purchase Order": PURCHASE, "Purchase Receipt": PURCHASE,
+                   "Purchase Invoice": PURCHASE, "Payment Entry": SALES & PURCHASE, "Customer": SALES,
+                   "Supplier": PURCHASE, "Bin": None, "Item": None}
+        if mode not in ("report", "doctype") or dt not in allowed:
+            raise ErpAdapterError(403, "FORBIDDEN", "未授权的单据或报表。")
+        visible = self._visible_warehouses("query_erp_report", operator, role, payload, allowed[dt])
+        wh = payload.get("warehouse")
+        if not visible or (wh and wh not in visible):
+            raise ErpAdapterError(403, "FORBIDDEN", "仓库超出授权。")
+        if wh:
+            visible = {wh}
+        limit = payload.get("limit", 100)
+        basis = str(payload.get("docstatus", "submitted"))
+        basis = {"submitted": "1", "draft": "0"}.get(basis, basis)
+        start, end = payload.get("dateFrom"), payload.get("dateTo")
+        try:
+            if start:
+                date.fromisoformat(start)
+            if end:
+                date.fromisoformat(end)
+            if start and end and start > end or type(limit) is not int or limit < 1 or basis not in ("0", "1", "2", "all"):
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ErpAdapterError(422, "INVALID_INPUT", "日期、单据状态或行数无效。") from None
+        limit = min(limit, 500)
+        returns = payload.get("isReturn", None if payload.get("includeReturns", True) else False)
+        if report and (basis != "1" or returns is not None):
+            raise ErpAdapterError(422, "INVALID_INPUT", "原生报表沿用原生口径。")
+        rows = []
+        if dt == "Bin":
+            rows = self.get_stock(operator=operator, role=role, warehouses=sorted(visible))["rows"]
+        elif dt == "Item":
+            rows = [{"sku": r["id"], "productName": r["label"], "stockUom": r["uom"]} for r in self._products]
+        elif dt in ("Customer", "Supplier"):
+            rows = [{"docId": r["id"], "partnerName": r["label"]}
+                    for r in (self._customers if dt == "Customer" else self._suppliers)
+                    if not payload.get("partnerId") or r["id"] == payload["partnerId"]]
+        else:
+            with self._draft_lock:
+                docs = deepcopy(list((self._quotations if dt == "Quotation" else self._orders).values()))
+            for doc in docs:
+                if (doc.get("orderType", "quotation") != dt.lower().replace(" ", "_")
+                        or doc.get("companyId") != self.default_company_id):
+                    continue
+                if visible != {"一号仓", "二号仓"} and (not doc.get("lines") or any(
+                        (r.get("warehouse") or r.get("warehouseId")) not in visible for r in doc["lines"])):
+                    continue
+                party = doc.get("partnerId") or doc.get("customerId")
+                day = doc.get("transactionDate") or doc.get("postingDate") or ""
+                state = int(doc.get("docstatus", 0))
+                is_return = bool(doc.get("isReturn", doc.get("is_return", False)))
+                if (basis not in ("all", str(state)) or returns is not None and is_return != returns
+                        or start and day < start or end and day > end
+                        or payload.get("partnerId") and payload["partnerId"] != party
+                        or payload.get("status") and payload["status"] != doc.get("status")):
+                    continue
+                rows.append({"docId": doc["id"], "docstatus": state, "partnerId": party,
+                             "transactionDate": day, "isReturn": is_return,
+                             **{k: doc.get(k) for k in ("companyId", "currency", "grandTotal", "status")}})
+        basis = "native" if report else "master" if dt in masters else basis
+        coverage = f"演练 {report or dt} · docstatus={basis} · 授权范围 {min(len(rows), limit)} 行"
+        if report:
+            coverage += " · 合成库存快照" if dt == "Bin" else " · 合成单据明细，按单据合计列示"
+        return {**self._snapshot(rows[:limit], dt), "mode": mode, "doctype": dt, "reportName": report,
+                "docstatusBasis": basis, "coverage": coverage + ("（已截断）" if len(rows) > limit else ""),
+                "complete": len(rows) <= limit}
+
+    def search_documents(self, *, operator, role, **filters):
+        kind = filters["docType"]
+        allowed = PURCHASE if kind == "purchase_order" else SALES
+        visible = self._visible_warehouses("search_documents", operator, role, filters, allowed)
+        source = self._quotations if kind == "quotation" else self._orders
+        docs = []
+        for doc in source.values():
+            if doc.get("orderType", "quotation") != kind or doc.get("companyId") != self.default_company_id:
+                continue
+            if visible != {"一号仓", "二号仓"} and (not doc.get("lines") or any(
+                    line.get("warehouse", line.get("warehouseId")) not in visible for line in doc["lines"])):
+                continue
+            partner = doc.get("partnerId") or doc.get("customerId")
+            day = doc.get("transactionDate", "")
+            if (filters.get("partnerId") not in (None, "", partner) or filters.get("status") not in (None, "", doc["status"])
+                    or filters.get("dateFrom", "") > day or (filters.get("dateTo") or day) < day):
+                continue
+            docs.append({"docId": doc["id"], "docType": kind, "partnerId": partner,
+                         **{k: doc.get(k) for k in ("status", "transactionDate", "currency", "grandTotal", "companyId")}})
+        docs.sort(key=lambda d: d["docId"])
+        page, size = filters.get("page", 1), min(filters.get("pageSize", 20), 100)
+        offset = (page - 1) * size
+        data = self._snapshot(docs, "单据")
+        data.pop("rows")
+        return {**data, "items": docs[offset:offset + size], "total": len(docs), "page": page, "pageSize": size,
+                "hasMore": offset + size < len(docs), "complete": page == 1 and len(docs) <= size,
+                "coverage": f"授权单据共 {len(docs)} 份，第 {page} 页，每页 {size} 份"}
+
+    def lookup_draft_receipt(self, *, operator, role, doc_type, idempotency_key):
+        slot = (operator if doc_type == "quotation" else f"{doc_type}:{operator}", idempotency_key)
+        with self._draft_lock:
+            saved = self._idempotency.get(slot)
+            return {"id": saved[1]["id"]} if saved else None
+
+    def agent_catalog(self, *, operator, role):
+        """Expose only item identities and authorized partner references."""
+        data = self._product_options(operator, role)
+        data["suppliers"] = list(self._suppliers) if actor_roles(role).intersection(PURCHASE) else []
+        return data
+
     def health(self) -> dict[str, Any]:
         return {
             "mode": self.mode_name,
@@ -290,9 +538,17 @@ class SyntheticErpAdapter(ErpAdapter):
         )
 
     def get_quotation_options(self, *, operator: str, role: str) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
-        return {
+        _require_role(operator, role, SALES)
+        enforce_current_policy("resolve_price", fields=("priceList", "minimumSale"))
+        return self._product_options(operator, role)
+
+    def get_inventory_options(self, *, operator: str, role: str) -> dict[str, Any]:
+        enforce_current_policy("get_stock")
+        return {"products": self._product_options(operator, role)["products"]}
+
+    def _product_options(self, operator, role):
+        roles = _require_role(operator, role)
+        result = {
             "companies": list(self._companies),
             "customers": [
                 {
@@ -334,6 +590,25 @@ class SyntheticErpAdapter(ErpAdapter):
             },
         }
 
+        if not roles.intersection(SALES):
+            result["customers"] = []
+        actor = get_current_actor_context() or {}
+        blocked = set(actor.get("_blockedFields", []))
+        permissions = actor.get("_permissions")
+        if permissions and (permissions["scopes"]["warehouses"] is not None or not any(
+            t["toolId"] == "get_stock" and t["permitted"] for t in permissions["tools"]
+        )):
+            blocked.update(("stockQty", "minStockQty", "avgDailySales"))
+        for product in result["products"]:
+            if not roles.intersection(PURCHASE):
+                product.pop("costPrice", None)
+                product.pop("preferredSupplier", None)
+            if not roles.intersection(SALES):
+                product.pop("minimumSale", None)
+            for key in blocked:
+                product.pop(key, None)
+        return result
+
     def resolve_price_quote(
         self,
         *,
@@ -347,8 +622,8 @@ class SyntheticErpAdapter(ErpAdapter):
         uom: str | None = None,
         proposed_rate: str | None = None,
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role, SALES)
+        enforce_current_policy("resolve_price", fields=("salesPrice", "priceList", "rate"), company=company_id)
         customer = next((c for c in self._customers if c["id"] == customer_id), None)
         if not customer:
             raise ErpAdapterError(422, "CUSTOMER_NOT_FOUND", f"未找到客户：{customer_id}")
@@ -457,7 +732,7 @@ class SyntheticErpAdapter(ErpAdapter):
 
             lines.append(
                 {
-                    "lineNo": idx + 1,
+                    "lineNo": idx + 1, "warehouseId": item.get("warehouseId"),
                     "productId": product["id"],
                     "productName": product["label"],
                     "englishName": product["englishName"],
@@ -489,6 +764,7 @@ class SyntheticErpAdapter(ErpAdapter):
             )
         return lines, grand_total
 
+    @_draft_write
     def create_quotation_draft(
         self,
         *,
@@ -497,10 +773,10 @@ class SyntheticErpAdapter(ErpAdapter):
         idempotency_key: str,
         payload: dict[str, Any],
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
+        enforce_current_policy("create_draft", fields=("grandTotal", "rate"), company=payload.get("companyId"))
         canonical_role = normalize_role(role)
-        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+        if not actor_roles(role).intersection(ALLOWED_QUOTATION_CREATOR_ROLES):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权创建报价单草稿。")
         if not idempotency_key:
             raise ErpAdapterError(400, "INVALID_IDEMPOTENCY_KEY", "缺少幂等标识 Idempotency-Key。")
@@ -529,7 +805,7 @@ class SyntheticErpAdapter(ErpAdapter):
         qid = f"SAL-QTN-{tx_date.replace('-', '')}-{self._seq:04d}"
         doc = {
             "id": qid,
-            "revision": 1,
+            "revision": 1, "version": 1, "docstatus": 0,
             "companyId": payload.get("companyId") or self._companies[0]["id"],
             "customerId": customer["id"],
             "customerName": customer["label"],
@@ -549,9 +825,10 @@ class SyntheticErpAdapter(ErpAdapter):
             "lines": lines,
         }
         self._quotations[qid] = doc
-        self._idempotency[idem_slot] = (digest, doc)
+        self._idempotency[idem_slot] = (digest, deepcopy(doc))
         return dict(doc)
 
+    @_draft_write
     def update_quotation_draft(
         self,
         *,
@@ -559,20 +836,28 @@ class SyntheticErpAdapter(ErpAdapter):
         role: str,
         quotation_id: str,
         payload: dict[str, Any],
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
+        enforce_current_policy("update_draft", fields=("grandTotal", "rate"), company=payload.get("companyId"))
         canonical_role = normalize_role(role)
-        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+        if not actor_roles(role).intersection(ALLOWED_QUOTATION_CREATOR_ROLES):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权编辑报价草稿。")
         doc = self._quotations.get(quotation_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
-        if doc["status"] != "draft":
-            raise ErpAdapterError(409, "DRAFT_LOCKED", "报价单已提交审批或已确认，禁止直接修改；如需修改请先由经理退回草稿。")
+        slot = ("update:quotation:" + operator + ":" + quotation_id, idempotency_key)
+        digest = _canonical_digest(payload)
+        if idempotency_key and slot in self._idempotency:
+            previous, saved = self._idempotency[slot]
+            if digest != previous:
+                raise ErpAdapterError(409, "IDEMPOTENCY_CONFLICT", "相同标识不得用于不同内容。")
+            return saved
+        if doc["status"] != "draft" or doc.get("docstatus", 0) != 0:
+            raise ErpAdapterError(409, "DRAFT_NOT_EDITABLE" if idempotency_key else "DRAFT_LOCKED", "报价单已提交审批或已确认，禁止直接修改；如需修改请先由经理退回草稿。")
 
-        expected_rev = payload.get("revision")
-        if expected_rev is not None and int(expected_rev) != int(doc.get("revision", 1)):
+        expected_rev = payload.get("revision", payload.get("version"))
+        if (idempotency_key or expected_rev is not None) and str(expected_rev) != str(doc.get("revision", 1)):
             raise ErpAdapterError(409, "STALE_REVISION", "报价草稿已被更新，请刷新最新版本后重试。")
 
         customer_id = payload.get("customerId") or doc["customerId"]
@@ -595,15 +880,19 @@ class SyntheticErpAdapter(ErpAdapter):
         doc["lines"] = lines
         doc["grandTotal"] = _fmt_dec(grand_total)
         doc["revision"] = int(doc.get("revision", 1)) + 1
+        doc["version"] = doc["revision"]
+        if idempotency_key:
+            self._idempotency[slot] = (digest, deepcopy(doc))
         return dict(doc)
 
     def get_quotation(self, *, operator: str, role: str, quotation_id: str) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role, SALES)
+        enforce_current_policy("read_document")
         doc = self._quotations.get(quotation_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
-        return dict(doc)
+        _require_draft_scope(doc)
+        return deepcopy(doc)
 
     def submit_quotation_for_manager(
         self,
@@ -613,10 +902,9 @@ class SyntheticErpAdapter(ErpAdapter):
         quotation_id: str,
         submit_note: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         canonical_role = normalize_role(role)
-        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+        if not actor_roles(role).intersection(ALLOWED_QUOTATION_CREATOR_ROLES):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权提交报价单。")
         doc = self._quotations.get(quotation_id)
         if not doc:
@@ -639,10 +927,9 @@ class SyntheticErpAdapter(ErpAdapter):
         quotation_id: str,
         reason: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         canonical_role = normalize_role(role)
-        if canonical_role not in ALLOWED_QUOTATION_APPROVER_ROLES:
+        if not actor_roles(role).intersection(ALLOWED_QUOTATION_APPROVER_ROLES):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权退回审批单。")
         doc = self._quotations.get(quotation_id)
         if not doc:
@@ -665,8 +952,7 @@ class SyntheticErpAdapter(ErpAdapter):
         require_manager_approval: bool = True,
         confirm_note: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         doc = self._quotations.get(quotation_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
@@ -675,12 +961,12 @@ class SyntheticErpAdapter(ErpAdapter):
 
         canonical_role = normalize_role(role)
         if require_manager_approval:
-            if canonical_role not in ALLOWED_QUOTATION_APPROVER_ROLES:
+            if not actor_roles(role).intersection(ALLOWED_QUOTATION_APPROVER_ROLES):
                 raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权审批确认报价单，请由销售经理或负责人确认。")
             if operator == doc["createdBy"] or (doc.get("submittedBy") and operator == doc["submittedBy"]):
                 raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "创建人/提交人不得审批确认自己的报价单（审批守卫拦截）。")
         else:
-            if canonical_role not in (ALLOWED_QUOTATION_CREATOR_ROLES | ALLOWED_QUOTATION_APPROVER_ROLES):
+            if not actor_roles(role).intersection((ALLOWED_QUOTATION_CREATOR_ROLES | ALLOWED_QUOTATION_APPROVER_ROLES)):
                 raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权确认报价单。")
 
         doc["status"] = "confirmed"
@@ -695,10 +981,9 @@ class SyntheticErpAdapter(ErpAdapter):
         role: str,
         payload: dict[str, Any],
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         canonical_role = normalize_role(role)
-        if canonical_role not in ALLOWED_QUOTATION_CREATOR_ROLES:
+        if not actor_roles(role).intersection(ALLOWED_QUOTATION_CREATOR_ROLES):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权快捷新建商品。")
 
         code = (payload.get("id") or "").strip().upper()
@@ -776,18 +1061,22 @@ class SyntheticErpAdapter(ErpAdapter):
         return ALLOWED_QUOTATION_CREATOR_ROLES, ALLOWED_QUOTATION_APPROVER_ROLES
 
     def get_order_options(self, *, operator: str, role: str, order_type: str) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         if order_type not in ("sales_order", "purchase_order"):
             raise ErpAdapterError(400, "INVALID_ORDER_TYPE", "order_type 必须为 sales_order 或 purchase_order。")
-        base = self.get_quotation_options(operator=operator, role=role)
-        partners = base["customers"] if order_type == "sales_order" else list(self._suppliers)
+        base = self._product_options(operator, role)
+        actor = get_current_actor_context() or {}
+        visible = ((actor.get("_permissions") or actor).get("scopes") or {}).get("warehouses")
+        suppliers = list(self._suppliers) if actor_roles(role).intersection(PURCHASE) else []
+        partners = base["customers"] if order_type == "sales_order" else suppliers
         return {
             "orderType": order_type,
             "companies": base["companies"],
             "partners": partners,
+            "warehouses": [{"id": w, "label": w, "companyId": self.default_company_id}
+                           for w in ("一号仓", "二号仓") if visible is None or w in visible],
             "customers": base["customers"],
-            "suppliers": list(self._suppliers),
+            "suppliers": suppliers,
             "products": base["products"],
             "defaults": {
                 "companyId": base["defaults"]["companyId"],
@@ -861,7 +1150,7 @@ class SyntheticErpAdapter(ErpAdapter):
 
             lines.append(
                 {
-                    "lineNo": idx + 1,
+                    "lineNo": idx + 1, "warehouseId": item.get("warehouseId"),
                     "productId": product["id"],
                     "productName": product["label"],
                     "englishName": en_name,
@@ -874,7 +1163,7 @@ class SyntheticErpAdapter(ErpAdapter):
                     "stockQtyRequired": _fmt_qty(stock_qty_needed),
                     "uomWarning": uom_warning or "",
                     "quantity": _fmt_qty(qty_dec),
-                    "shippedQty": _fmt_qty(shipped_val),
+                    "shippedQty": _fmt_qty(shipped_val), "deliveredQty": _fmt_qty(shipped_val),
                     "remainingQty": _fmt_qty(max(Decimal("0"), qty_dec - shipped_val)),
                     "rate": _fmt_dec(rate_dec),
                     "stockUomRate": _fmt_dec(stock_uom_rate),
@@ -898,6 +1187,7 @@ class SyntheticErpAdapter(ErpAdapter):
             )
         return lines, grand_total
 
+    @_draft_write
     def create_order_draft(
         self,
         *,
@@ -907,13 +1197,13 @@ class SyntheticErpAdapter(ErpAdapter):
         idempotency_key: str,
         payload: dict[str, Any],
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
+        enforce_current_policy("create_draft", fields=("grandTotal", "rate"), company=payload.get("companyId"))
         if order_type not in ("sales_order", "purchase_order"):
             raise ErpAdapterError(400, "INVALID_ORDER_TYPE", "order_type 必须为 sales_order 或 purchase_order。")
         creator_roles, _ = self._order_roles(order_type)
         canonical_role = normalize_role(role)
-        if canonical_role not in creator_roles:
+        if not actor_roles(role).intersection(creator_roles):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权创建此类订单草稿。")
         if not idempotency_key:
             raise ErpAdapterError(400, "INVALID_IDEMPOTENCY_KEY", "缺少幂等标识 Idempotency-Key。")
@@ -934,7 +1224,7 @@ class SyntheticErpAdapter(ErpAdapter):
         if not raw_lines:
             raise ErpAdapterError(422, "VALIDATION_ERROR", "至少需要一行商品明细。")
 
-        lines, grand_total = self._build_order_lines(order_type, partner, raw_lines)
+        lines, grand_total = self._build_order_lines(order_type, partner, [{**r, "shippedQty": "0"} for r in raw_lines])
         self._order_seq += 1
         tx_date = payload.get("transactionDate") or date.today().isoformat()
         delivery_date = payload.get("deliveryDate") or (date.today() + timedelta(days=7)).isoformat()
@@ -944,7 +1234,7 @@ class SyntheticErpAdapter(ErpAdapter):
         doc = {
             "id": oid,
             "orderType": order_type,
-            "revision": 1,
+            "revision": 1, "version": 1, "docstatus": 0,
             "companyId": payload.get("companyId") or self._companies[0]["id"],
             "partnerId": partner["id"],
             "partnerName": partner["label"],
@@ -965,9 +1255,10 @@ class SyntheticErpAdapter(ErpAdapter):
             "lines": lines,
         }
         self._orders[oid] = doc
-        self._idempotency[idem_slot] = (digest, doc)
+        self._idempotency[idem_slot] = (digest, deepcopy(doc))
         return dict(doc)
 
+    @_draft_write
     def update_order_draft(
         self,
         *,
@@ -975,21 +1266,29 @@ class SyntheticErpAdapter(ErpAdapter):
         role: str,
         order_id: str,
         payload: dict[str, Any],
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
+        enforce_current_policy("update_draft", fields=("grandTotal", "rate"), company=payload.get("companyId"))
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
         creator_roles, _ = self._order_roles(doc["orderType"])
         canonical_role = normalize_role(role)
-        if canonical_role not in creator_roles:
+        if not actor_roles(role).intersection(creator_roles):
             raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权编辑该订单。")
-        if doc["status"] != "draft":
-            raise ErpAdapterError(409, "DRAFT_LOCKED", "订单已提交审批或已确认，禁止直接编辑；如需修改请先退回或使用客户改单 Diff。")
+        slot = ("update:order:" + operator + ":" + order_id, idempotency_key)
+        digest = _canonical_digest(payload)
+        if idempotency_key and slot in self._idempotency:
+            previous, saved = self._idempotency[slot]
+            if digest != previous:
+                raise ErpAdapterError(409, "IDEMPOTENCY_CONFLICT", "相同标识不得用于不同内容。")
+            return saved
+        if doc["status"] != "draft" or doc.get("docstatus", 0) != 0:
+            raise ErpAdapterError(409, "DRAFT_NOT_EDITABLE" if idempotency_key else "DRAFT_LOCKED", "订单已提交审批或已确认，禁止直接编辑；如需修改请先退回或使用客户改单 Diff。")
 
-        expected_rev = payload.get("revision")
-        if expected_rev is not None and int(expected_rev) != int(doc.get("revision", 1)):
+        expected_rev = payload.get("revision", payload.get("version"))
+        if (idempotency_key or expected_rev is not None) and str(expected_rev) != str(doc.get("revision", 1)):
             raise ErpAdapterError(409, "STALE_REVISION", "订单草稿已被更新，请刷新最新版本后重试。")
 
         partner_list = self._customers if doc["orderType"] == "sales_order" else self._suppliers
@@ -999,11 +1298,21 @@ class SyntheticErpAdapter(ErpAdapter):
             raise ErpAdapterError(422, "VALIDATION_ERROR", f"往来单位不存在：{partner_id}")
 
         raw_lines = payload.get("lines")
+        for i, old in enumerate(doc["lines"]):
+            shipped = max(Decimal(str(old.get(k) or 0)) for k in ("shippedQty", "deliveredQty"))
+            if not shipped:
+                continue
+            new = raw_lines[i] if raw_lines and i < len(raw_lines) else {}
+            if (new.get("productId") != old["productId"] or new.get("uom", old["uom"]) != old["uom"]
+                    or Decimal(str(new.get("quantity", 0))) < shipped):
+                raise ErpAdapterError(422, "AMENDMENT_SHIPPED_LOCKED", "已发货明细不可移除或减少到已发量以下。")
         if not isinstance(raw_lines, list) or not raw_lines:
             raise ErpAdapterError(422, "VALIDATION_ERROR", "至少需要一行商品明细。")
 
-        shipped_map = {ln["productId"]: Decimal(str(ln.get("shippedQty") or "0")) for ln in doc["lines"]}
-        lines, grand_total = self._build_order_lines(doc["orderType"], partner, raw_lines, existing_shipped=shipped_map)
+        safe_lines = [{**row, "shippedQty": max(Decimal(str(doc["lines"][i].get(k) or 0))
+                       for k in ("shippedQty", "deliveredQty")) if i < len(doc["lines"]) else 0}
+                      for i, row in enumerate(raw_lines)]
+        lines, grand_total = self._build_order_lines(doc["orderType"], partner, safe_lines)
         doc["partnerId"] = partner["id"]
         doc["partnerName"] = partner["label"]
         doc["priceList"] = partner.get("priceList", doc.get("priceList", ""))
@@ -1020,15 +1329,20 @@ class SyntheticErpAdapter(ErpAdapter):
         doc["lines"] = lines
         doc["grandTotal"] = _fmt_dec(grand_total)
         doc["revision"] = int(doc.get("revision", 1)) + 1
+        doc["version"] = doc["revision"]
+        if idempotency_key:
+            self._idempotency[slot] = (digest, deepcopy(doc))
         return dict(doc)
 
     def get_order(self, *, operator: str, role: str, order_id: str) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
-        return dict(doc)
+        _require_role(operator, role, DOC_ROLES[doc["orderType"]])
+        enforce_current_policy("read_document")
+        _require_draft_scope(doc)
+        return deepcopy(doc)
 
     def submit_order_for_manager(
         self,
@@ -1038,13 +1352,12 @@ class SyntheticErpAdapter(ErpAdapter):
         order_id: str,
         submit_note: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
         creator_roles, _ = self._order_roles(doc["orderType"])
-        if normalize_role(role) not in creator_roles:
+        if not actor_roles(role).intersection(creator_roles):
             raise ErpAdapterError(403, "FORBIDDEN", "当前身份无权提交该订单。")
         if doc["status"] != "draft":
             raise ErpAdapterError(409, "INVALID_TRANSITION", f"当前状态为 {doc['status']}，仅草稿可提交经理审核。")
@@ -1063,13 +1376,12 @@ class SyntheticErpAdapter(ErpAdapter):
         order_id: str,
         reason: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
         _, approver_roles = self._order_roles(doc["orderType"])
-        if normalize_role(role) not in approver_roles:
+        if not actor_roles(role).intersection(approver_roles):
             raise ErpAdapterError(403, "FORBIDDEN", "当前身份无权退回订单。")
         if doc["status"] != "pending_manager":
             raise ErpAdapterError(409, "INVALID_TRANSITION", "仅「待经理复核」状态的订单可退回草稿。")
@@ -1088,8 +1400,7 @@ class SyntheticErpAdapter(ErpAdapter):
         require_manager_approval: bool = True,
         confirm_note: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
@@ -1099,12 +1410,12 @@ class SyntheticErpAdapter(ErpAdapter):
         creator_roles, approver_roles = self._order_roles(doc["orderType"])
         canonical_role = normalize_role(role)
         if require_manager_approval:
-            if canonical_role not in approver_roles:
+            if not actor_roles(role).intersection(approver_roles):
                 raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权审批确认该订单。")
             if operator == doc["createdBy"] or (doc.get("submittedBy") and operator == doc["submittedBy"]):
                 raise ErpAdapterError(403, "SELF_APPROVAL_BLOCKED", "创建人/提交人不得审批确认自己的订单。")
         else:
-            if canonical_role not in (creator_roles | approver_roles):
+            if not actor_roles(role).intersection((creator_roles | approver_roles)):
                 raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权确认该订单。")
 
         doc["status"] = "confirmed"
@@ -1120,6 +1431,7 @@ class SyntheticErpAdapter(ErpAdapter):
         order_id: str,
         shipped_by_product: dict[str, str],
     ) -> dict[str, Any]:
+        _require_role(operator, role, DOC_ROLES["sales_order"])
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
@@ -1153,13 +1465,12 @@ class SyntheticErpAdapter(ErpAdapter):
         new_lines: list[dict[str, Any]],
         reason: str = "",
     ) -> dict[str, Any]:
-        if not operator or operator == "Guest":
-            raise ErpAdapterError(401, "UNAUTHORIZED", "请先登录。")
+        _require_role(operator, role)
         doc = self._orders.get(order_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到订单：{order_id}")
         creator_roles, approver_roles = self._order_roles(doc["orderType"])
-        if normalize_role(role) not in (creator_roles | approver_roles):
+        if not actor_roles(role).intersection((creator_roles | approver_roles)):
             raise ErpAdapterError(403, "FORBIDDEN", "当前身份无权执行客户改单。")
 
         old_by_pid = {ln["productId"]: ln for ln in doc["lines"]}

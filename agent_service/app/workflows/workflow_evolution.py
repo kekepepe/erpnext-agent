@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..erp.port import ErpAdapterError
+from ..auth import actor_roles, get_current_actor_context
+from ..agent.permissions import is_permitted
 from ..erp.synthetic import normalize_role
 from ..llm.gateway import BYOKGateway, LLMGatewayError, parse_json_object_from_text
 from ..security import SecretVault
@@ -80,7 +82,7 @@ CLUSTER_META: dict[str, dict[str, Any]] = {
 
 def _require_boss_role(role: str) -> str:
     norm = normalize_role(role)
-    if norm not in BOSS_APPROVAL_ROLES:
+    if not actor_roles(role).intersection(BOSS_APPROVAL_ROLES):
         raise ErpAdapterError(
             403,
             "BOSS_APPROVAL_REQUIRED",
@@ -117,6 +119,8 @@ def _extract_keywords_from_prompts(cluster_key: str, prompts: list[str]) -> list
 
 
 def _sandbox_validate_tools(tool_seq: list[str]) -> dict[str, Any]:
+    from ..agent.registry import LEGACY_TOOL_MAP, TOOL_REGISTRY
+
     invalid = [t for t in tool_seq if t not in GOVERNED_TOOLS]
     if not tool_seq or invalid:
         return {
@@ -128,17 +132,27 @@ def _sandbox_validate_tools(tool_seq: list[str]) -> dict[str, Any]:
         }
     allowed = set(ALL_OPERATIONAL_ROLES)
     has_write = False
+    mapped_v21: list[str] = []
+    unmappable: list[str] = []
     for t in tool_seq:
         spec = GOVERNED_TOOLS[t]
         allowed &= set(spec["allowedRoles"])
         if spec["riskLevel"] == "write":
             has_write = True
+        target = LEGACY_TOOL_MAP.get(t, t)
+        if target in TOOL_REGISTRY:
+            mapped_v21.append(target)
+        else:
+            unmappable.append(t)
     return {
         "passed": True,
         "invalidTools": [],
         "allowedRoles": sorted(allowed),
         "requiresConfirm": True,
         "hasWriteStep": has_write,
+        "mappedV21Tools": mapped_v21,
+        "unmappableTools": unmappable,
+        "requiresReverification": bool(unmappable),
         "notes": (
             "沙盒白名单校验通过；包含写步骤，上线后仍强制执行前人工确认与实时 RBAC 权限校验。"
             if has_write
@@ -304,8 +318,10 @@ def run_weekly_reflection_flow(
             )
             continue
 
-        prompts = [t["prompt"] for t in traces]
-        sample_prompt = prompts[0]
+        sample_prompt = {
+            "query_inventory": "整理商品库存", "query_orders": "按金额整理订单", "query_backorders": "整理欠货台账",
+        }.get(cluster_key.split("+")[0], "整理业务数据") + ("并导出Excel" if "export_xlsx" in cluster_key else "")
+        prompts = [sample_prompt]
         meta = CLUSTER_META.get(cluster_key) or {}
         default_title = meta.get("title") or (traces[0].get("slots", {}).get("title") or f"高频组合工作流 · {cluster_key}")
         default_desc = meta.get("description") or f"由近 {cfg['lookbackDays']} 天 {total_count} 次成功轨迹提炼，覆盖工具：{' → '.join(dominant_seq)}。"
@@ -332,7 +348,7 @@ def run_weekly_reflection_flow(
                             "stepNo": idx,
                             "tool": tname,
                             "title": (GOVERNED_TOOLS.get(tname) or {}).get("label", tname),
-                            "params": st.get("params") or {},
+                            "params": {},
                         }
                     )
                 break
@@ -656,6 +672,9 @@ def match_evolved_l1_workflow(
     Returns a ready-to-confirm governed DynamicPlanRecord + evolved workflow metadata if matched,
     else None (so router falls back to L2 Dynamic Planner).
     """
+    actor = get_current_actor_context()
+    if actor and not is_permitted(actor["_permissions"], "read_procedure"):
+        return None
     active_wfs = store.list_evolved_workflows(only_active=True)
     if not active_wfs:
         return None
@@ -670,6 +689,8 @@ def match_evolved_l1_workflow(
     best_score = 0.0
 
     for wf in active_wfs:
+        if not actor_roles(role).intersection(wf["allowedRoles"]):
+            continue
         score = 0.0
         if inferred_cluster and wf["clusterKey"] == inferred_cluster:
             score = 0.94
@@ -700,11 +721,12 @@ def match_evolved_l1_workflow(
             f"历史命中 {refreshed_wf['hitCount']} 次）。请核对步骤后点击「确认执行」。"
         ),
         "steps": steps,
+        "readOnly": synth.get("readOnly", False),
         "plannerTrack": "evolved_l1_workflow",
         "evolvedWorkflowId": matched_wf["id"],
         "evolvedWorkflowVersion": matched_wf["version"],
     }
-    enriched_plan = _enrich_plan_with_permissions(plan_payload, role)
+    enriched_plan = _enrich_plan_with_permissions(plan_payload, role, store)
 
     intent_rec = store.save_unmatched_intent(
         {

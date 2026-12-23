@@ -14,12 +14,53 @@ class ErpAdapterError(RuntimeError):
         self.message = message
 
 
+def enforce_current_policy(tool: str, *, fields=(), company=None) -> None:
+    """Apply the request policy even to legacy flows that supply a service role."""
+    from ..auth import get_current_actor_context
+    from ..agent.permissions import require_tool
+
+    actor = get_current_actor_context()
+    if not actor:
+        return
+    if not actor.get("canonicalRoles"):
+        raise ErpAdapterError(403, "FORBIDDEN", "未分配业务岗位。")
+    permissions = actor.get("_permissions")
+    if permissions:
+        require_tool(permissions, tool)
+        companies = permissions["scopes"]["companies"]
+        if (company and companies is not None and company not in companies
+                or set(fields).intersection(permissions["blockedFields"])):
+            raise ErpAdapterError(403, "FORBIDDEN", "超出公司或字段授权范围。")
+
+
 class ErpAdapter(ABC):
     mode_name: str = "unknown"
 
     @abstractmethod
     def health(self) -> dict[str, Any]:
         """Return adapter readiness info."""
+
+    def query_analytics(self, *, operator, role, payload):
+        raise ErpAdapterError(501, "ANALYTICS_UNAVAILABLE", "业务报表接口未接通。")
+
+    def search_documents(self, *, operator, role, **filters):
+        raise ErpAdapterError(501, "DOCUMENTS_UNAVAILABLE", "单据查询未接通。")
+
+    def get_stock(self, *, operator, role, **filters):
+        raise ErpAdapterError(501, "STOCK_UNAVAILABLE", "分仓库存未接通。")
+
+    def get_backorders(self, *, operator, role, **filters):
+        raise ErpAdapterError(501, "BACKORDERS_UNAVAILABLE", "欠货查询未接通。")
+
+    def get_shipments(self, *, operator, role, **filters):
+        raise ErpAdapterError(501, "SHIPMENTS_UNAVAILABLE", "发货查询未接通。")
+
+    def lookup_draft_receipt(self, *, operator, role, doc_type, idempotency_key):
+        """Read-only recovery. Missing receipt is never a reason to repeat a write."""
+        return None
+
+    def get_inventory_options(self, *, operator: str, role: str) -> dict[str, Any]:
+        raise ErpAdapterError(501, "STOCK_UNAVAILABLE", "当前数据源尚未提供授权库存快照。")
 
     @abstractmethod
     def get_quotation_options(self, *, operator: str, role: str) -> dict[str, Any]:
@@ -60,6 +101,7 @@ class ErpAdapter(ABC):
         role: str,
         quotation_id: str,
         payload: dict[str, Any],
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         """Manually edit an editable draft Quotation (blocked once submitted for manager review or confirmed)."""
 
@@ -154,6 +196,7 @@ class ErpAdapter(ABC):
         role: str,
         order_id: str,
         payload: dict[str, Any],
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         """Manually edit an editable Sales Order or Purchase Order draft."""
 

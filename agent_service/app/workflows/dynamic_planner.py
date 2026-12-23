@@ -16,6 +16,9 @@ from typing import Any
 
 import openpyxl
 
+from ..agent.permissions import document_roles, evaluate_effective_permissions, is_permitted, require_tool
+from ..agent.registry import LEGACY_TOOL_MAP, PURCHASE
+from ..auth import actor_roles, get_current_actor_context
 from ..erp.port import ErpAdapter, ErpAdapterError
 from ..erp.synthetic import normalize_role
 from ..llm.gateway import BYOKGateway, LLMGatewayError, parse_json_object_from_text
@@ -260,6 +263,7 @@ def _synthesize_plan_deterministically(
 
     return {
         "needsClarification": False,
+        "readOnly": bool(re.search(r"只查|仅查|只读|不要保存|不保存|不要写入|不要创建|不要下单|不要自动下采购", combined)),
         "clusterKey": "+".join(cluster_parts) or "adhoc_query",
         "title": title,
         "summary": (
@@ -272,8 +276,57 @@ def _synthesize_plan_deterministically(
     }
 
 
-def _enrich_plan_with_permissions(plan: dict[str, Any], role: str) -> dict[str, Any]:
+def _available_domains(role):
+    roles = actor_roles(role)
+    return [key for key in ("quotation", "sales_order", "purchase_order")
+            if roles & document_roles(key, "search_documents")]
+
+
+def _plan_permissions(role, store, read_only=False):
+    actor = get_current_actor_context() or {"authenticated": True, "canonicalRoles": list(actor_roles(role))}
+    return evaluate_effective_permissions(actor, store, task_constraints={"readOnly": read_only})
+
+
+def _step_allowed(step, role, permissions):
+    name = step["tool"]
+    if not actor_roles(role).intersection(GOVERNED_TOOLS[name]["allowedRoles"]):
+        return False
+    if not is_permitted(permissions, LEGACY_TOOL_MAP[name]):
+        return False
+    params = step.get("params", {})
+    if name == "erp.query_orders":
+        domains = _available_domains(role)
+        scope = params.get("docScope", "all")
+        if not domains or (scope != "all" and scope not in domains):
+            return False
+    if name == "erp.draft_restock_po" and not actor_roles(role).intersection(PURCHASE - {"R1业务负责人"}):
+        return False
+    if name == "erp.navigate_page":
+        route = params.get("erpRoute", [])
+        if route not in (["List", "Sales Order"], ["List", "Purchase Order"], ["List", "Item"]):
+            return False
+        if route[-1] != "Item" and route[-1].lower().replace(" ", "_") not in _available_domains(role):
+            return False
+    # Legacy aggregate snapshots have no per-warehouse quantities or reliable row scope.
+    if name in {"erp.query_inventory", "erp.query_backorders", "erp.draft_restock_po"}:
+        if any(v is not None for v in permissions["scopes"].values()):
+            return False
+    if set(permissions["blockedFields"]).intersection(TABLE_FIELDS.get(name, ())):
+        return False
+    return True
+
+
+TABLE_FIELDS = {
+    "erp.query_orders": ("docId", "docType", "partnerName", "status", "date", "grandTotal"),
+    "erp.query_inventory": ("id", "label", "abcClass", "uom", "stockQty", "minStockQty", "avgDailySales"),
+    "erp.query_backorders": ("salesOrderId", "customerName", "productName", "backorderQty", "expectedReshipDate", "status"),
+    "erp.draft_restock_po": ("grandTotal", "createdOrderId"),
+}
+
+
+def _enrich_plan_with_permissions(plan: dict[str, Any], role: str, store: AgentStore) -> dict[str, Any]:
     canonical = normalize_role(role)
+    permissions = _plan_permissions(role, store, plan.get("readOnly", False))
     enriched_steps: list[dict[str, Any]] = []
     blocked_reasons: list[str] = []
 
@@ -283,7 +336,7 @@ def _enrich_plan_with_permissions(plan: dict[str, Any], role: str) -> dict[str, 
         if not meta:
             blocked_reasons.append(f"第 {idx + 1} 步工具 {tname} 不在受控白名单内，已拦截。")
             continue
-        allowed = canonical in meta["allowedRoles"]
+        allowed = _step_allowed(st, role, permissions)
         perm_msg = "" if allowed else f"当前角色「{canonical}」无权执行「{meta['label']}」"
         if not allowed:
             blocked_reasons.append(perm_msg)
@@ -300,6 +353,11 @@ def _enrich_plan_with_permissions(plan: dict[str, Any], role: str) -> dict[str, 
             }
         )
 
+    if plan.get("evolvedWorkflowId"):
+        workflow = store.get_evolved_workflow(plan["evolvedWorkflowId"])
+        if (not is_permitted(permissions, "read_procedure") or not workflow or workflow["status"] != "active"
+                or workflow["version"] != plan.get("evolvedWorkflowVersion")):
+            blocked_reasons.append("模板已停用、变更或不再可用，请重新分析。")
     return {
         **plan,
         "steps": enriched_steps,
@@ -307,6 +365,49 @@ def _enrich_plan_with_permissions(plan: dict[str, Any], role: str) -> dict[str, 
         "blockedReasons": blocked_reasons,
         "hasWriteStep": any(s["riskLevel"] == "write" for s in enriched_steps),
     }
+
+
+def _require_owner(rec, operator):
+    if rec["operator"] != operator:
+        raise ErpAdapterError(403, "PLAN_OWNER_MISMATCH", "仅创建人可访问或执行此计划。")
+
+
+def check_plan_access(rec, store):
+    actor = get_current_actor_context()
+    _require_owner(rec, actor["operator"])
+    return {**rec, "plan": _enrich_plan_with_permissions(rec["plan"], actor["role"], store)}
+
+
+def visible_trace(trace):
+    actor = get_current_actor_context()
+    steps = trace["slots"].get("steps", [])
+    for key, current in actor["_permissions"]["scopes"].items():
+        prior = trace["slots"].get("scopes", {}).get(key)
+        if current is not None and (prior is None or not set(prior).issubset(current)):
+            return False
+    return bool(steps) and all(
+        st.get("tool") in LEGACY_TOOL_MAP and _step_allowed(st, actor["role"], actor["_permissions"])
+        for st in steps
+    )
+
+
+def authorize_export(filename, store):
+    entry = store.get_export(filename)
+    actor = get_current_actor_context()
+    if not entry or (entry["operator"] != actor["operator"] and not actor["isAdmin"]):
+        raise ErpAdapterError(403, "FORBIDDEN", "无权下载此文件。")
+    perm = _plan_permissions(actor["role"], store)
+    require_tool(perm, "export_file")
+    meta = entry["scope"]
+    if not actor["isAdmin"] and not actor_roles(actor["role"]).intersection(entry["allowedRoles"]):
+        raise ErpAdapterError(403, "FORBIDDEN", "原岗位权限已变更。")
+    if (not set(entry["docTypes"]).issubset(_available_domains(actor["role"]))
+            or not _step_allowed(meta["source"], actor["role"], perm)):
+        raise ErpAdapterError(403, "FORBIDDEN", "来源数据已无权读取。")
+    for key, current in perm["scopes"].items():
+        previous = meta["scopes"][key]
+        if current is not None and (previous is None or not set(previous).issubset(current)):
+            raise ErpAdapterError(403, "FORBIDDEN", "数据范围已缩小，请重新生成文件。")
 
 
 def create_or_reanalyze_dynamic_plan(
@@ -325,6 +426,8 @@ def create_or_reanalyze_dynamic_plan(
     if existing_intent_id and not existing:
         raise ErpAdapterError(404, "INTENT_NOT_FOUND", f"找不到动态计划记录：{existing_intent_id}")
 
+    if existing:
+        _require_owner(existing, operator)
     base_prompt = existing["prompt"] if existing else prompt.strip()
     fb_list = list(existing["feedbackHistory"]) if existing else []
     if feedback.strip():
@@ -333,9 +436,10 @@ def create_or_reanalyze_dynamic_plan(
     # Deterministic synthesis over governed tools (guaranteed reliable with or without BYOK key)
     raw_plan = _synthesize_plan_deterministically(prompt=base_prompt, feedback_history=fb_list)
 
+    checked_plan = _enrich_plan_with_permissions(raw_plan, role, store)
     # Optional BYOK phrasing refinement when active provider exists (never invents unauthorized tools)
     active_provider = store.get_active_provider() if (vault and gateway) else None
-    if active_provider and vault and gateway and not raw_plan.get("needsClarification"):
+    if active_provider and vault and gateway and checked_plan["canExecute"]:
         try:
             api_key = vault.decrypt(active_provider["encryptedApiKey"])
             resp = gateway.complete(
@@ -344,7 +448,7 @@ def create_or_reanalyze_dynamic_plan(
                 api_key=api_key,
                 model_id=active_provider["modelId"],
                 system_prompt='你是 ERP 动态规划摘要助手，只输出严格 JSON：{"title":"简短中文标题","summary":"一句话中文说明"}',
-                user_prompt=json.dumps({"prompt": base_prompt, "feedback": fb_list, "steps": raw_plan["steps"]}, ensure_ascii=False),
+                user_prompt=json.dumps({"tools": [s["tool"] for s in raw_plan["steps"]]}, ensure_ascii=False),
                 max_tokens=200,
             )
             parsed = parse_json_object_from_text(resp["text"])
@@ -356,7 +460,7 @@ def create_or_reanalyze_dynamic_plan(
         except (LLMGatewayError, Exception):
             pass
 
-    checked_plan = _enrich_plan_with_permissions(raw_plan, role)
+    checked_plan.update(title=raw_plan["title"], summary=raw_plan["summary"])
     intent_id = existing["id"] if existing else f"INT-{uuid.uuid4().hex[:8].upper()}"
     status = "clarifying" if checked_plan.get("needsClarification") else "planned"
 
@@ -406,9 +510,18 @@ def _run_tool_step(
         sort_dir = params.get("sortDir", "desc")
 
         rows: list[dict[str, Any]] = []
-        if scope in ("all", "quotation"):
+        domains = _available_domains(role)
+        scopes = _plan_permissions(role, store)["scopes"]
+        def in_scope(doc):
+            return all(limit is None or doc.get(key) in limit for key, limit in (
+                ("companyId", scopes["companies"]), ("warehouseId", scopes["warehouses"])
+            ))
+
+        if "quotation" in domains and scope in ("all", "quotation"):
             for q in store.list_quotation_records(limit=100):
                 doc = q.get("payload") or {}
+                if not in_scope(doc):
+                    continue
                 pkg = store.get_approval_package(q["erpQuotationId"]) or {}
                 st = pkg.get("stage") or q.get("status") or "draft"
                 rows.append(
@@ -426,6 +539,8 @@ def _run_tool_step(
             otype_arg = None if scope == "all" else scope
             for o in store.list_order_records(order_type=otype_arg, limit=100):
                 doc = o.get("payload") or {}
+                if o["orderType"] not in domains or not in_scope(doc):
+                    continue
                 pkg = store.get_order_approval_package(o["erpOrderId"]) or {}
                 st = pkg.get("stage") or o.get("status") or "draft"
                 rows.append(
@@ -463,7 +578,7 @@ def _run_tool_step(
         return {"stepNo": step["stepNo"], "tool": tool, "status": "ok", "matchedCount": len(filtered)}, table
 
     if tool == "erp.query_inventory":
-        opts = erp.get_quotation_options(operator=operator, role=role)
+        opts = erp.get_inventory_options(operator=operator, role=role)
         prods = opts.get("products") or []
         abc_f = str(params.get("abcClass") or "").upper()
         max_st = _to_dec(params.get("maxStock")) if params.get("maxStock") else None
@@ -534,7 +649,7 @@ def _run_tool_step(
     if tool == "erp.export_table_xlsx":
         tbl = last_table or {"title": "动态查询结果", "columns": ["说明"], "rows": [["无匹配数据"]]}
         export_dir.mkdir(parents=True, exist_ok=True)
-        fname = f"DYN-{uuid.uuid4().hex[:8].upper()}.xlsx"
+        fname = f"DYN-{uuid.uuid4().hex.upper()}.xlsx"
         out_path = export_dir / fname
         wb = openpyxl.Workbook()
         ws = wb.active
@@ -606,7 +721,8 @@ def execute_dynamic_plan(
     if not rec:
         raise ErpAdapterError(404, "INTENT_NOT_FOUND", f"找不到动态计划：{intent_id}")
 
-    plan = _enrich_plan_with_permissions(rec["plan"], role)
+    _require_owner(rec, operator)
+    plan = _enrich_plan_with_permissions(rec["plan"], role, store)
     if plan.get("needsClarification"):
         raise ErpAdapterError(422, "CLARIFICATION_REQUIRED", "该需求尚不明确，请先补充具体要求重新分析后再执行。")
     if not plan.get("canExecute"):
@@ -621,7 +737,18 @@ def execute_dynamic_plan(
     export_url = ""
     export_filename = ""
 
+    source = None
+    source_scopes = None
     for st in plan["steps"]:
+        permissions = _plan_permissions(role, store, plan.get("readOnly", False))
+        if not _step_allowed(st, role, permissions):
+            raise ErpAdapterError(403, "PLAN_PERMISSION_DENIED", "权限已变更，请重新核对。")
+        if st["tool"].startswith("erp.query_"):
+            source = {"tool": st["tool"], "params": st["params"]}
+            source_scopes = permissions["scopes"]
+        if st["tool"] == "erp.export_table_xlsx" and (
+                source is None or source_scopes != permissions["scopes"] or not _step_allowed(source, role, permissions)):
+            raise ErpAdapterError(403, "PLAN_PERMISSION_DENIED", "缺少已授权的查询结果。")
         res, last_table = _run_tool_step(
             step=st,
             last_table=last_table,
@@ -634,7 +761,11 @@ def execute_dynamic_plan(
         step_results.append(res)
         if res.get("exportDownloadUrl"):
             export_url = res["exportDownloadUrl"]
-            export_filename = res.get("exportFilename", "")
+            export_filename = res["exportFilename"]
+            scope = source["params"].get("docScope")
+            domains = _available_domains(role) if scope == "all" else ([scope] if scope else [])
+            store.register_export(export_filename, operator, actor_roles(role), domains,
+                                  {"source": source, "scopes": permissions["scopes"]})
 
     row_count = len((last_table or {}).get("rows") or [])
     summary_text = (
@@ -662,6 +793,7 @@ def execute_dynamic_plan(
             "clusterKey": rec["clusterKey"],
             "toolSequence": tool_seq,
             "slots": {
+                "scopes": permissions["scopes"],
                 "title": plan["title"],
                 "steps": [{"tool": s["tool"], "params": s["params"]} for s in plan["steps"]],
             },
@@ -705,9 +837,13 @@ def save_personal_shortcut_flow(
     tool_seq: list[str] = []
     if intent_id:
         rec = store.get_unmatched_intent(intent_id)
-        if rec:
-            plan_template = rec.get("plan") or {}
-            tool_seq = [s["tool"] for s in (plan_template.get("steps") or [])]
+        if not rec:
+            raise ErpAdapterError(404, "INTENT_NOT_FOUND", "找不到计划。")
+        _require_owner(rec, operator)
+        plan_template = _enrich_plan_with_permissions(rec["plan"], role, store)
+        if not plan_template["canExecute"]:
+            raise ErpAdapterError(403, "PLAN_PERMISSION_DENIED", "原计划当前不可复用。")
+        tool_seq = [s["tool"] for s in plan_template["steps"]]
 
     shortcut = store.save_personal_shortcut(
         {
@@ -746,13 +882,15 @@ def run_personal_shortcut_flow(
     if sc["ownerOperator"] != operator:
         raise ErpAdapterError(403, "FORBIDDEN", "个人快捷指令仅限本人运行。")
 
-    store.increment_shortcut_use(shortcut_id)
     plan_rec = create_or_reanalyze_dynamic_plan(
         prompt=sc["promptTemplate"],
         operator=operator,
         role=role,
         store=store,
     )
+    confirm_tools = {t["toolId"] for t in _plan_permissions(role, store)["tools"] if t["requireExtraConfirm"]}
+    if plan_rec["plan"]["hasWriteStep"] or any(LEGACY_TOOL_MAP[s["tool"]] in confirm_tools for s in plan_rec["plan"]["steps"]):
+        raise ErpAdapterError(403, "CONFIRMATION_REQUIRED", "请在本人计划中核对并确认此操作。")
     exec_res = execute_dynamic_plan(
         intent_id=plan_rec["id"],
         operator=operator,
@@ -761,6 +899,7 @@ def run_personal_shortcut_flow(
         store=store,
         export_dir=export_dir,
     )
+    store.increment_shortcut_use(shortcut_id)
     return {
         "shortcut": store.get_personal_shortcut(shortcut_id),
         **exec_res,

@@ -9,6 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .agent.audit import policy_change, sanitized
+from .auth import get_current_actor_context
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -34,6 +37,70 @@ class AgentStore:
         with self._connect() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS agent_connector_tokens (
+                    token_id TEXT PRIMARY KEY, token_prefix TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+                    owner_operator TEXT NOT NULL, owner_display_name TEXT, name TEXT NOT NULL, client_hint TEXT,
+                    erp_mode TEXT NOT NULL, scope_json TEXT NOT NULL, encrypted_erp_cred TEXT,
+                    status TEXT NOT NULL, expires_at TEXT NOT NULL, last_used_at TEXT, created_at TEXT NOT NULL,
+                    revoked_at TEXT, revoked_by TEXT
+                );
+                CREATE TABLE IF NOT EXISTS agent_connector_audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, audit_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+                    token_id TEXT, token_name TEXT, owner_operator TEXT, protocol TEXT, method TEXT, tool_id TEXT,
+                    client_name TEXT, status TEXT, http_status INTEGER, summary TEXT, arguments_json TEXT,
+                    confirmation_id TEXT, duration_ms INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS connector_audit_owner ON agent_connector_audit_logs(owner_operator,id);
+                CREATE TABLE IF NOT EXISTS agent_sessions (
+                    session_id TEXT PRIMARY KEY, site_id TEXT NOT NULL, company_id TEXT NOT NULL,
+                    owner_operator TEXT NOT NULL, access_json TEXT NOT NULL,
+                    detail_json TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS agent_sessions_owner
+                    ON agent_sessions(site_id, company_id, owner_operator, updated_at);
+                CREATE TABLE IF NOT EXISTS agent_session_attachments (
+                    attachment_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions,
+                    metadata_json TEXT NOT NULL, content BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS agent_session_results (
+                    result_ref TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions,
+                    run_id TEXT NOT NULL, tool_id TEXT NOT NULL, result_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS agent_runs (
+                    run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions,
+                    status TEXT NOT NULL, detail_json TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS agent_one_active_run
+                    ON agent_runs(session_id) WHERE status = 'running';
+                CREATE TABLE IF NOT EXISTS agent_run_events (
+                    run_id TEXT NOT NULL REFERENCES agent_runs, seq INTEGER NOT NULL,
+                    event_json TEXT NOT NULL, PRIMARY KEY(run_id, seq)
+                );
+                CREATE TABLE IF NOT EXISTS agent_confirmations (
+                    confirmation_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions,
+                    run_id TEXT NOT NULL UNIQUE REFERENCES agent_runs, owner_operator TEXT NOT NULL,
+                    action TEXT NOT NULL, doc_type TEXT NOT NULL, target_doc_id TEXT, target_version TEXT,
+                    draft_ref TEXT NOT NULL, draft_version INTEGER NOT NULL, content_digest TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE, status TEXT NOT NULL, expires_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL, diff_json TEXT NOT NULL, impact_summary TEXT NOT NULL,
+                    result_doc_id TEXT, result_version TEXT, read_back_verified INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, response_json TEXT, external_ref TEXT
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS agent_one_pending_confirmation
+                    ON agent_confirmations(session_id) WHERE status IN ('pending', 'executing');
+                CREATE UNIQUE INDEX IF NOT EXISTS agent_purchase_external
+                    ON agent_confirmations(external_ref)
+                    WHERE status IN ('executing', 'executed', 'pending_verification') AND external_ref IS NOT NULL;
+                CREATE TABLE IF NOT EXISTS agent_permission_policies (
+                    role TEXT PRIMARY KEY, policy_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS agent_permission_audit_logs (
+                    policy_version INTEGER PRIMARY KEY, entry_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS agent_export_files (
+                    filename TEXT PRIMARY KEY, operator TEXT NOT NULL, allowed_roles TEXT NOT NULL,
+                    doc_types TEXT NOT NULL, scope_json TEXT NOT NULL, created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS agent_model_providers (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -768,6 +835,8 @@ class AgentStore:
         return self._provider_row_to_dict(row) if row else None
 
     def get_active_provider(self) -> dict[str, Any] | None:
+        if not (get_current_actor_context() or {}).get("_allowSanitizedLlm", True):
+            return None
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_model_providers WHERE is_active = 1 ORDER BY updated_at DESC LIMIT 1"
@@ -921,6 +990,65 @@ class AgentStore:
             "updatedAt": row["updated_at"],
         }
 
+    def permission_snapshot(self, *, history=False):
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            version = conn.execute("SELECT COALESCE(MAX(policy_version), 1) FROM agent_permission_audit_logs").fetchone()[0]
+            policies = {row[0]: json.loads(row[1]) for row in conn.execute("SELECT role, policy_json FROM agent_permission_policies")}
+            logs = [json.loads(row[0]) for row in conn.execute(
+                "SELECT entry_json FROM agent_permission_audit_logs ORDER BY policy_version DESC LIMIT 100"
+            )] if history else []
+        return version, policies, logs
+
+    def update_permission_policy(self, actor, role, defaults, patch, note):
+        # Serialize read-modify-write, including the version and its matching audit entry.
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT policy_json FROM agent_permission_policies WHERE role=?", (role,)).fetchone()
+            before = json.loads(row[0]) if row else defaults
+            after = {**before, **patch}
+            version = conn.execute("SELECT COALESCE(MAX(policy_version), 1)+1 FROM agent_permission_audit_logs").fetchone()[0]
+            entry = policy_change(actor, role, version, before, after, note, utc_now_iso())
+            conn.execute("INSERT OR REPLACE INTO agent_permission_policies VALUES (?, ?)", (role, json.dumps(after)))
+            conn.execute("INSERT INTO agent_permission_audit_logs VALUES (?, ?)", (version, json.dumps(entry)))
+        return {"policyVersion": version, "rolePolicy": after, "changeLog": entry}
+
+    def register_export(self, filename, operator, roles, doc_types, scope):
+        with self._connect() as conn:
+            conn.execute("INSERT INTO agent_export_files VALUES (?, ?, ?, ?, ?, ?)",
+                         (filename, operator, json.dumps(sorted(roles)), json.dumps(doc_types),
+                          json.dumps(scope), utc_now_iso()))
+
+            if scope.get("exportId"):
+                key = (scope["sessionId"], scope["resultRef"])
+                row = conn.execute("SELECT result_json FROM agent_session_results WHERE session_id=? AND result_ref=?",
+                                   key).fetchone()
+                if not row:
+                    raise ValueError("Missing source table")
+                stored = json.loads(row[0])
+                meta = {k: v for k, v in scope.items() if k not in ("sessionId", "ownerOperator", "fields", "policyVersion")}
+                stored["data"]["exports"].append(meta)
+                conn.execute("UPDATE agent_session_results SET result_json=? WHERE session_id=? AND result_ref=?",
+                             (json.dumps(stored), *key))
+
+    def result_export(self, export_id):
+        # Opaque server-generated IDs are the only download keys. Legacy DYN- files stay separate.
+        if not re.fullmatch(r"exp_[0-9a-f]{32}", export_id):
+            return None
+        for ext in ("xlsx", "pdf"):
+            name = f"{export_id}.{ext}"
+            record = self.get_export(name)
+            if record and record["scope"].get("exportId") == export_id:
+                return {**record, "filename": name}
+        return None
+
+    def get_export(self, filename):
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM agent_export_files WHERE filename=?", (filename,)).fetchone()
+        if row:
+            return {"operator": row["operator"], "allowedRoles": json.loads(row["allowed_roles"]),
+                    "docTypes": json.loads(row["doc_types"]), "scope": json.loads(row["scope_json"])}
+
     # --- Audit ---
 
     def record_audit(
@@ -947,15 +1075,18 @@ class AgentStore:
                     target_type,
                     target_id,
                     status,
-                    json.dumps(detail or {}, ensure_ascii=False),
+                    json.dumps(sanitized(detail or {}, (get_current_actor_context() or {}).get("_blockedFields", ())), ensure_ascii=False),
                     utc_now_iso(),
                 ),
             )
 
     def list_audit_logs(self, limit: int = 50) -> list[dict[str, Any]]:
+        actor = get_current_actor_context() or {}
+        operator = None if actor.get("isAdmin") else actor.get("operator")
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM agent_audit_logs ORDER BY id DESC LIMIT ?", (limit,)
+                "SELECT * FROM agent_audit_logs WHERE (? IS NULL OR operator = ?) ORDER BY id DESC LIMIT ?",
+                (operator, operator, limit),
             ).fetchall()
         return [
             {
@@ -966,7 +1097,7 @@ class AgentStore:
                 "targetType": r["target_type"],
                 "targetId": r["target_id"],
                 "status": r["status"],
-                "detail": json.loads(r["detail_json"]),
+                "detail": sanitized(json.loads(r["detail_json"]), actor.get("_blockedFields", ())),
                 "createdAt": r["created_at"],
             }
             for r in rows
@@ -1997,10 +2128,11 @@ class AgentStore:
             row = conn.execute("SELECT * FROM agent_unmatched_intents WHERE id = ? LIMIT 1", (intent_id,)).fetchone()
         return self._unmatched_row_to_dict(row) if row else None
 
-    def list_unmatched_intents(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_unmatched_intents(self, limit: int = 50, operator: str | None = None) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM agent_unmatched_intents ORDER BY updated_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM agent_unmatched_intents WHERE (? IS NULL OR operator = ?) "
+                "ORDER BY updated_at DESC LIMIT ?", (operator, operator, limit)
             ).fetchall()
         return [self._unmatched_row_to_dict(r) for r in rows]
 
@@ -2046,10 +2178,16 @@ class AgentStore:
             row = conn.execute("SELECT * FROM agent_execution_traces WHERE id = ?", (rec["id"],)).fetchone()
         return self._trace_row_to_dict(row)  # type: ignore[arg-type]
 
-    def list_execution_traces(self, limit: int = 200) -> list[dict[str, Any]]:
+    def get_execution_trace(self, trace_id):
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM agent_execution_traces WHERE id=?", (trace_id,)).fetchone()
+        return self._trace_row_to_dict(row) if row else None
+
+    def list_execution_traces(self, limit: int = 200, operator: str | None = None) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM agent_execution_traces ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM agent_execution_traces WHERE (? IS NULL OR operator = ?) "
+                "ORDER BY created_at DESC LIMIT ?", (operator, operator, limit)
             ).fetchall()
         return [self._trace_row_to_dict(r) for r in rows]
 
@@ -2517,10 +2655,11 @@ class AgentStore:
             row = conn.execute("SELECT * FROM agent_computer_use_tasks WHERE id = ? LIMIT 1", (task_id,)).fetchone()
         return self._cu_task_row_to_dict(row) if row else None
 
-    def list_computer_use_tasks(self, limit: int = 30) -> list[dict[str, Any]]:
+    def list_computer_use_tasks(self, limit: int = 30, operator: str | None = None) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM agent_computer_use_tasks ORDER BY updated_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM agent_computer_use_tasks WHERE (? IS NULL OR operator = ?) "
+                "ORDER BY updated_at DESC LIMIT ?", (operator, operator, limit)
             ).fetchall()
         return [self._cu_task_row_to_dict(r) for r in rows]
 
