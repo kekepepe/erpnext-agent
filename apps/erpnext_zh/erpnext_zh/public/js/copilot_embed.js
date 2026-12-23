@@ -1,12 +1,9 @@
-/* AI-Native ERP v2.0 Desk Copilot Embed & Draggable Edge-Docking Floating Orb Bridge
+/* AI-Native ERP v2.0 Desk Copilot Embed Bridge
  * Non-destructive extension:
  * 1. Appends the bottom "智能助手中枢" section into the unified left sidebar (.hw-nav)
  *    without modifying workbench.js.
  * 2. Clicking "智能对话中枢" opens the same-origin embedded AI Command Center (/agent-app/?embed=main)
  *    right inside ERPNext without jumping to another window.
- * 3. Renders a draggable circular Floating Orb (.hw-copilot-orb-wrap) that can be dragged anywhere
- *    and tucked halfway into the left/right screen edge (translucent, half-visible). Clicking a
- *    tucked orb reveals the full orb; clicking the revealed orb opens the floating chat drawer.
  */
 (() => {
   if (typeof window === "undefined") return;
@@ -23,10 +20,8 @@
 
   const AGENT_APP_BASE = window.localStorage?.getItem("hw_agent_app_url") || "/agent-app/";
   const AGENT_API_BASE = window.localStorage?.getItem("hw_agent_api_url") || "/agent-api";
-  const ORB_STORAGE_KEY = "hw_copilot_orb_pos_v2";
   const UI_PREFS_KEY = "hw_ui_prefs_v2";
   const NAV_COLLAPSE_KEY = "hw_nav_collapsed_v2";
-  const ORB_SIZE = 56;
   const FORBIDDEN_NATIVE_ROUTES = new Set([
     "",
     "desktop",
@@ -519,21 +514,158 @@
     // Prevent Frappe's dynamic JS width loop from overriding our pixel-aligned header/body CSS grid widths
     LV.prototype.apply_column_widths = function disabledApplyColumnWidths() {};
 
+    const LIST_COL_MIN_WIDTHS = {
+      customer_name: 168,
+      supplier_name: 168,
+      party_name: 168,
+      customer: 168,
+      supplier: 168,
+      from_warehouse: 168,
+      to_warehouse: 168,
+      set_warehouse: 168,
+      warehouse: 168,
+      s_warehouse: 168,
+      t_warehouse: 168,
+      source_warehouse: 168,
+      target_warehouse: 168,
+      transaction_date: 104,
+      posting_date: 104,
+      delivery_date: 104,
+      schedule_date: 104,
+      due_date: 104,
+      valid_till: 104,
+      required_by: 104,
+      posting_time: 90,
+      status: 92,
+      workflow_state: 92,
+      grand_total: 112,
+      base_grand_total: 112,
+      rounded_total: 112,
+      net_total: 112,
+      paid_amount: 112,
+      received_amount: 112,
+      outstanding_amount: 112,
+      total_amount: 112,
+      base_total: 112,
+      per_delivered: 84,
+      per_billed: 84,
+      per_received: 84,
+      per_returned: 84,
+      per_transferred: 84,
+      is_return: 72,
+      company: 136,
+      paid_from: 136,
+      paid_to: 136,
+      bill_no: 136,
+      stock_entry_type: 136,
+      purpose: 136,
+      payment_type: 136,
+    };
+
+    function computeListColumnMinWidth(col) {
+      if (!col || col.type === "Tag") return 0;
+      if (col.type === "Subject") return 208;
+      if (col.type === "Status") return 92;
+      const fn = String(col.df?.fieldname || "").trim();
+      if (!fn) return 92;
+      return LIST_COL_MIN_WIDTHS[fn] || 112;
+    }
+
+    function syncListTableLayout(listView) {
+      if (disabled() || !listView) return;
+      const resultEl = listView.$result?.[0] || document.querySelector(".frappe-list .result");
+      if (!resultEl) return;
+
+      const cols = Array.isArray(listView.columns) ? listView.columns : [];
+      const visibleCols = cols.filter((col) => col && col.type !== "Tag");
+      if (visibleCols.length > 0) {
+        let minWidth = 118;
+        for (const col of visibleCols) {
+          minWidth += computeListColumnMinWidth(col);
+        }
+        resultEl.style.setProperty("--hw-list-min-width", `${minWidth}px`);
+
+        // Ensure header and every data row carry matching data-fieldname attributes for 0px column alignment
+        const rowLefts = resultEl.querySelectorAll(
+          ".list-row-head .level-left.list-header-subject, .list-row .level-left",
+        );
+        rowLefts.forEach((rowLeft) => {
+          const cells = Array.from(rowLeft.querySelectorAll(":scope > .list-row-col:not(.tag-col)"));
+          if (cells.length !== visibleCols.length) return;
+          visibleCols.forEach((col, idx) => {
+            const fn = col.type === "Field" ? String(col.df?.fieldname || "").trim() : "";
+            if (fn && !cells[idx].getAttribute("data-fieldname")) {
+              cells[idx].setAttribute("data-fieldname", fn);
+            }
+          });
+        });
+      }
+
+      // Backfill title tooltip on header & body cells so ellipsis-truncated text is readable on hover
+      resultEl.querySelectorAll(".list-row-col").forEach((cell) => {
+        if (cell.classList.contains("tag-col")) return;
+        const textTarget =
+          cell.querySelector(".level-item:not(.select-like) a") ||
+          cell.querySelector(".level-item:not(.select-like)") ||
+          cell.querySelector(".indicator-pill > span") ||
+          cell.querySelector("a.filterable") ||
+          cell.querySelector("span.ellipsis") ||
+          cell.querySelector("a") ||
+          cell.querySelector("span") ||
+          cell;
+        const text = String(textTarget?.textContent || "").replace(/\s+/g, " ").trim();
+        if (!text) return;
+        if (!cell.getAttribute("title")) {
+          cell.setAttribute("title", text);
+        }
+        if (textTarget && textTarget !== cell && !textTarget.getAttribute("title")) {
+          textTarget.setAttribute("title", text);
+        }
+      });
+    }
+
+    const origRenderList = LV.prototype.render_list;
+    if (typeof origRenderList === "function") {
+      LV.prototype.render_list = function patchedRenderList(...args) {
+        const ret = origRenderList.apply(this, args);
+        syncListTableLayout(this);
+        setTimeout(() => syncListTableLayout(this), 40);
+        return ret;
+      };
+    }
+
     const origRefresh = LV.prototype.refresh;
     LV.prototype.refresh = function patchedRefresh(...args) {
       const ret = origRefresh.apply(this, args);
       const cfg = ORDER_LIST_CONFIG[this.doctype];
-      if (cfg) {
-        const label = isEn() ? cfg.idLabelEn : cfg.idLabelZh;
-        setTimeout(() => {
+      const finalize = () => {
+        syncListTableLayout(this);
+        if (cfg) {
+          const label = isEn() ? cfg.idLabelEn : cfg.idLabelZh;
           document.querySelectorAll('.standard-filter-section input[data-fieldname="name"]').forEach((inp) => {
             inp.setAttribute("placeholder", label);
             inp.setAttribute("title", label);
           });
-        }, 80);
-      }
+        }
+      };
+      Promise.resolve(ret).finally(() => {
+        finalize();
+        setTimeout(finalize, 80);
+      });
       return ret;
     };
+
+    const curList = window.cur_list;
+    if (curList && !curList.__hwColsSynced) {
+      curList.__hwColsSynced = true;
+      try {
+        if (typeof curList.setup_columns === "function") curList.setup_columns();
+        curList.render_header?.();
+        curList.refresh?.();
+      } catch {
+        // Ignore transient init errors during cold load
+      }
+    }
   }
 
   function formatAddressRecordLines(addr) {
@@ -877,17 +1009,14 @@
 
   const state = {
     embedOpen: false,
-    drawerOpen: false,
     embedLoaded: false,
-    drawerLoaded: false,
-    alertCount: 0,
-    orb: {
-      side: "right",
-      top: Math.max(120, Math.round(window.innerHeight * 0.68)),
-      tucked: true,
-    },
     navCollapsed: false,
     settingsOpen: false,
+    pendingAgentTab: "",
+    activeSession: {
+      sessionId: "",
+      operator: "",
+    },
     prefs: {
       fontSize: 14,
       zoom: 100,
@@ -965,6 +1094,9 @@
     if (!pop) {
       pop = document.createElement("div");
       pop.className = "hw-settings-popover";
+      pop.style.width = "324px";
+      pop.style.maxHeight = "calc(100vh - 32px)";
+      pop.style.overflowY = "auto";
       pop.innerHTML = `
         <div class="hw-settings-head">
           <strong>${T("界面与偏好设置", "Display & Preferences")}</strong>
@@ -1009,6 +1141,23 @@
         <div class="hw-settings-divider"></div>
         <div class="hw-settings-group">
           <div class="hw-settings-label">
+            <span>${T("智能助手与系统治理", "Assistant & System Governance")}</span>
+          </div>
+          <div class="hw-settings-agent-health" data-agent-health style="padding:8px 10px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;font-size:11.8px;line-height:1.55;color:#475569">
+            ${escapeHtml(T("正在读取运行状态...", "Loading runtime status..."))}
+          </div>
+          <div class="hw-settings-sys-grid">
+            <button type="button" class="hw-settings-sys-btn" data-agent-tab="agent_permissions">${T("智能助手权限与自动化", "Agent Permissions & Automation")}</button>
+            <button type="button" class="hw-settings-sys-btn" data-agent-tab="models">${T("自有模型与密钥", "Models & API Keys")}</button>
+            <button type="button" class="hw-settings-sys-btn" data-agent-tab="governance">${T("审批策略与别名库", "Approval Policy & Aliases")}</button>
+            <button type="button" class="hw-settings-sys-btn" data-agent-tab="evolution">${T("工作流与操作记忆", "Workflows & Task Memory")}</button>
+            <button type="button" class="hw-settings-sys-btn" data-agent-tab="computer_use">${T("受控浏览器沙盒", "Controlled Sandbox")}</button>
+            <button type="button" class="hw-settings-sys-btn" data-agent-tab="alerts">${T("主动预警提醒", "Proactive Alerts")}</button>
+          </div>
+        </div>
+        <div class="hw-settings-divider"></div>
+        <div class="hw-settings-group">
+          <div class="hw-settings-label">
             <span>${T("系统参数设置", "System Settings")}</span>
           </div>
           <div class="hw-settings-sys-grid">
@@ -1021,6 +1170,26 @@
       `;
 
       pop.querySelector(".hw-settings-close")?.addEventListener("click", () => toggleSettings(false));
+      pop.querySelectorAll("[data-agent-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetTab = btn.getAttribute("data-agent-tab") || "agent_permissions";
+          state.pendingAgentTab = targetTab;
+          toggleSettings(false);
+          toggleEmbedMain(true);
+          const sendTab = () => {
+            const frame = document.querySelector(".hw-agent-embed-frame");
+            if (frame && frame.contentWindow) {
+              try {
+                frame.contentWindow.postMessage({ type: "erp:select_tab", tab: targetTab }, window.location.origin);
+              } catch {
+                // Ignore cross-origin fallback
+              }
+            }
+          };
+          sendTab();
+          setTimeout(sendTab, 450);
+        });
+      });
       pop.querySelectorAll("[data-sys-tab]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const tabField = btn.getAttribute("data-sys-tab") || "details_tab";
@@ -1098,61 +1267,41 @@
     });
   }
 
+  async function refreshSettingsAgentHealth() {
+    const box = document.querySelector(".hw-settings-popover [data-agent-health]");
+    if (!box) return;
+    box.textContent = T("正在读取运行状态...", "Loading runtime status...");
+    try {
+      const resp = await fetch(`${AGENT_API_BASE}/health`, { credentials: "same-origin" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const kernelText =
+        data?.erp?.mode === "erpnext" ? "ERPNext v16" : T("本地演练", "Local Demo");
+      const activeModel = data?.activeModel;
+      const modelText = activeModel
+        ? `${activeModel.name || ""}${activeModel.modelId ? ` (${activeModel.modelId})` : ""}`.trim()
+        : T("未配置（规则模式）", "Not configured (Rule mode)");
+      const requireMgr = data?.approvalPolicy?.requireManagerApproval !== false;
+      const approvalText = requireMgr
+        ? T("两阶段复核", "Two-stage Approval")
+        : T("单人自确认", "Single-step Self-Confirm");
+      box.innerHTML = [
+        `<div>${escapeHtml(T("业务内核：", "Kernel: "))}<strong>${escapeHtml(kernelText)}</strong></div>`,
+        `<div>${escapeHtml(T("当前模型：", "Model: "))}<strong>${escapeHtml(modelText)}</strong></div>`,
+        `<div>${escapeHtml(T("审批策略：", "Approval: "))}<strong>${escapeHtml(approvalText)}</strong></div>`,
+      ].join("");
+    } catch {
+      box.textContent = T("智能助手服务暂不可达", "Assistant service unreachable");
+    }
+  }
+
   function toggleSettings(open) {
     state.settingsOpen = Boolean(open);
     const pop = ensureSettingsPopover();
     pop.classList.toggle("open", state.settingsOpen);
     document.querySelector(".hw-settings-gear-btn")?.classList.toggle("active", state.settingsOpen);
-  }
-
-  function loadOrbPos() {
-    try {
-      const raw = window.localStorage?.getItem(ORB_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && (parsed.side === "left" || parsed.side === "right")) {
-        state.orb.side = parsed.side;
-      }
-      if (typeof parsed?.top === "number" && Number.isFinite(parsed.top)) {
-        state.orb.top = Math.min(Math.max(64, parsed.top), Math.max(120, window.innerHeight - 90));
-      }
-      if (typeof parsed?.tucked === "boolean") {
-        state.orb.tucked = parsed.tucked;
-      }
-    } catch {
-      // Ignore storage error
-    }
-  }
-
-  function saveOrbPos() {
-    try {
-      window.localStorage?.setItem(ORB_STORAGE_KEY, JSON.stringify(state.orb));
-    } catch {
-      // Ignore storage error
-    }
-  }
-
-  function applyOrbLayout(wrap, animate = true) {
-    if (!wrap) return;
-    const clampedTop = Math.min(Math.max(64, state.orb.top), Math.max(120, window.innerHeight - ORB_SIZE - 24));
-    state.orb.top = clampedTop;
-    wrap.classList.toggle("no-transition", !animate);
-    wrap.classList.toggle("side-left", state.orb.side === "left");
-    wrap.classList.toggle("side-right", state.orb.side !== "left");
-    wrap.classList.toggle("tucked", Boolean(state.orb.tucked));
-    wrap.style.top = `${Math.round(clampedTop)}px`;
-    if (state.orb.side === "left") {
-      wrap.style.left = state.orb.tucked ? `${-Math.round(ORB_SIZE / 2)}px` : "16px";
-      wrap.style.right = "auto";
-    } else {
-      wrap.style.left = "auto";
-      wrap.style.right = state.orb.tucked ? `${-Math.round(ORB_SIZE / 2)}px` : "16px";
-    }
-    const orbBtn = wrap.querySelector(".hw-copilot-orb");
-    if (orbBtn) {
-      orbBtn.title = state.orb.tucked
-        ? T("点击展开智能助手悬浮球（可自由拖动）", "Click to reveal Assistant Orb (draggable)")
-        : T("点击打开智能助手对话 · 拖动至屏幕边缘可半隐贴边", "Click to open Assistant · Drag to edge to hide");
+    if (state.settingsOpen) {
+      void refreshSettingsAgentHealth();
     }
   }
 
@@ -1175,19 +1324,31 @@
     };
   }
 
+  function postSessionSyncToFrames(excludeWindow) {
+    if (!state.activeSession || !state.activeSession.sessionId) return;
+    const payload = {
+      type: "erp:session_sync",
+      sessionId: state.activeSession.sessionId,
+      operator: state.activeSession.operator || window.frappe?.session?.user || "",
+    };
+    const frame = document.querySelector(".hw-agent-embed-frame");
+    if (frame && frame.contentWindow && frame.contentWindow !== excludeWindow) {
+      try {
+        frame.contentWindow.postMessage(payload, window.location.origin);
+      } catch {
+        // Ignore cross-origin fallback
+      }
+    }
+  }
+
   function postContextToFrames() {
     const payload = { type: "erp:context", data: buildPageContext() };
-    const frames = [
-      document.querySelector(".hw-agent-embed-frame"),
-      document.querySelector(".hw-copilot-drawer-frame"),
-    ];
-    for (const frame of frames) {
-      if (frame && frame.contentWindow) {
-        try {
-          frame.contentWindow.postMessage(payload, window.location.origin);
-        } catch {
-          // Ignore cross-origin fallback
-        }
+    const frame = document.querySelector(".hw-agent-embed-frame");
+    if (frame && frame.contentWindow) {
+      try {
+        frame.contentWindow.postMessage(payload, window.location.origin);
+      } catch {
+        // Ignore cross-origin fallback
       }
     }
   }
@@ -1208,141 +1369,6 @@
     return host;
   }
 
-  function bindOrbInteractions(wrap) {
-    const orbBtn = wrap.querySelector(".hw-copilot-orb");
-    const tuckBtn = wrap.querySelector(".hw-copilot-orb-tuck");
-    if (!orbBtn) return;
-
-    let dragging = false;
-    let moved = false;
-    let startX = 0;
-    let startY = 0;
-    let startLeft = 0;
-    let startTop = 0;
-
-    orbBtn.addEventListener("pointerdown", (evt) => {
-      if (evt.button !== 0) return;
-      dragging = true;
-      moved = false;
-      startX = evt.clientX;
-      startY = evt.clientY;
-      const rect = wrap.getBoundingClientRect();
-      startLeft = rect.left;
-      startTop = rect.top;
-      try {
-        orbBtn.setPointerCapture(evt.pointerId);
-      } catch {
-        // Ignore capture error
-      }
-    });
-
-    orbBtn.addEventListener("pointermove", (evt) => {
-      if (!dragging) return;
-      const dx = evt.clientX - startX;
-      const dy = evt.clientY - startY;
-      if (!moved && Math.hypot(dx, dy) < 6) return;
-      moved = true;
-      wrap.classList.add("no-transition", "dragging");
-      wrap.classList.remove("tucked");
-      const nextLeft = Math.min(Math.max(0, startLeft + dx), window.innerWidth - ORB_SIZE);
-      const nextTop = Math.min(Math.max(56, startTop + dy), window.innerHeight - ORB_SIZE - 16);
-      wrap.style.left = `${Math.round(nextLeft)}px`;
-      wrap.style.right = "auto";
-      wrap.style.top = `${Math.round(nextTop)}px`;
-    });
-
-    const finishPointer = (evt) => {
-      if (!dragging) return;
-      dragging = false;
-      wrap.classList.remove("dragging");
-      try {
-        orbBtn.releasePointerCapture(evt.pointerId);
-      } catch {
-        // Ignore
-      }
-
-      if (moved) {
-        const rect = wrap.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        state.orb.side = centerX < window.innerWidth / 2 ? "left" : "right";
-        state.orb.top = rect.top;
-        // Dragging close to either edge automatically tucks half-hidden into the boundary
-        const distToEdge = state.orb.side === "left" ? rect.left : window.innerWidth - rect.right;
-        state.orb.tucked = distToEdge <= 28;
-        saveOrbPos();
-        applyOrbLayout(wrap, true);
-        return;
-      }
-
-      // Pure click behavior:
-      // 1) If tucked (half-hidden at boundary), reveal full orb first!
-      // 2) If already fully revealed, open the floating assistant drawer!
-      if (state.orb.tucked) {
-        state.orb.tucked = false;
-        saveOrbPos();
-        applyOrbLayout(wrap, true);
-      } else {
-        toggleDrawer(true);
-      }
-    };
-
-    orbBtn.addEventListener("pointerup", finishPointer);
-    orbBtn.addEventListener("pointercancel", finishPointer);
-
-    tuckBtn?.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      state.orb.tucked = true;
-      saveOrbPos();
-      applyOrbLayout(wrap, true);
-    });
-
-    window.addEventListener("resize", () => applyOrbLayout(wrap, false));
-  }
-
-  function ensureFloatingDrawer() {
-    let wrap = document.querySelector(".hw-copilot-orb-wrap");
-    if (!wrap) {
-      loadOrbPos();
-      wrap = document.createElement("div");
-      wrap.className = "hw-copilot-orb-wrap";
-      wrap.innerHTML = `
-        <button type="button" class="hw-copilot-orb" aria-label="${T("智能助手悬浮球", "Assistant Floating Orb")}">
-          <svg class="hw-copilot-orb-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M12 2.5L14.5 9.5L21.5 12L14.5 14.5L12 21.5L9.5 14.5L2.5 12L9.5 9.5L12 2.5Z" fill="currentColor"/>
-          </svg>
-          <span class="hw-copilot-fab-badge" style="display:none">0</span>
-        </button>
-        <button type="button" class="hw-copilot-orb-tuck" title="${T("贴边半隐隐藏", "Hide half into screen edge")}">${T("贴边", "Hide")}</button>
-      `;
-      document.body.appendChild(wrap);
-      bindOrbInteractions(wrap);
-      applyOrbLayout(wrap, false);
-    }
-
-    let drawer = document.querySelector(".hw-copilot-drawer");
-    if (!drawer) {
-      drawer = document.createElement("aside");
-      drawer.className = "hw-copilot-drawer";
-      drawer.innerHTML = `
-        <div class="hw-copilot-drawer-head">
-          <strong>✦ ${T("智能助手悬浮窗", "Floating Assistant")}</strong>
-          <div class="hw-copilot-drawer-actions">
-            <button type="button" class="hw-copilot-drawer-btn" data-action="expand">${T("在对话中枢展开", "Expand")}</button>
-            <button type="button" class="hw-copilot-drawer-btn" data-action="close">${T("收起", "Close")}</button>
-          </div>
-        </div>
-        <iframe class="hw-copilot-drawer-frame" title="${T("悬浮助手对话", "Floating Assistant Chat")}"></iframe>
-      `;
-      drawer.querySelector('[data-action="expand"]')?.addEventListener("click", () => {
-        toggleDrawer(false);
-        toggleEmbedMain(true);
-      });
-      drawer.querySelector('[data-action="close"]')?.addEventListener("click", () => toggleDrawer(false));
-      document.body.appendChild(drawer);
-    }
-    return { orbWrap: wrap, drawer };
-  }
-
   function updateNavActiveState() {
     const btn = document.querySelector(".hw-copilot-nav-btn[data-copilot='main']");
     if (btn) btn.classList.toggle("active", state.embedOpen);
@@ -1355,34 +1381,34 @@
       const frame = host.querySelector(".hw-agent-embed-frame");
       if (frame) {
         frame.src = buildFrameUrl("main");
-        frame.addEventListener("load", () => postContextToFrames(), { once: true });
+        frame.addEventListener(
+          "load",
+          () => {
+            postContextToFrames();
+            postSessionSyncToFrames(null);
+            if (state.pendingAgentTab && frame.contentWindow) {
+              try {
+                frame.contentWindow.postMessage(
+                  { type: "erp:select_tab", tab: state.pendingAgentTab },
+                  window.location.origin,
+                );
+              } catch {
+                // Ignore cross-origin fallback
+              }
+              state.pendingAgentTab = "";
+            }
+          },
+          { once: true },
+        );
       }
       state.embedLoaded = true;
     }
     host.classList.toggle("open", state.embedOpen);
-    const orbWrap = document.querySelector(".hw-copilot-orb-wrap");
-    if (orbWrap) orbWrap.style.display = state.embedOpen || state.drawerOpen ? "none" : "flex";
     updateNavActiveState();
-    if (state.embedOpen) postContextToFrames();
-  }
-
-  function toggleDrawer(open) {
-    state.drawerOpen = Boolean(open);
-    const { orbWrap, drawer } = ensureFloatingDrawer();
-    if (state.drawerOpen && !state.drawerLoaded) {
-      const frame = drawer.querySelector(".hw-copilot-drawer-frame");
-      if (frame) {
-        frame.src = buildFrameUrl("drawer");
-        frame.addEventListener("load", () => postContextToFrames(), { once: true });
-      }
-      state.drawerLoaded = true;
+    if (state.embedOpen) {
+      postContextToFrames();
+      postSessionSyncToFrames(null);
     }
-    drawer.classList.toggle("open", state.drawerOpen);
-    document.body.classList.toggle("hw-drawer-open", state.drawerOpen);
-    if (orbWrap) {
-      orbWrap.style.display = state.drawerOpen || state.embedOpen ? "none" : "flex";
-    }
-    if (state.drawerOpen) postContextToFrames();
   }
 
   function mountSidebarSection() {
@@ -1420,12 +1446,8 @@
           <span>★ ${T("智能对话中枢", "Command Center")}</span>
           <span class="hw-copilot-nav-pill">${T("统一", "Unified")}</span>
         </button>
-        <button type="button" class="hw-copilot-nav-btn" data-copilot="drawer" style="margin-top:6px;background:rgba(148,163,184,0.14)!important;font-weight:500!important">
-          <span>✦ ${T("悬浮对话抽屉", "Floating Drawer")}</span>
-        </button>
       `;
       section.querySelector('[data-copilot="main"]')?.addEventListener("click", () => {
-        toggleDrawer(false);
         toggleEmbedMain(true);
         const frame = document.querySelector(".hw-agent-embed-frame");
         if (frame && frame.contentWindow) {
@@ -1435,10 +1457,6 @@
             // Ignore
           }
         }
-      });
-      section.querySelector('[data-copilot="drawer"]')?.addEventListener("click", () => {
-        toggleEmbedMain(false);
-        toggleDrawer(true);
       });
 
       nav.addEventListener("click", (evt) => {
@@ -1478,24 +1496,6 @@
 
     ensureExpandNavButton();
     updateNavActiveState();
-  }
-
-  async function refreshAlertBadge() {
-    if (disabled()) return;
-    try {
-      const resp = await fetch(`${AGENT_API_BASE}/health`, { credentials: "same-origin" });
-      if (!resp.ok) return;
-      const data = await resp.json();
-      const count = Number(data?.alertSummary?.badgeTotal || 0);
-      state.alertCount = count;
-      const badge = document.querySelector(".hw-copilot-fab-badge");
-      if (badge) {
-        badge.textContent = String(count);
-        badge.style.display = count > 0 ? "inline-flex" : "none";
-      }
-    } catch {
-      // Agent service optional if not booted yet
-    }
   }
 
   const PREVIEWABLE_FORM_DOCTYPES = new Set([
@@ -1902,15 +1902,95 @@
 
     if (msg.type === "erp:get_context") {
       postContextToFrames();
+      postSessionSyncToFrames(null);
       return;
     }
-    if (msg.type === "erp:expand_main") {
-      toggleDrawer(false);
-      toggleEmbedMain(true);
+    if (msg.type === "erp:session_sync") {
+      const sid = typeof msg.sessionId === "string" ? msg.sessionId.trim() : "";
+      const op = typeof msg.operator === "string" ? msg.operator.trim() : "";
+      state.activeSession = {
+        sessionId: sid,
+        operator: op || window.frappe?.session?.user || "",
+      };
+      postSessionSyncToFrames(evt.source);
       return;
     }
-    if (msg.type === "erp:close_drawer") {
-      toggleDrawer(false);
+    if (msg.type === "erp:open_erp_view") {
+      const replyPageAction = (status, detail) => {
+        const resPayload = {
+          type: "erp:page_action_result",
+          data: {
+            callId: typeof msg.callId === "string" ? msg.callId : "",
+            runId: typeof msg.runId === "string" ? msg.runId : "",
+            action: "open_erp_view",
+            status,
+            detail,
+          },
+        };
+        const frame = document.querySelector(".hw-agent-embed-frame");
+        if (frame && frame.contentWindow) {
+          try {
+            frame.contentWindow.postMessage(resPayload, window.location.origin);
+          } catch {
+            // ignore
+          }
+        }
+      };
+
+      const route = Array.isArray(msg.erpRoute)
+        ? msg.erpRoute
+        : Array.isArray(msg.route)
+          ? msg.route
+          : msg.doctype
+            ? msg.docname
+              ? ["Form", msg.doctype, msg.docname]
+              : ["List", msg.doctype]
+            : [];
+      const routeRoot = route[0];
+      const routeSafe =
+        route.length >= 2 &&
+        (routeRoot === "Form" || routeRoot === "List") &&
+        route.every(
+          (seg) =>
+            typeof seg === "string" &&
+            seg.trim().length > 0 &&
+            seg.length <= 160 &&
+            !/(?:javascript:|https?:\/\/|\.\.|[\r\n])/i.test(seg),
+        ) &&
+        !FORBIDDEN_EMAIL_DOCTYPES.has(String(route[1]).trim().toLowerCase());
+
+      if (!routeSafe) {
+        replyPageAction("failed", T("仅允许定位白名单业务单据或列表页面。", "Only whitelisted business forms or lists can be opened."));
+        return;
+      }
+
+      const curFrm = window.cur_frm;
+      const hasDirtyForm = Boolean(curFrm && typeof curFrm.is_dirty === "function" && curFrm.is_dirty());
+      const sameTarget =
+        routeRoot === "Form" && curFrm && curFrm.doctype === route[1] && curFrm.docname === route[2];
+      if (msg.protectUnsaved !== false && hasDirtyForm && !sameTarget) {
+        replyPageAction(
+          "blocked_unsaved",
+          T("当前表单有未保存修改，已暂停跳转以保护内容。", "Unsaved form changes detected; navigation paused."),
+        );
+        return;
+      }
+
+      toggleEmbedMain(false);
+      if (typeof window.frappe?.set_route === "function") {
+        void Promise.resolve(window.frappe.set_route(...route))
+          .then(() => {
+            replyPageAction(
+              "navigated",
+              T("已定位目标业务页面，请核对后由有权人员办理。", "Target business view opened for authorized handling."),
+            );
+          })
+          .catch(() => {
+            replyPageAction("failed", T("当前页面路由不可用，无法自动定位。", "Route navigation is unavailable in the current view."));
+          });
+      } else {
+        replyPageAction("failed", T("当前页面路由不可用，无法自动定位。", "Route navigation is unavailable in the current view."));
+      }
       return;
     }
     if (msg.type === "erp:navigate" && Array.isArray(msg.route)) {
@@ -1930,20 +2010,14 @@
     if (msg.type === "erp:run_visual_plan" && msg.plan && window.HwGhostCursor) {
       if (state.embedOpen) {
         toggleEmbedMain(false);
-        toggleDrawer(true);
       }
       window.HwGhostCursor.onStateChange((st) => {
-        const frames = [
-          document.querySelector(".hw-agent-embed-frame"),
-          document.querySelector(".hw-copilot-drawer-frame"),
-        ];
-        for (const f of frames) {
-          if (f && f.contentWindow) {
-            try {
-              f.contentWindow.postMessage({ type: "erp:visual_state", data: st }, window.location.origin);
-            } catch {
-              // ignore
-            }
+        const frame = document.querySelector(".hw-agent-embed-frame");
+        if (frame && frame.contentWindow) {
+          try {
+            frame.contentWindow.postMessage({ type: "erp:visual_state", data: st }, window.location.origin);
+          } catch {
+            // ignore
           }
         }
       });
@@ -1959,9 +2033,20 @@
     }
   }
 
+  let bootstrapped = false;
+  let bootstrapAttempts = 0;
+
   function bootstrap() {
-    if (disabled()) return;
-    if (!window.frappe || window.frappe.session?.user === "Guest") return;
+    if (disabled() || bootstrapped) return;
+    if (!window.frappe || !window.frappe.session) {
+      if (bootstrapAttempts < 20) {
+        bootstrapAttempts += 1;
+        setTimeout(bootstrap, 150);
+      }
+      return;
+    }
+    if (window.frappe.session.user === "Guest") return;
+    bootstrapped = true;
     loadUiPrefs();
     applyUiPrefs();
     installNativeLeakGuard();
@@ -1971,10 +2056,8 @@
     purgeInternalEmailUI();
     ensureExpandNavButton();
     ensureSettingsPopover();
-    ensureFloatingDrawer();
     mountSidebarSection();
     postContextToFrames();
-    void refreshAlertBadge();
 
     const observer = new MutationObserver(() => {
       mountSidebarSection();
@@ -2020,6 +2103,10 @@
       }, 220);
     });
     window.addEventListener("message", handleBridgeMessage);
+  }
+
+  if (!disabled() && window.frappe?.views?.ListView) {
+    installListViewColumnOrderPatch();
   }
 
   if (document.readyState === "loading") {

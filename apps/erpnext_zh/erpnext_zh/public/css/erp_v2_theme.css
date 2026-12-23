@@ -108,26 +108,39 @@ body.hw-enabled .form-sidebar > *:not(.hw-progress-card) {
   display: none !important;
 }
 
-/* --- Compact Enterprise Data Grid with Pixel-Aligned Vertical Column Borders --- */
+/* --- Compact Enterprise Data Grid with Deterministic Fixed Column Widths & Ellipsis --- */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result,
 body.hw-enabled .frappe-list .result {
+  width: 100% !important;
+  min-width: 100% !important;
   border: 1px solid #cbd5e1 !important;
   border-radius: 10px !important;
   overflow-x: auto !important;
   overflow-y: hidden !important;
   background: #ffffff !important;
+  box-sizing: border-box !important;
 }
 
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-container,
 body.hw-enabled .frappe-list .list-row-container {
+  width: 100% !important;
+  min-width: var(--hw-list-min-width, 960px) !important;
+  max-width: none !important;
+  padding: 0 !important;
+  padding-inline: 0 !important;
+  margin: 0 !important;
   border-bottom: 0 !important;
-  min-width: 100% !important;
+  box-sizing: border-box !important;
 }
 
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-head,
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row,
 body.hw-enabled .frappe-list .list-row-head,
 body.hw-enabled .frappe-list .list-row {
   display: flex !important;
   align-items: stretch !important;
   width: 100% !important;
-  min-width: 880px !important;
+  min-width: var(--hw-list-min-width, 960px) !important;
   min-height: 40px !important;
   height: auto !important;
   padding: 0 !important;
@@ -149,33 +162,44 @@ body.hw-enabled .frappe-list .list-row:hover:not(.list-row-head) {
   background: #f8fbff !important;
 }
 
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-head .level-left.list-header-subject,
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row .level-left,
 body.hw-enabled .frappe-list .list-row-head .level-left.list-header-subject,
 body.hw-enabled .frappe-list .list-row .level-left {
-  flex: 1 1 0 !important;
+  flex: 1 1 0px !important;
   min-width: 0 !important;
   width: auto !important;
+  display: flex !important;
+  align-items: stretch !important;
   padding: 0 !important;
   margin: 0 !important;
   gap: 0 !important;
-  align-items: stretch !important;
   box-sizing: border-box !important;
 }
 
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-head .level-left.list-header-subject.hide,
+body.hw-enabled .frappe-list .list-row-head .level-left.list-header-subject.hide,
+body.hw-enabled .frappe-list .list-row-head .level-left.checkbox-actions.hide {
+  display: none !important;
+}
+
 body.hw-enabled .frappe-list .list-row-head .level-left.checkbox-actions {
-  flex: 1 1 0 !important;
+  flex: 1 1 0px !important;
   min-width: 0 !important;
   padding: 0 10px !important;
   margin: 0 !important;
 }
 
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-head .level-right,
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row .level-right,
 body.hw-enabled .frappe-list .list-row-head .level-right,
 body.hw-enabled .frappe-list .list-row .level-right {
   position: static !important;
   display: flex !important;
-  flex: 0 0 116px !important;
-  width: 116px !important;
-  min-width: 116px !important;
-  max-width: 116px !important;
+  flex: 0 0 118px !important;
+  width: 118px !important;
+  min-width: 118px !important;
+  max-width: 118px !important;
   height: auto !important;
   padding: 8px 6px !important;
   margin: 0 !important;
@@ -194,17 +218,23 @@ body.hw-enabled .frappe-list .list-row .level-right {
 body.hw-enabled .frappe-list .list-row-head .list-count {
   font-size: 11.5px !important;
   white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
 }
 
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col,
 body.hw-enabled .frappe-list .list-row-col {
   margin: 0 !important;
   padding: 8px 10px !important;
   border-right: 1px solid #e2e8f0 !important;
   display: flex !important;
   align-items: center !important;
-  min-width: 0 !important;
+  flex: 1 1 0px !important;
+  width: 0 !important;
+  min-width: 112px !important;
   max-width: none !important;
-  flex: 1 1 110px !important;
   box-sizing: border-box !important;
   overflow: hidden !important;
 }
@@ -217,11 +247,170 @@ body.hw-enabled .frappe-list .list-row-col.text-right {
   justify-content: flex-end !important;
 }
 
+/* Priority Name Columns: Customer / Supplier / Party / Warehouse Names */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="customer_name"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="supplier_name"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="party_name"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="customer"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="supplier"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="from_warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="to_warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="set_warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="s_warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="t_warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="source_warehouse"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="target_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="customer_name"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="supplier_name"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="party_name"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="customer"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="supplier"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="from_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="to_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="set_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="s_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="t_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="source_warehouse"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="target_warehouse"] {
+  flex: 2 1 0px !important;
+  width: 0 !important;
+  min-width: 168px !important;
+  max-width: none !important;
+  justify-content: flex-start !important;
+}
+
+/* Fixed Pixel Columns: Dates (104px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="transaction_date"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="posting_date"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="delivery_date"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="schedule_date"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="due_date"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="valid_till"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="required_by"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="transaction_date"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="posting_date"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="delivery_date"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="schedule_date"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="due_date"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="valid_till"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="required_by"] {
+  flex: 0 0 104px !important;
+  width: 104px !important;
+  min-width: 104px !important;
+  max-width: 104px !important;
+  justify-content: center !important;
+}
+
+/* Fixed Pixel Columns: Time (90px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="posting_time"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="posting_time"] {
+  flex: 0 0 90px !important;
+  width: 90px !important;
+  min-width: 90px !important;
+  max-width: 90px !important;
+  justify-content: center !important;
+}
+
+/* Fixed Pixel Columns: Status (92px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col:not([data-fieldname]):not(.list-subject):not(.tag-col),
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="status"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="workflow_state"],
+body.hw-enabled .frappe-list .list-row-col:not([data-fieldname]):not(.list-subject):not(.tag-col),
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="status"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="workflow_state"] {
+  flex: 0 0 92px !important;
+  width: 92px !important;
+  min-width: 92px !important;
+  max-width: 92px !important;
+  justify-content: center !important;
+}
+
+/* Fixed Pixel Columns: Amounts (112px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="grand_total"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="base_grand_total"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="rounded_total"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="net_total"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="paid_amount"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="received_amount"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="outstanding_amount"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="total_amount"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="base_total"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="grand_total"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="base_grand_total"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="rounded_total"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="net_total"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="paid_amount"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="received_amount"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="outstanding_amount"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="total_amount"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="base_total"] {
+  flex: 0 0 112px !important;
+  width: 112px !important;
+  min-width: 112px !important;
+  max-width: 112px !important;
+  justify-content: flex-end !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* Fixed Pixel Columns: Percentage Progress Bars (84px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="per_delivered"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="per_billed"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="per_received"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="per_returned"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="per_transferred"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_delivered"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_billed"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_received"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_returned"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_transferred"] {
+  flex: 0 0 84px !important;
+  width: 84px !important;
+  min-width: 84px !important;
+  max-width: 84px !important;
+  justify-content: center !important;
+}
+
+/* Fixed Pixel Columns: Return Flag (72px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="is_return"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="is_return"] {
+  flex: 0 0 72px !important;
+  width: 72px !important;
+  min-width: 72px !important;
+  max-width: 72px !important;
+  justify-content: center !important;
+}
+
+/* Fixed Pixel Columns: Company / Account / Entry Type / Bill No (136px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="company"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="paid_from"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="paid_to"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="bill_no"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="stock_entry_type"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="purpose"],
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col[data-fieldname="payment_type"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="company"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="paid_from"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="paid_to"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="bill_no"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="stock_entry_type"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="purpose"],
+body.hw-enabled .frappe-list .list-row-col[data-fieldname="payment_type"] {
+  flex: 0 0 136px !important;
+  width: 136px !important;
+  min-width: 136px !important;
+  max-width: 136px !important;
+  justify-content: flex-start !important;
+}
+
+/* Fixed Pixel Columns: Document ID (placed after all [data-fieldname] rules so first column always stays 208px) */
+body.hw-enabled .layout-main-section-wrapper:not(.disable-scrolling) .frappe-list .result-container .result .list-row-col.list-subject,
 body.hw-enabled .frappe-list .list-row-col.list-subject {
-  flex: 0 0 214px !important;
-  width: 214px !important;
-  min-width: 214px !important;
-  max-width: 214px !important;
+  flex: 0 0 208px !important;
+  width: 208px !important;
+  min-width: 208px !important;
+  max-width: 208px !important;
   font-weight: 600 !important;
   justify-content: flex-start !important;
   gap: 6px !important;
@@ -233,43 +422,65 @@ body.hw-enabled .frappe-list .list-row-col.list-subject .level-item {
   padding: 0 !important;
 }
 
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="transaction_date"],
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="posting_date"],
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="delivery_date"],
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="schedule_date"] {
-  flex: 0 0 106px !important;
-  width: 106px !important;
-  min-width: 106px !important;
-  max-width: 106px !important;
-  justify-content: center !important;
+/* Single-Line Ellipsis Truncation inside All List Cells */
+body.hw-enabled .frappe-list .list-row-col > span,
+body.hw-enabled .frappe-list .list-row-col > a,
+body.hw-enabled .frappe-list .list-row-col > .ellipsis,
+body.hw-enabled .frappe-list .list-row-col > span > a,
+body.hw-enabled .frappe-list .list-row-col > span > span,
+body.hw-enabled .frappe-list .list-row-col .filterable {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
 }
 
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="grand_total"],
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="base_grand_total"] {
-  flex: 0 0 116px !important;
-  width: 116px !important;
-  min-width: 116px !important;
-  max-width: 116px !important;
-  justify-content: flex-end !important;
-  font-variant-numeric: tabular-nums !important;
+body.hw-enabled .frappe-list .list-row-col.list-subject .select-like {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  overflow: visible !important;
 }
 
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_delivered"],
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_billed"],
-body.hw-enabled .frappe-list .list-row-col[data-fieldname="per_received"] {
-  flex: 0 0 88px !important;
-  width: 88px !important;
-  min-width: 88px !important;
-  max-width: 88px !important;
-  justify-content: center !important;
+body.hw-enabled .frappe-list .list-row-col.list-subject .level-item:not(.select-like) {
+  flex: 1 1 0px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
 }
 
-body.hw-enabled .frappe-list .list-row-col:not([data-fieldname]):not(.list-subject):not(.tag-col) {
-  flex: 0 0 92px !important;
-  width: 92px !important;
-  min-width: 92px !important;
-  max-width: 92px !important;
-  justify-content: center !important;
+body.hw-enabled .frappe-list .list-row-col.list-subject .level-item:not(.select-like) a {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+body.hw-enabled .frappe-list .list-row-col .indicator-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+}
+
+body.hw-enabled .frappe-list .list-row-col .indicator-pill > span {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+body.hw-enabled .frappe-list .list-row-col .progress {
+  width: 100% !important;
+  min-width: 0 !important;
 }
 
 body.hw-enabled .frappe-list .list-row-col.tag-col {
@@ -284,6 +495,28 @@ body.hw-enabled .frappe-list .list-row-col .list-row-checkbox {
 
 body.hw-enabled .frappe-list .list-row-border {
   display: none !important;
+}
+
+/* Workbench Homepage Recent Documents Table: Fixed Layout + Ellipsis */
+body.hw-enabled .hw-recent table {
+  table-layout: fixed !important;
+  width: 100% !important;
+}
+
+body.hw-enabled .hw-recent th,
+body.hw-enabled .hw-recent td {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+body.hw-enabled .hw-recent td .hw-doc {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 /* --- Inline Bound Address & Contact Card under Customer / Supplier --- */
@@ -612,10 +845,6 @@ body.hw-enabled.hw-nav-collapsed .hw-agent-embed-host {
 
 body.hw-enabled.hw-nav-collapsed .hw-ghost-hud {
   left: 50% !important;
-}
-
-body.hw-enabled.hw-nav-collapsed.hw-drawer-open .hw-ghost-hud {
-  left: max(220px, calc((100vw - 540px) / 2)) !important;
 }
 
 /* Sidebar Collapse / Expand Buttons */
@@ -1026,157 +1255,6 @@ body.hw-enabled .indicator-pill {
   background: var(--v2-bg-canvas);
 }
 
-/* Always-On Draggable Edge-Docking Floating Orb & Slide-Out Drawer */
-.hw-copilot-orb-wrap {
-  position: fixed;
-  z-index: 1042;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  touch-action: none;
-  user-select: none;
-  transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1), right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.24s ease, opacity 0.22s ease, transform 0.24s ease;
-}
-
-.hw-copilot-orb-wrap.no-transition {
-  transition: none !important;
-}
-
-.hw-copilot-orb-wrap.tucked {
-  opacity: 0.46;
-}
-
-.hw-copilot-orb-wrap.tucked:hover {
-  opacity: 0.82;
-}
-
-.hw-copilot-orb-wrap.tucked .hw-copilot-orb-tuck {
-  display: none;
-}
-
-.hw-copilot-orb {
-  position: relative;
-  width: 56px;
-  height: 56px;
-  border: 2px solid rgba(255, 255, 255, 0.82);
-  border-radius: 50%;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  box-shadow: 0 10px 26px rgba(29, 78, 216, 0.38);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
-
-.hw-copilot-orb-wrap.dragging .hw-copilot-orb {
-  cursor: grabbing;
-  transform: scale(1.06);
-  box-shadow: 0 14px 34px rgba(29, 78, 216, 0.5);
-}
-
-.hw-copilot-orb:hover {
-  transform: scale(1.05);
-  box-shadow: 0 14px 32px rgba(29, 78, 216, 0.48);
-}
-
-.hw-copilot-orb-tuck {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(15, 23, 42, 0.86);
-  color: #e2e8f0;
-  border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 11px;
-  line-height: 1.4;
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
-}
-
-.hw-copilot-orb-tuck:hover {
-  background: #0f172a;
-  color: #ffffff;
-}
-
-.hw-copilot-fab-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  background: #dc2626;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 99px;
-  border: 2px solid #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hw-copilot-drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(540px, 94vw);
-  z-index: 1045;
-  background: var(--v2-bg-surface);
-  border-left: 1px solid var(--v2-border-subtle);
-  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.18);
-  display: flex;
-  flex-direction: column;
-  transform: translateX(102%);
-  transition: transform 0.22s ease;
-}
-
-.hw-copilot-drawer.open {
-  transform: translateX(0);
-}
-
-.hw-copilot-drawer-head {
-  padding: 12px 16px;
-  background: var(--v2-bg-sidebar);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.hw-copilot-drawer-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.hw-copilot-drawer-btn {
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.hw-copilot-drawer-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.hw-copilot-drawer-frame {
-  flex: 1;
-  width: 100%;
-  border: 0;
-  background: var(--v2-bg-canvas);
-}
-
 @media (max-width: 767px) {
   body.hw-enabled .main-section {
     margin-left: 0 !important;
@@ -1188,8 +1266,6 @@ body.hw-enabled .indicator-pill {
 }
 
 @media print {
-  .hw-copilot-orb-wrap,
-  .hw-copilot-drawer,
   .hw-agent-embed-host,
   .hw-ghost-cursor-layer,
   .hw-ghost-hud {
@@ -1283,11 +1359,6 @@ body.hw-enabled .indicator-pill {
   font-size: 12.5px;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.32);
   transition: transform 0.22s ease, left 0.22s ease, background 0.2s ease;
-}
-
-body.hw-drawer-open .hw-ghost-hud {
-  left: calc(212px + max(180px, (100vw - 212px - 540px) / 2));
-  max-width: min(560px, calc(100vw - 212px - 560px));
 }
 
 .hw-ghost-hud.open {

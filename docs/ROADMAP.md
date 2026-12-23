@@ -93,6 +93,8 @@ Exit criteria:
 
 **Goal:** expose reviewed, permission-aware business operations for AI-assisted use without direct database access.
 
+2026-12-23 进展注记（DEC-026 / CR-006，路线 2 先稳后切）：本地 `feat/agent-erp-v2` 分支已提前落地受控外部智能体连接器基础实现——标准 MCP Streamable HTTP（`POST /mcp`，`2025-06-18` / `2025-03-26`）与 REST OpenAPI（`/api/connector/v1/*`）、按人绑定实时验权的个人 PAT 令牌治理、限流与全量外联审计，以及 L3 草稿两阶段人工确认门禁（零 L4 暴露，零直连数据库）；内置网页助手同步完成多轮上下文、护栏与固定左侧栏止血后冻结重度投入，后续智能能力优先通过外部连接器对接 Antigravity / Codex / MiniMax Code / WorkBuddy 等专业智能体。公网域名、HTTPS/TLS 反向代理加固与生产级部署仍受 Phase 1 门禁约束。
+
 This is deferred beyond the first Phase 1 deployment unless explicitly brought into a future approved release cycle.
 
 Planned scope:

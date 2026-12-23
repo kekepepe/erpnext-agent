@@ -383,7 +383,7 @@
     if (!state.running || state.paused) return;
     const target = evt.target;
     if (!target || !target.closest) return;
-    if (target.closest(".hw-ghost-hud, .hw-copilot-drawer, .hw-copilot-orb-wrap")) return;
+    if (target.closest(".hw-ghost-hud")) return;
     if (target.closest("input, textarea, select, [contenteditable='true']")) {
       takeover(T("检测到您正在手动输入，虚拟鼠标已礼貌让位", "Human input detected, assistant paused"));
     }
@@ -489,9 +489,8 @@
       }
 
       const rect = target.getBoundingClientRect();
-      // Keep cursor bubble visible inside main ERP viewport (left of floating drawer if open)
-      const drawerEl = document.querySelector(".hw-copilot-drawer.open");
-      const maxX = drawerEl ? Math.max(260, drawerEl.getBoundingClientRect().left - 40) : window.innerWidth - 60;
+      // Keep cursor bubble visible inside main ERP viewport
+      const maxX = window.innerWidth - 60;
       const cx = Math.min(maxX, Math.max(220, rect.left + Math.min(rect.width * 0.45, 90)));
       const cy = Math.min(window.innerHeight - 80, Math.max(60, rect.top + rect.height * 0.5));
       moveCursorTo(cx, cy, `[${i + 1}/${plan.steps.length}] ${step.label}`);

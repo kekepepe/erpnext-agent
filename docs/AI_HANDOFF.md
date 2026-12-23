@@ -1,15 +1,156 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.0 Unified AI-ERP (Single-Entry Dynamic Canvas + ERPNext Visual Unification + Ghost Cursor + Offline Preview + Self-Evolving Workflows)
-current_task: v2.0 COMPLETE + Live-Trial ERP Refinements & Docs Reorganization committed locally on feat/agent-erp-v2 — awaiting owner push confirmation to origin/feat/agent-erp-v2
-last_updated: 2026-12-18
-updated_by: Antigravity
+current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector & Desk UI Polish (CR-001–007, Route 2)
+current_task: v2.1 CR-001–007 local implementation, automated gates, disposable ERPNext v16 live verification, 9-page browser verification, and batched local git commits COMPLETE on feat/agent-erp-v2 (unpushed) — awaiting owner live MiniMax-M4 / external client trial and push decision
+last_updated: 2026-12-23
+updated_by: Antigravity (Gemini Neon XHigh)
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-23 v2.1 CR-007（全站订单/单据列表固定列宽与超长省略号截断 + 前后端彻底移除悬浮对话抽屉与悬浮窗/悬浮球）完成验收与分批本地提交
+
+- **分工回执（Orca Orchestration Run `run_6fede73b6c01`）**：
+  - **前端与 ERPNext 展示层 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（首轮 `task_e9553c1eb7b4` / `ctx_f46873adc204` + 实站浏览器验收 4 项边界收尾 `task_42637fe2ee5c` / `ctx_9e308ae5d004` / `structworker_137793e0-39bb-4b47-859d-872dc8e30859`），严格在授权 12 个文件内完成：[erp_v2_theme.css](../apps/erpnext_zh/erpnext_zh/public/css/erp_v2_theme.css)、[copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js)、[agent_ghost_cursor.js](../apps/erpnext_zh/erpnext_zh/public/js/agent_ghost_cursor.js)、物理删除 `FloatingDrawerView.tsx` 与 `FloatingOrb.tsx`、改造 [App.tsx](../agent_web/src/App.tsx)、[TopStatusBar.tsx](../agent_web/src/components/TopStatusBar.tsx)、[UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx)、[AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx)、[tokens.css](../agent_web/src/styles/tokens.css)、[session.tsx](../agent_web/src/state/session.tsx)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)。
+  - **后端 `410` 拦截、Phase 0 重建、全量回归、9 页浏览器逐页实测与分批提交**：总负责人 `Antigravity Gemini Neon XHigh` 完成：[main.py](../agent_service/app/main.py)（对任意 `?embed=drawer` 返回 `410 FLOATING_DRAWER_REMOVED`）、[test_v2_batch2.py](../agent_service/tests/test_v2_batch2.py)、[test_v2_batch3.py](../agent_service/tests/test_v2_batch3.py)、[validate-v2-batch.py](../scripts/validate-v2-batch.py)。
+- **核心交付**：
+  1. **全站列表固定列宽 + 超长单行省略号截断（0px 错位）**：覆写 Frappe v16 高优先级 `.list-row-container` 的 `width: fit-content` 与数据行 `7px` 左右 padding，全表共享确定性 `--hw-list-min-width` 与列宽规则；对客户名称/供应商名称/往来单位与仓库名称（`customer_name`/`supplier_name`/`party_name`/`from_warehouse`/`to_warehouse`/`set_warehouse`/`warehouse` 等）分配优先宽列权重（`flex: 2 1 0px; width: 0; min-width: 168px`），首列 `.list-subject` 恒为 `208px`，右侧统计列 `.level-right` 为 `118px`，所有单元格内文字强制 `min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap` 并补齐悬停 `title` 全称；`copilot_embed.js` 加入冷加载即刻补丁、去重重试与首次 `cur_list` 补同步，工作台首页 `.hw-recent table` 同步设为 `table-layout: fixed`。
+  2. **前后端彻底移除悬浮对话抽屉与悬浮窗/悬浮球**：物理删除 `FloatingDrawerView.tsx` 与 `FloatingOrb.tsx`，彻底移除 ERPNext 左侧栏「✦ 悬浮对话抽屉」按钮、贴边悬浮球、右侧滑出悬浮窗及全部 CSS/JS/postMessage 残留（仅保留唯一入口「★ 智能对话中枢」及 CR-006 固定左会话栏与右侧结果画布覆盖层）；后端 `main.py` 显式拦截 `?embed=drawer` 返回 `410 Gone`。
+- **实测结果**：
+  - **全量自动化回归（全部退出 0）**：`pytest -q agent_service/tests`（**171 passed**）、`unittest discover -s scripts`（**89 passed**）、`node --check copilot_embed.js` + `agent_ghost_cursor.js`、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**26/26 passed**）、`npm --prefix agent_web run build`（55 modules，0 报错）、`validate-v1-batch.py --all`（Batch 1–6 PASS）、`validate-v2-batch.py --all`（Batch 1–6 PASS）、`git diff --check`（0 告警）；全仓扫描确认前后端零悬浮抽屉/悬浮球残留、零密钥/直连库泄露。
+  - **实站与真实浏览器逐页验收（Orca 内置浏览器，Phase 0 `http://localhost:8080` + 热重启 `8096`）**：
+    - HTTP 实测：`http://127.0.0.1:8096/?embed=drawer` 与 `http://localhost:8080/agent-app/?embed=drawer` 均返回 **`HTTP 410`**（`FLOATING_DRAWER_REMOVED`），`/agent-app/?embed=main` 返回 `HTTP 200`；
+    - 9 类订单与业务单据列表页（`sales-order`、`purchase-order`、`quotation`、`delivery-note`、`purchase-receipt`、`sales-invoice`、`purchase-invoice`、`stock-entry`、`payment-entry`）实测：**9/9 页表头与所有数据行 `maxLeftDiff = 0`、`maxWidthDiff = 0`、`rowRowWidthDiff = 0`、`rightClipped = false`**，销售订单截图目测验证竖线零错位、`P0 Standard Retail Cu...` 等超长客户名与仓库名干净省略号截断；
+    - 实站侧栏与独立 `8096` 验证：`orbCount = 0`、`drawerCount = 0`、左侧栏底部仅显示 `★ 智能对话中枢` 且点击打开主对话中枢正常。
+  - **本地分批提交说明**：按所有者指示将本地未提交的工程与文档变更按逻辑拆分为多批本地 `git commit`（不执行 `git push`）；`output/ERP项目-源文件与业务样本清单.xlsx` 属私密业务样本清单，严格遵守 `DEC-007` 与 `AGENTS.md` 公仓脱敏红线，保留在本地工作区未纳入 Git。
+
+### 2026-12-23 v2.1 CR-006（路线 2 先稳后切：一阶段内置多轮上下文/护栏/左侧栏永久锁定 + 二阶段标准 MCP + OpenAPI 外部智能体受控连接器与个人 PAT 治理）完成验收
+
+- **架构决策（DEC-026）与所有者边界确认**：
+  - 采纳**路线 2（先稳后切）**：先以最小代价根治内置版多轮失忆、护栏误杀和左侧「对话会话」栏跳顶三个缺陷并冻结内置大模型循环重度投入，同时交付标准 **MCP Streamable HTTP（`POST /mcp`）+ REST OpenAPI（`/api/connector/v1/*`）受控连接器**，支持 Antigravity、Codex、MiniMax Code、WorkBuddy 等外部专业智能体安全接入 ERP。
+  - 按所有者 2026-12-23 明确意见：**Agent 与外部连接器调用不默认额外剥离成本底价、联系方式等业务字段**，按登录人实时 ERP 岗位权限正常返回；仅始终屏蔽系统凭据/密钥（`api_key`/`api_secret`/`erp_pat_*`/`Cookie`/`CSRF`/`Authorization`/`password`）以及管理员在权限页显式配置的岗位 `blockedFields`。
+- **并行分工回执（Orca Orchestration Run `run_0722d60063ae`）**：
+  - **后端 + ERPNext 接口 + 接入文档 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_fa02b8acb725` / `ctx_3a90482a9e57` / `structworker_6405dde3-bd66-4315-bf4b-2692ad26cf5a`），完成授权范围内 12 个文件：[business_api.py](../apps/hardware_erp/hardware_erp/business_api.py)、[test_business_api.py](../scripts/test_business_api.py)、[runtime.py](../agent_service/app/agent/runtime.py)、[storage.py](../agent_service/app/storage.py)、[auth.py](../agent_service/app/auth.py)、[erpnext.py](../agent_service/app/erp/erpnext.py)、[connector_tokens.py](../agent_service/app/agent/connector_tokens.py)、[mcp_connector.py](../agent_service/app/agent/mcp_connector.py)、[main.py](../agent_service/app/main.py)、[test_agent_batchA.py](../agent_service/tests/test_agent_batchA.py)、[test_agent_connector.py](../agent_service/tests/test_agent_connector.py)、[外部智能体连接器接入指南.md](../docs/03-运维与集成/外部智能体连接器接入指南.md)。
+  - **前端布局锁定与连接器治理页 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（`task_09146e9a26b2` / `ctx_ad90319402b5` / `structworker_37f149f9-001e-4175-8ad3-5a54fe3b284e`），完成授权范围内 7 个文件：[tokens.css](../agent_web/src/styles/tokens.css)、[AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx)、[api.ts](../agent_web/src/types/api.ts)、[client.ts](../agent_web/src/api/client.ts)、[AgentPermissionsPanel.tsx](../agent_web/src/components/agent/AgentPermissionsPanel.tsx)、[zhLabels.ts](../agent_web/src/utils/zhLabels.ts)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)。
+- **核心交付**：
+  1. **一阶段 · 内置对话止血**：
+     - [runtime.py](../agent_service/app/agent/runtime.py) 在 `model_loop()` 注入同会话滑动窗口历史对话（超长自动压缩 `conversationSummary`）及持久化 `sessionMemory`（`parentRun`、`availablePartners`、`knownEntities`、活跃工作稿/结果摘要），支持“问客户 A 本月销售额 → 直接回复 R1 合成客户”连续衔接；重写 `_apply_reply_guardrails()` 排除否定句与只读状态词误杀，保留无 `write_verified` 禁止虚假宣称已落单红线。
+     - [tokens.css](../agent_web/src/styles/tokens.css) 与 [AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx) 移除 `<= 1180px` 单列堆叠规则，永久锁定左侧 `.agent-session-rail`；`>= 1280px` 保持三列并排，`< 1280px` 保持两列左栏固定 + 右侧覆盖抽屉画布与点击遮罩收起。
+  2. **二阶段 · 标准外部智能体连接器（MCP + OpenAPI + 个人 PAT 治理）**：
+     - [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 新增仅限本人真实浏览器会话（Cookie + CSRF）调用的 `POST/DELETE /api/business/v1/connector-credentials`（为当前登录人托管个人 Frappe API 凭据），并兼容 Frappe 原生 `Authorization: token` 非 Cookie 鉴权。
+     - [connector_tokens.py](../agent_service/app/agent/connector_tokens.py) 与 [storage.py](../agent_service/app/storage.py) 实现不透明个人访问令牌 `erp_pat_*`（仅存 SHA-256 哈希、明文只显示一次、实站凭据经 `SecretVault` 加密托管绝不返给浏览器/外部客户端、每次外联实时走 `whoami` 核验 ERP 角色与启用态、滑动窗口限流 `429`、全量 `agent_connector_audit_logs`、一键吊销）。
+     - [mcp_connector.py](../agent_service/app/agent/mcp_connector.py) 与 [main.py](../agent_service/app/main.py) 提供标准 MCP Streamable HTTP（`POST /mcp`，`2025-06-18` / `2025-03-26`，支持 `initialize`/`notifications/initialized`/`ping`/`tools/list`/`tools/call`/`resources/list`/`resources/read`）与 REST OpenAPI（`/api/connector/v1/{whoami,tools,tools/{id}/call,confirmations/{id}}`），复用 36 项受控工具 + `get_confirmation_status`；L3 写入强制两阶段门禁（返回 `awaiting_human_confirmation`，须本人在 ERP 确认并经原生回读 `write_verified` 才返真实单号）；L4 永不暴露；外部 PAT 严禁访问策略、令牌管理与人工确认决策接口（`403`）。
+     - [AgentPermissionsPanel.tsx](../agent_web/src/components/agent/AgentPermissionsPanel.tsx) 新增纯中文「外部智能体连接器」标签页（MCP 地址与配置复制、个人令牌签发/吊销、外部待确认草稿核验队列、外联审计日志），并配套输出 [外部智能体连接器接入指南.md](../docs/03-运维与集成/外部智能体连接器接入指南.md)。
+- **实测结果（严格区分离线自动化、本地隔离实站、真实浏览器与待验收项）**：
+  - **全量自动化回归（全部退出 0）**：
+    - `.venv-agent/bin/python -m pytest -q agent_service/tests`：**170 passed**（含 `test_agent_batchA.py` 与 `test_agent_connector.py` 57 项专项，仅 1 条 Starlette 弃用警告）；
+    - `.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`：**89 passed**；
+    - `node --check apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js` + `node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`：**25/25 passed**；
+    - `npm --prefix agent_web run build`：**0 报错**（57 modules）；
+    - `.venv-agent/bin/python scripts/validate-v1-batch.py --all`：**v1 Batch 1–6 PASS**；`.venv-agent/bin/python scripts/validate-v2-batch.py --all`：**v2 Batch 1–6 PASS**；
+    - `git diff --check`：**0 告警**；原有 4 项无关本地未提交改动严格保留，未提交或推送。
+  - **本地隔离实站端到端验证（Phase 0 ERPNext v16 `http://localhost:8080` + 热重启 `8096` `agent_service`）**：
+    - `./scripts/phase0-workbench-start.sh && ./scripts/phase0-check.sh` 退出 0（`erpnext 16.33.0`、`hardware_erp 0.1.0`、`erpnext_zh 0.1.1` 健康）。
+    - **40/40 项实站 MCP / OpenAPI / 两阶段确认 / 吊销端到端校验全通过**：实站 Cookie+CSRF 签发只读与草稿 PAT（零 Frappe 原始密钥泄露）→ 直连 `http://127.0.0.1:8096/mcp` 与 Nginx 同源 `http://localhost:8080/agent-api/mcp` 均通过 `initialize (2025-06-18)` / `202` / `ping` → `tools/list`（只读态 35 项、零 L3 写工具、零 L4）→ `resources/read erp://whoami` → `find_partner(R1合成客户)` 与 `query_erp_report(Sales Order, submitted)` 返回真实 `source="erpnext"` 3 行 → REST OpenAPI 读通 → 外部 PAT 访问治理/决策接口全部 `403` → 两阶段草稿：`prepare_draft` → `validate_draft` → `create_draft` 返回 `awaiting_human_confirmation`（零直接写入）→ 浏览器登录态确认落盘 `SAL-QTN-2026-00017` 并经原生回读 `verified=True` → `get_confirmation_status` 拿回真实单号与 `/app/quotation/SAL-QTN-2026-00017`（测试草稿随后已清理 `HTTP 202`）→ 外联审计落库 → 吊销 PAT 后立即返回 `401`。
+  - **真实浏览器双视口与治理页验证（Orca 内置浏览器）**：
+    - 在实站 `/agent-app/?embed=main&apiBase=/agent-api` 选中含结果画布的旧会话实测：`1080×800` 窄屏（ERP 嵌入 iframe 典型宽度）打开 `.with-canvas` 前后 `.agent-session-rail` 始终锁定左上 `(x=16, y=12, h=776)` **纹丝不动**，右侧画布以 `position: absolute` 覆盖抽屉（`w=520`）展开；`1440×900` 宽屏自动恢复三列并排（`canvasPos=static`）。
+    - 在实站「设置 → 智能助手权限与自动化 → 外部智能体连接器」实测纯中文地址卡、令牌创建表单、令牌状态与吊销列、待确认草稿区及外联审计表，浏览器控制台 **0 报错**。
+  - **待所有者验收项**：
+    1. 实机使用您已配置的真实 `MiniMax-M4` 验证多轮续聊体验（如新建会话先问“我想要客户 A 这个月的销售总金额”，再追问“R1 合成客户”）；
+    2. 按 [外部智能体连接器接入指南.md](../docs/03-运维与集成/外部智能体连接器接入指南.md) 在本机 Antigravity / Codex / MiniMax Code / WorkBuddy 中填一枚个人 PAT 实连 `http://localhost:8096/mcp` 体验；
+    3. 验收满意后再决定是否提交（`git commit`）或推进线上 HTTPS 部署（Phase 1）。
+
+### 2026-12-23 v2.1 CR-005（一阶段自主 Tool-Use Agent 运行时重构 + 二阶段受控业务报表与内存计算沙盒，受控工具 34 → 36 项）完成验收
+
+- **并行分工回执（Run `run_0722d60063ae`）**：
+  - **后端独立 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_5d3d970ab624` / `ctx_1b056f7bcdec` / `structworker_50746688-752a-4697-8315-1395325cd826`），完成 15 个后端与单测文件改造。
+  - **前端独立 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（`task_fd5e88c1168d` / `ctx_f15402f44190` / `structworker_c41ca94a-ae57-4580-bace-3ae3e7b48b23`），完成 4 个前端标签、画布与 36 工具契约测试文件。
+  - **协调者联调修复**：实站验收中发现多角色账号（如 ERPNext 实站 `Administrator` 同时持有 `System Manager` 与 `R1销售经办`）会被经办默认关闭规则误拦 `run_analysis_sandbox`，已在 [permissions.py](../agent_service/app/agent/permissions.py) 区分「内置分级默认」与「管理员显式撤权」（显式撤权仍全局优先生效）。
+- **核心交付**：
+  1. **一阶段 · 真正自主的 Tool-Use Agent 运行时（[runtime.py](../agent_service/app/agent/runtime.py)、[tools_a.py](../agent_service/app/agent/tools_a.py)、[tools_b.py](../agent_service/app/agent/tools_b.py)）**：解除模型模式下前置正则锁死，按四维权限交集暴露当前账号全部有权使用的 `L0/L1/L2` 工具并注入 `today` 日期；采纳模型最终自然语言答复并叠加服务端真实性护栏（无 `write_verified` 严禁声称已保存、数据缺失自动保留范围警示）；补全脱敏结构化 Observation（含 `find_partner` 零命中附带前 10 个可见往来单位 `availablePartners`、单据/报表/沙盒明细摘要、`read_knowledge` 授权正文）与连续空查防死循环收敛。
+  2. **二阶段 · 新增第 35/36 项受控分析工具（[business_api.py](../apps/hardware_erp/hardware_erp/business_api.py)、[sandbox_calc.py](../agent_service/app/agent/sandbox_calc.py)、[registry.py](../agent_service/app/agent/registry.py)、[permissions.py](../agent_service/app/agent/permissions.py)、[zhLabels.ts](../agent_web/src/utils/zhLabels.ts)、[timelineModel.ts](../agent_web/src/components/agent/timelineModel.ts)、[AgentResultTableCard.tsx](../agent_web/src/components/agent/AgentResultTableCard.tsx)）**：
+     - `query_erp_report`（查询受控业务报表，L1）：通过实站 `POST /api/business/v1/analytics-query` 以当前登录人 Frappe 会话查询 12 类白名单业务 DocType 与 8 张 ERPNext 原生报表，拒绝系统/凭据表（`User`/`Sessions`/`Has Role`/`File` 返 `403`），严格区分 `docstatus` 与 `is_return`，零直连数据库。
+     - `run_analysis_sandbox`（受控内存数据分析，L2）：无数据库、无网络、无文件系统、无子进程的隔离 AST 白名单 Python 计算沙盒（3 秒硬超时、≤ 500 行），仅处理已过四维权限过滤的内存 `resultRefs`；默认仅对经理、业务负责人、系统管理员开启，普通经办默认关闭且可在「设置 → Agent 权限与自动化」按岗位独立启停。
+- **实测结果**：
+  - 全量自动化回归全部退出 0：`.venv-agent/bin/python -m pytest -q agent_service/tests`（**143 passed**）、`.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`（**86 passed**）、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**23/23 passed**）、`npm --prefix agent_web run build`（0 报错）、`validate-v1-batch.py --all` 与 `validate-v2-batch.py --all` 全绿、`git diff --check` 0 告警、密钥与直连库扫描 CLEAN。
+  - 本地隔离 ERPNext v16 实站验证通过：重建 Phase 0 站点并热重启 `8096`；实测 `Administrator` 36/36 权限、`r1.sales` `query_erp_report=True` 且 `run_analysis_sandbox=False`、`r1.finance` 0/36；实测系统表 `403`、`r1.sales` 查 `Purchase Order` `403` 且查 `Sales Order` 严限 `R1合成发布验证公司`；实测 5 类白名单单据与 `Stock Balance` / `Sales Analytics` / `Purchase Analytics` / `Accounts Receivable` 均返回真实 `source="erpnext"` 数据；Orca 浏览器实测「设置 → 智能助手权限与自动化」清晰展示 `36 项可用 / 共 36 项`、`查询受控业务报表`、`受控内存数据分析`（控制台 0 报错）。
+
+### 2026-12-23 v2.1 CR-004（聊天历史会话右侧删除按钮与本人会话安全清理）及中文输入法选词防误发修复
+
+- **中文输入法选词防误发修复**：在 [AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx)、[AgentRunTimeline.tsx](../agent_web/src/components/agent/AgentRunTimeline.tsx) 与 [ChatPane.tsx](../agent_web/src/components/ChatPane.tsx) 组合 `isComposing`、`keyCode===229`、`Process`、`onCompositionStart/End` 与 250ms 选词上屏防抖冷却期，彻底消除 macOS 中文输入法选词回车直接发出消息的问题。
+- **CR-004 历史会话右侧删除按钮与安全清理接口**：
+  - 后端在 [sessions.py](../agent_service/app/agent/sessions.py) 与 [main.py](../agent_service/app/main.py) 新增 `DELETE /api/v2/agent/sessions/{session_id}`：严格校验 `site_id` + `owner_operator` 本人归属（跨账号 `403`）、拦截运行中任务（`409 SESSION_BUSY`），仅清理会话级本地数据与临时导出文件并记入 `agent_session_deleted` 审计日志，绝不删除任何 ERP 单据、审计日志或已保存操作记忆。
+  - 前端在 [AgentSessionSidebar.tsx](../agent_web/src/components/agent/AgentSessionSidebar.tsx)、[AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx)、[client.ts](../agent_web/src/api/client.ts) 与 [tokens.css](../agent_web/src/styles/tokens.css) 为每条历史会话框右侧新增「删除」按钮与框内轻量「确认 / 取消」防误触交互（不冒泡误切会话，删当前会话自动清流回空态并同步悬浮抽屉）。
+- **验证结果**：`.venv-agent/bin/python -m pytest -q agent_service/tests`（**107 passed**）、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**22/22 passed**）、`npm --prefix agent_web run build`（0 报错）、`git diff --check` 0 告警；已热更新本地 `8096` 服务并通过 Orca 浏览器实测右侧删除按钮、不误切会话、框内确认删除与清空后无报错（控制台 0 报错）。未提交或推送。
+
+### 2026-12-23 v2.1 CR-003（删除旧版固定工作流视图并内化为 Agent 操作记忆 + 顶栏极简收纳至「设置 ⚙️」 + MiniMax-M4 实测引用兼容修复）完成验收
+
+- **分工与回执（Run `run_0722d60063ae`）**：
+  - **前端与 ERPNext 桥接独立 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（`task_e41a66cd4e0f` / `ctx_fb8b39b4c7a4` / `structworker_5a5ad424-ad22-45a1-9e29-8be0d4148388`），修改授权范围内 13 个前端与桥接测试文件。
+  - **后端操作记忆引擎与模型修复**：总负责人 `Antigravity Gemini Neon XHigh` 同步完成（Codex 配额未恢复，零静默替模型）。
+- **核心交付**：
+  1. **删除旧版固定工作流显性视图，工作流内化为 Agent 操作记忆**：
+     - 前端移除 [AgentSessionSidebar.tsx](../agent_web/src/components/agent/AgentSessionSidebar.tsx)「切换到旧版固定工作流视图」按钮及 [UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx) `legacyMode` 双栏旧视图，收敛为唯一连续对话工作台；在 [AgentRunTimeline.tsx](../agent_web/src/components/agent/AgentRunTimeline.tsx) 与 [AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx) 接入「★ 存为操作记忆」与「示例 ▾ → 我的操作记忆」复用。
+     - 后端在 [knowledge.py](../agent_service/app/agent/knowledge.py) 内置 6 套原固定工作流结构化操作指引，在 [tools_d.py](../agent_service/app/agent/tools_d.py) 与 [main.py](../agent_service/app/main.py) 新增 `POST /api/v2/agent/sessions/{session_id}/save-memory`、`GET /api/v2/agent/memories` 及 `match_memories_for_run`，在 [runtime.py](../agent_service/app/agent/runtime.py) 每轮模型循环自动匹配有权使用的个人操作记忆/企业模板/内置指引直接提效串联执行，同时严守四维权限交集、L3 草稿落单前人工确认与 L4 红线。
+  2. **顶栏极简收纳进左下角「设置 ⚙️」**：
+     - [TopStatusBar.tsx](../agent_web/src/components/TopStatusBar.tsx) 在 ERPNext 嵌入主窗对话首页彻底隐藏技术与治理小标签（无「工作流工坊」「受控沙盒」「ERP 内核」「审批策略」「模型」「主动预警」），进入设置子页时仅保留极简「← 返回智能对话中枢」；独立 8096 入口收敛为「⚙ 设置与系统状态」弹窗。
+     - [copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js) 在左下角「设置 ⚙️」新增「智能助手与系统治理」分组（实时拉取 `/agent-api/health` 展示业务内核/当前模型/审批策略只读摘要 + 全部 6 项治理子页直达，严守 `T(zh, en)` 零中英混杂）。
+  3. **真实 `MiniMax-M4` 实测确认与 `read_knowledge` 兼容修复**：
+     - 实核本地 `agent_service/data/agent_erp.db` 证实 Agent 真实调用了用户配置的 `MiniMax Coding Plan (MiniMax-M4)`（`protocol="anthropic"`, `executionMode="llm"`, `run_e6598e4bf3e545f19be40c899a59d242`）；修复 [tools_a.py](../agent_service/app/agent/tools_a.py) 与 [knowledge.py](../agent_service/app/agent/knowledge.py) 使 `read_knowledge` 兼容解析 `SOP-QUOTE@1.0#1` 引用格式，且在 [runtime.py](../agent_service/app/agent/runtime.py) 将非权限类 `INVALID_INPUT` 回传模型自我纠偏而非截断整轮。
+- **实测验证结果**：
+  - 全量自动化回归退出 0：`.venv-agent/bin/python -m pytest -q agent_service/tests`（**106 passed**）、`.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`（**81 passed**）、`node --check copilot_embed.js` + `node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**21/21 passed**）、`npm --prefix agent_web run build`（57 modules，0 报错）、`validate-v1-batch.py --all` 与 `validate-v2-batch.py --all` 全绿、`git diff --check` 0 告警。
+  - 实站重建与 Orca 浏览器实测通过：重建 Phase 0 ERPNext（`http://localhost:8080`）并热重启本地 `8096` `agent_service`（保留用户库与 `MiniMax-M4` 配置）；实测 8080 嵌入主窗零顶栏杂项、零旧版切换按钮、设置弹窗实时显示 `ERPNext v16 / MiniMax-M4 / 两阶段复核` 与 6 项治理入口、子页仅显示极简返回栏；在隔离 8097 演练实例实测「★ 存为操作记忆」与「示例 ▾ → 我的操作记忆」复用，全程控制台 0 报错（未触发外部付费调用）。
+
+### 2026-12-22 AI-Native ERP v2.1（CR-001 + CR-002：统一对话式 ERP Agent、四维权限交集、34 项受控工具、实时 SSE 时间线与双入口联动）全批次本地实施与实站验证完成
+
+- **统筹与分工回执（Orca Orchestration Run `run_0722d60063ae`）**：
+  - **总负责人 / 集成与验收**：`Antigravity Gemini Neon XHigh`（本会话）。
+  - **前端独立 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（终端 `structworker_c3b3fd34-ecaa-45b6-b137-0f3dab73fd44`），复用完成全部 5 批：Batch 0（`task_0af13728571a` / `ctx_4697cb5843db`）、Batch A（`task_9f3267476718` / `ctx_e34793572045`）、Batch B（`task_a6337fb25cd3` / `ctx_953f2d80d41a`）、Batch C（`task_f291d7f290ca` / `ctx_acd6dfbf6e1e`）、Batch D（`task_20b62d2e6269` / `ctx_7c5c5aa4ec1e`）。
+  - **后端独立 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（终端 `structworker_aa32175c-7448-4357-b2d0-f2822439e793`），完成 Batch 0（`task_3b5587379353` / `ctx_a8d4df7f60c6`）、Batch A（`task_9239738bd259` / `ctx_4137d963e688`）、Batch B（`task_d0a89ca2ffeb` / `ctx_d5549ac2f896`）与 Batch C（`task_45a9e657d82d` / `ctx_4839655a8ae3` 全部代码及 19 项单测通过后触发 5 小时会话配额上限，未静默替换其他模型；已用 `worker-stop` 隔离防跨批次自动恢复，Batch D 剩余 3 项后端工具适配及实站联调修复由总负责人直接完成并全量回归）。
+
+- **分批可恢复进度与核心交付**：
+  1. **Batch 0（已完成并验收）· 身份透传、四维权限交集与 34 项工具目录**：
+     - 后端新增 [agent/__init__.py](../agent_service/app/agent/__init__.py)、[registry.py](../agent_service/app/agent/registry.py)、[permissions.py](../agent_service/app/agent/permissions.py)、[audit.py](../agent_service/app/agent/audit.py)，升级 [auth.py](../agent_service/app/auth.py)、[storage.py](../agent_service/app/storage.py)、[main.py](../agent_service/app/main.py)、[erp/port.py](../agent_service/app/erp/port.py)、[erp/erpnext.py](../agent_service/app/erp/erpnext.py)、[erp/synthetic.py](../agent_service/app/erp/synthetic.py)、[workflows/dynamic_planner.py](../agent_service/app/workflows/dynamic_planner.py)、[workflows/doc_preview.py](../agent_service/app/workflows/doc_preview.py)、[workflows/workflow_evolution.py](../agent_service/app/workflows/workflow_evolution.py) 及 [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py)；实现四维权限交集（ERP 原生岗位 × 管理员工具策略 × 单据/资料范围 × 任务授权）、未映射角色 0 工具（移除默认销售经办）、完整角色/公司/仓库范围、CSRF 与会话透传、旧计划/轨迹/下载跨用户收紧及策略变更差异审计。
+     - 前端新增 [AgentPermissionsPanel.tsx](../agent_web/src/components/agent/AgentPermissionsPanel.tsx)，更新 [api.ts](../agent_web/src/types/api.ts)、[client.ts](../agent_web/src/api/client.ts)、[session.tsx](../agent_web/src/state/session.tsx)、[SidebarNav.tsx](../agent_web/src/components/SidebarNav.tsx)、[ApprovalGovernancePanel.tsx](../agent_web/src/components/ApprovalGovernancePanel.tsx)、[App.tsx](../agent_web/src/App.tsx)、[tokens.css](../agent_web/src/styles/tokens.css)、[zhLabels.ts](../agent_web/src/utils/zhLabels.ts)。
+  2. **Batch A（已完成并验收）· 连续会话、12 项只读/试算工具、双协议模型工具循环与实时 SSE 时间线**：
+     - 后端新增 [sessions.py](../agent_service/app/agent/sessions.py)、[knowledge.py](../agent_service/app/agent/knowledge.py)、[tools_a.py](../agent_service/app/agent/tools_a.py)、[runtime.py](../agent_service/app/agent/runtime.py)，在 [gateway.py](../agent_service/app/llm/gateway.py) 实现 OpenAI 兼容与 Anthropic Messages 双协议 `complete_with_tools`，打通 13 个会话/附件/运行/SSE/轮询/停止/澄清接口、诚实计时（零虚构思考时长）与仅公开摘要（不落盘原始私有推理）。
+     - 前端新增 [timelineModel.ts](../agent_web/src/components/agent/timelineModel.ts)、[AgentSessionSidebar.tsx](../agent_web/src/components/agent/AgentSessionSidebar.tsx)、[AgentRunTimeline.tsx](../agent_web/src/components/agent/AgentRunTimeline.tsx)、[AgentWorkingQuoteCard.tsx](../agent_web/src/components/agent/AgentWorkingQuoteCard.tsx)、[AgentChatWorkspace.tsx](../agent_web/src/components/agent/AgentChatWorkspace.tsx)，接入 [UnifiedCommandCenter.tsx](../agent_web/src/components/UnifiedCommandCenter.tsx) 与 [FloatingDrawerView.tsx](../agent_web/src/components/FloatingDrawerView.tsx)（主窗与悬浮抽屉按账号隔离共享会话、保留旧版固定工作流回退开关）。
+  3. **Batch B（已完成并验收）· 11 项跨业务查询/库存/缺口分析/受限导出工具与实站只读路由**：
+     - 后端在 [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 新增 `documents`、`stock`、`backorders`、`shipments` 四个实站只读路由，新增 [tools_b.py](../agent_service/app/agent/tools_b.py) 与 [result_export.py](../agent_service/app/templates/result_export.py)（Excel/PDF 模板、结果回看与撤权重验下载）；双仓去重库存、缺失返回 `null` 不按 0 计算、严格区分 `erpnext` / 助手台账 / 合成来源。
+     - 前端新增 [AgentResultTableCard.tsx](../agent_web/src/components/agent/AgentResultTableCard.tsx)（数据来源徽标、覆盖范围告警、`未知` 替代 `null`、单号离线预览与鉴权 Blob 导出）。
+  4. **Batch C（已完成并验收）· 8 项草稿准备/核对/落单工具、受控草稿 API、人工确认门禁与原生回读**：
+     - 后端在 [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 补齐报价草稿 `PUT`、`order-options` 及采销订单草稿 `POST/GET/PUT`（`docstatus=0`、乐观版本锁、幂等防重）；新增 [tools_c.py](../agent_service/app/agent/tools_c.py) 与 [confirmations.py](../agent_service/app/agent/confirmations.py)（绑定本人/动作/摘要/版本/有效期，确认后实站回读核验成功才发 `write_verified(verified=true)`，英文原单遵守 DEC-019 人工核对，采购截图平账/防重阻断）。
+     - 前端新增 [AgentDraftConfirmCard.tsx](../agent_web/src/components/agent/AgentDraftConfirmCard.tsx) 并衔接 [QuotationArtifactCard.tsx](../agent_web/src/components/QuotationArtifactCard.tsx)、[OrdersWorkbenchPanel.tsx](../agent_web/src/components/OrdersWorkbenchPanel.tsx)、[ScreenshotPurchasePanel.tsx](../agent_web/src/components/ScreenshotPurchasePanel.tsx)（无 `write_verified` 证据绝不显示绿色已保存）。
+  5. **Batch D（已完成并验收）· 最终 3 项既有能力迁移工具（34/34 全启用）、ERP 页面桥接与全量回归**：
+     - 后端新增 [tools_d.py](../agent_service/app/agent/tools_d.py)（`read_shortcut`、`read_procedure`、`open_erp_view`）、`POST /api/v2/agent/runs/{run_id}/page-feedback`，适配 [workflow_evolution.py](../agent_service/app/workflows/workflow_evolution.py)、[visual_choreographer.py](../agent_service/app/workflows/visual_choreographer.py)、[computer_use_sandbox.py](../agent_service/app/workflows/computer_use_sandbox.py)，全部 34 项工具按四维交集开放且零 L4 执行工具。
+     - 前端与 ERP 桥接更新 [copilot_embed.js](../apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js)（跨 iframe `erp:session_sync`、白名单 `erp:open_erp_view` 与 `cur_frm.is_dirty()` 未保存保护、设置弹窗直达「智能助手权限与自动化」）及 [WorkflowWorkshopPanel.tsx](../agent_web/src/components/WorkflowWorkshopPanel.tsx)、[AlertCenterPanel.tsx](../agent_web/src/components/AlertCenterPanel.tsx)、[FulfillmentBackorderPanel.tsx](../agent_web/src/components/FulfillmentBackorderPanel.tsx)、[ComputerUsePanel.tsx](../agent_web/src/components/ComputerUsePanel.tsx)。
+
+- **实站联调中发现并现场修复的真实缺陷**：
+  1. **Frappe v16 懒加载 CSRF 令牌**：首次登录未访问 `/desk` 时 `frappe.session.data.csrf_token` 为空会导致实站写接口返回 `403 CSRF_REQUIRED`；已在 [business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 的 `whoami` 新增 `_session_csrf_token(ensure=True)` 调用 `frappe.sessions.get_csrf_token()`，并在 [test_business_api.py](../scripts/test_business_api.py) 补测。
+  2. **实站常见计量单位解析**：[tools_a.py](../agent_service/app/agent/tools_a.py) 的 `QUANTITY` 正则补齐 `Piece / Nos / 块 / 根 / 台 / 米 / 卷` 等实站 ERPNext 单位。
+  3. **前端草稿差异细节**：[AgentDraftConfirmCard.tsx](../agent_web/src/components/agent/AgentDraftConfirmCard.tsx) 修复新建草稿 `targetVersion == null` 时展示「原单 vnull」；[zhLabels.ts](../agent_web/src/utils/zhLabels.ts) 补齐 `productId` 等字段纯中文映射。
+  4. **单工具失败终态判定**：[runtime.py](../agent_service/app/agent/runtime.py) 修正无任何成功工具调用时报告 `failed` 而非误报 `partial`。
+
+- **严格区分实测结果（全部为最终代码最新实跑结果）**：
+  - **本地自动化（模拟模型协议 + 合成适配器 + 前端契约）**：
+    - `.venv-agent/bin/python -m pytest -q agent_service/tests`：**104 passed**（`test_agent_batch0.py` 19、`test_agent_batchA.py` 25、`test_agent_batchB.py` 11、`test_agent_batchC.py` 19、`test_agent_batchD.py` 6，及全部 v1/v2 单测；仅 1 条 Starlette 弃用警告，退出 0）。
+    - `.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`：**81 passed**（退出 0）。
+    - `node --check apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js`：**0 语法错**；`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`：**20/20 passed**（退出 0）。
+    - `npm --prefix agent_web run build`（`tsc -b && vite build`）：**0 报错**（59 modules，退出 0）。
+    - `.venv-agent/bin/python scripts/validate-v1-batch.py --all`：**v1 Batch 1–6 PASS**；`.venv-agent/bin/python scripts/validate-v2-batch.py --all`：**v2 Batch 1–6 PASS**。
+    - `git diff --check` 退出 0；敏感密钥与直连 ERP 数据库驱动扫描 0 命中；既有的 4 项无关本地改动（`workbench.js`、`workbench_list.js`、`IMPLEMENTATION_PLAN.md`、`output/ERP项目-源文件与业务样本清单.xlsx`）严格原样保留。
+  - **本地隔离实站（Docker ERPNext v16 `http://localhost:8080` + Nginx 同源 `/agent-api/`）**：
+    - `./scripts/phase0-workbench-start.sh && ./scripts/phase0-check.sh` 退出 0（`erpnext 16.33.0`、`hardware_erp 0.1.0`、`erpnext_zh 0.1.1` 健康）。
+    - 11/11 实站端到端检查全部通过（`same_origin_health`、`demo_headers_blocked_on_live` 401、`lazy_csrf_token_on_fresh_login` 56 位令牌、`r1.sales@example.invalid` 防伪造头与四维原生权限交集——`Quotation`/`stock` 实返 403、`Sales Order` 实返 200、`r1.finance@example.invalid` 未映射 0 工具、跨账号会话 403、实站 `documents`/`stock`/`backorders`/`shipments` 均返回 `source="erpnext"`、经 Nginx `/agent-api/` 实时 16 条 SSE 事件与 2.5s 延迟分片 0.083s/2.584s 零缓冲验证、C1 确认落盘 `SAL-QTN-2026-00017` 并经原生 `/api/resource/Quotation/...` 回读核验 `docstatus=0` 后清理、`r1.sales` 实站创建 `SAL-ORD-2026-00011` 原生回读 `docstatus=0` 后清理）。
+  - **真实浏览器双入口（Orca 内置浏览器）**：
+    - 独立演练入口 `http://127.0.0.1:8096`：实测空白页、A1 询价试算与键盘展开工具时间线、C1 确认门禁与真实等待计时（`总计 14.7 秒 / 实际处理 0.0 秒 / 等待人工 14.7 秒`）及回读核验卡、「Agent 权限与自动化」7 岗位 34 工具治理页、420px 窄屏抽屉 `/?embed=drawer` 跨入口共享会话，控制台 0 报错。
+    - ERPNext v16 实站双入口 `http://localhost:8080/desk/hardware-workbench`：登录 `Administrator` 后实测侧栏「★ 智能对话中枢」（`/agent-app/?embed=main&apiBase=/agent-api`，真实权限徽标、无演练身份下拉、实站查库存 19 行 `ERP 实站数据`）→ 悬浮球抽屉（`/agent-app/?embed=drawer&apiBase=/agent-api`，跨 iframe `erp:session_sync` 同步显示同一会话）→ 左下角「设置 ⚙️ → 智能助手权限与自动化」直达嵌入权限页（`真实 ERP 会话`、`34 项可用 / 共 34 项`），控制台 0 报错。
+  - **未验证项 / 待所有者验收**：
+    1. **真实外部 BYOK 大模型（DeepSeek OpenAI 兼容 / MiniMax Anthropic 兼容）线上实连**：两种协议的工具调用、重试、撤权、防虚报已在离线模拟网关完整验证，按「未经明确确认不产生外部付费调用与外发业务数据」红线未直连真实云端 API；待所有者填入自有 Key 后按需实测。
+    2. **Git 提交与远端推送**：本轮全部改动仅保留在本地 `feat/agent-erp-v2` 工作区，未执行 `git commit`、`git push` 或合并发布，待所有者验收后拍板。
 
 ### 2026-12-18 v2.0 实机试用期精细化 ERP 界面定制、右上角「查看」离线预览升级与文档体系整理
 
