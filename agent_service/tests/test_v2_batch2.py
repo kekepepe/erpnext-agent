@@ -1,7 +1,7 @@
 """v2-Batch 2 tests:
 1. Real Frappe Session Cookie authentication via GET /api/business/v1/whoami (ignores spoofed X-Role/X-Operator!).
 2. Expired/invalid session rejection (401) & synthetic demo fallback.
-3. ERPNext Desk unified modern theme CSS, left-bottom AI embed + floating drawer JS, hooks.py, and Nginx proxy contracts.
+3. ERPNext Desk unified modern theme CSS, left-bottom AI embed JS (without removed floating drawer/orb), hooks.py, and Nginx proxy contracts.
 """
 
 from __future__ import annotations
@@ -142,12 +142,19 @@ def test_v2_batch2_erpnext_theme_embed_and_nginx_contracts() -> None:
     hooks = (REPO_ROOT / "apps/erpnext_zh/erpnext_zh/hooks.py").read_text(encoding="utf-8")
     nginx = (REPO_ROOT / "phase0/runtime/frappe.conf.template").read_text(encoding="utf-8")
 
-    # Shared modern Design Tokens + rollback scope
+    # Shared modern Design Tokens + rollback scope + fixed list table layout (CR-007)
     assert "#0f172a" in css and "#f4f6f9" in css and "#1d4ed8" in css
     assert "body.hw-enabled .hw-nav" in css
     assert ".hw-copilot-nav-section" in css
     assert ".hw-agent-embed-host" in css
-    assert ".hw-copilot-drawer" in css
+    assert "--hw-list-min-width" in css
+    # CR-007: floating drawer & floating orb completely removed
+    assert ".hw-copilot-drawer" not in css
+    assert ".hw-copilot-orb" not in css
+    assert "hw-copilot-drawer" not in js
+    assert "hw-copilot-orb" not in js
+    assert "悬浮对话抽屉" not in js
+    assert "智能助手悬浮窗" not in js
 
     # Embed script hooks, rollback hatch, and pure Chinese/English T(zh, en) pairs
     assert "hardware-workbench-off" in js
@@ -163,3 +170,12 @@ def test_v2_batch2_erpnext_theme_embed_and_nginx_contracts() -> None:
     assert "location ^~ /agent-api/" in nginx
     assert "location ^~ /agent-app/" in nginx
     assert "proxy_set_header Cookie $http_cookie;" in nginx
+
+
+def test_v2_batch2_removed_floating_drawer_embed_returns_410(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    resp = client.get("/?embed=drawer")
+    assert resp.status_code == 410
+    assert resp.json()["detail"]["code"] == "FLOATING_DRAWER_REMOVED"
+    resp_upper = client.get("/?embed=DRAWER")
+    assert resp_upper.status_code == 410

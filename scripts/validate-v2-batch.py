@@ -158,11 +158,11 @@ def validate_v2_batch_1() -> None:
 
 
 def validate_v2_batch_2() -> None:
-    print("=== v2-Batch 2 验收门禁：全站统一现代 UI 换肤 + ERPNext 左侧下栏直嵌 AI 中枢 + 悬浮助手与真实 Session 鉴权 ===")
+    print("=== v2-Batch 2 验收门禁：全站统一现代 UI 换肤 + ERPNext 左侧下栏直嵌 AI 中枢 + 真实 Session 鉴权（悬浮窗已下线） ===")
 
     py_agent = str(AGENT_PY if AGENT_PY.exists() else sys.executable)
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
-    _run(["node", "--check", "apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js"], label="ERPNext 悬浮助手脚本语法检查")
+    _run(["node", "--check", "apps/erpnext_zh/erpnext_zh/public/js/copilot_embed.js"], label="ERPNext 嵌入式助手脚本语法检查")
     _run([py_agent, "-m", "pytest", "-v", "agent_service/tests/test_v2_batch2.py"], env=env, label="v2-Batch 2 单测")
     _run(["npm", "run", "build"], cwd=REPO_ROOT / "agent_web", label="React 前端 v2-Batch 2 嵌入态编译构建")
 
@@ -205,12 +205,15 @@ def validate_v2_batch_2() -> None:
             if who.status_code != 200 or not who.json()["data"]["authenticated"]:
                 raise RuntimeError(f"v2 whoami 校验失败：{who.status_code} {who.text}")
 
-            for mode in ("main", "drawer"):
-                page = httpx.get(f"{base_url}/?embed={mode}", timeout=5.0)
-                if page.status_code != 200 or '<div id="root">' not in page.text:
-                    raise RuntimeError(f"嵌入模式 ?embed={mode} 页面加载失败：{page.status_code}")
+            page = httpx.get(f"{base_url}/?embed=main", timeout=5.0)
+            if page.status_code != 200 or '<div id="root">' not in page.text:
+                raise RuntimeError(f"嵌入模式 ?embed=main 页面加载失败：{page.status_code}")
 
-            print("[OK] v2-Batch 2 实跑烟测通过：whoami 鉴权接口、embed=main/drawer 嵌入态托管、ERPNext 主题与悬浮桥接契约全绿")
+            removed_drawer = httpx.get(f"{base_url}/?embed=drawer", timeout=5.0)
+            if removed_drawer.status_code != 410:
+                raise RuntimeError(f"已移除的悬浮抽屉入口 ?embed=drawer 应返回 410，实际：{removed_drawer.status_code}")
+
+            print("[OK] v2-Batch 2 实跑烟测通过：whoami 鉴权接口、embed=main 嵌入态托管、embed=drawer 410 拦截与 ERPNext 主题契约全绿")
         finally:
             proc.terminate()
             try:

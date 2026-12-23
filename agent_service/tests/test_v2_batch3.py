@@ -94,13 +94,14 @@ def test_v2_batch3_ghost_cursor_non_blocking_and_bridge_invariants() -> None:
     assert "pointer-events: none !important" in css
     assert "pointer-events: none;" in web_css
 
-    # Human takeover, fail-closed ERP page verification, real form filling & draggable edge-docking orb
+    # Human takeover, fail-closed ERP page verification, real form filling & zero floating orb/drawer (CR-007)
     assert "handleHumanIntervention" in ghost_js
     assert "await_confirm" in ghost_js
     assert "HwGhostCursor" in ghost_js
     assert "detectErpPageError" in ghost_js and "failPlan" in ghost_js and "new_doc" in ghost_js
     assert "ensureChildRowInForm" in ghost_js
-    assert "hw-copilot-orb" in embed_js and "tucked" in embed_js and "pointermove" in embed_js
+    assert "hw-copilot-orb" not in ghost_js and "hw-copilot-drawer" not in ghost_js
+    assert "hw-copilot-orb" not in embed_js and "hw-copilot-drawer" not in embed_js
     assert "erp:run_visual_plan" in embed_js and "erp:control_visual" in embed_js
     assert "agent_ghost_cursor" in hooks
 

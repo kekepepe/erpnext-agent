@@ -77,7 +77,7 @@ def test_v2_batch6_irreversible_screenshot_pause_token_confirm_and_offline_previ
 
     # Verify real PNG pre-confirm screenshot is served locally
     shot_url = task["snapshots"][0]["imageUrl"]
-    shot_resp = client.get(shot_url)
+    shot_resp = client.get(shot_url, headers=sales)
     assert shot_resp.status_code == 200
     assert shot_resp.content[:8] == b"\x89PNG\r\n\x1a\n"
 

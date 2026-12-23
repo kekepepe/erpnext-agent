@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import mimetypes
+import time
 import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .auth import SessionAuthResolver
+from .agent import confirmations, runtime, tools_c, mcp_connector
+from .agent.connector_tokens import ConnectorTokens, STATUS_TOOL
+from .agent.sessions import Sessions, invalid
+from .agent.tools_a import preview
+from .agent.registry import DOC_ROLES
+from .agent.permissions import change_policy, evaluate_effective_permissions, is_permitted, policy_overview, require_tool
+from .auth import (SessionAuthResolver, actor_roles, get_current_actor_context, public_actor_dict,
+                   reset_current_actor_context, set_current_actor_context)
 from .config import REPO_ROOT, Settings
 from .erp.erpnext import ErpNextBusinessApiAdapter
 from .erp.port import ErpAdapter, ErpAdapterError
@@ -36,6 +48,7 @@ from .workflows.computer_use_sandbox import (
     start_computer_use_task_flow,
 )
 from .workflows.doc_preview import (
+    check_legacy_read,
     _parse_docx_bytes_preview,
     _parse_xlsx_bytes_preview,
     build_file_preview_payload,
@@ -49,7 +62,10 @@ from .workflows.doc_preview import (
     resolve_authorized_file_path,
 )
 from .workflows.dynamic_planner import (
+    authorize_export,
+    check_plan_access,
     create_or_reanalyze_dynamic_plan,
+    visible_trace,
     execute_dynamic_plan,
     run_personal_shortcut_flow,
     save_personal_shortcut_flow,
@@ -473,7 +489,106 @@ def create_app(
         erp_mode=erp.mode_name,
     )
 
-    app = FastAPI(title="AI-Native ERP Agent Service", version="1.0.0")
+    connector = ConnectorTokens(store, vault, erp, session_auth)
+
+    async def authenticated_request(request: Request):
+        path = request.url.path
+        if path == "/health":
+            yield
+            return
+        headers = request.headers
+        auth = headers.getlist("authorization")
+        if path == "/mcp" or path.startswith("/api/connector/v1/"):
+            audit = {"start": time.monotonic(), "method": request.method + " " + request.scope["route"].path,
+                     "protocol": "mcp" if path == "/mcp" else "openapi", "http": 200,
+                     "summary": "ok", "status": "ok", "client": headers.get("user-agent", "")}
+            request.state.connector_audit = audit
+            scheme, _, raw = auth[0].partition(" ") if len(auth) == 1 else ("", "", "")
+            try:
+                actor = await run_in_threadpool(connector.resolve_bearer_token,
+                                                raw.strip() if scheme.lower() == "bearer" else "", audit)
+                origin = headers.get("origin")
+                if origin and origin not in (*cfg.cors_origins, str(request.base_url).rstrip("/")):
+                    raise ErpAdapterError(403, "FORBIDDEN", "不允许的来源。")
+                token = set_current_actor_context(actor)
+                try:
+                    yield
+                finally:
+                    reset_current_actor_context(token)
+            except RequestValidationError as exc:
+                audit.update(http=422, status="error", summary="INVALID_INPUT")
+                raise ErpAdapterError(422, "INVALID_INPUT", "请求格式无效。") from exc
+            except ErpAdapterError as exc:
+                audit.update(http=exc.status_code, status="error", summary=exc.code)
+                raise
+            except Exception as exc:
+                audit.update(http=500, status="error", summary="CONNECTOR_ERROR")
+                raise ErpAdapterError(500, "CONNECTOR_ERROR", "外联调用失败。") from exc
+            finally:
+                await run_in_threadpool(connector.audit, audit)
+            return
+        if any("erp_pat_" in h.lower() for h in auth):
+            raise ErpAdapterError(403, "CONNECTOR_MANAGEMENT_FORBIDDEN", "外部令牌禁止访问内部接口。")
+        operator, role = headers.get("x-operator"), headers.get("x-role")
+        if path.startswith("/api/v2/documents/") and path.endswith("/stream"):
+            operator = operator or request.query_params.get("operator")
+            role = role or request.query_params.get("role")
+        cookie = headers.get("cookie")
+        personal_resource = "doc_type" in request.path_params or path.startswith((
+            "/api/v2/plans", "/api/v2/exports/", "/api/v2/traces", "/api/v2/shortcuts",
+            "/api/v2/computer-use/tasks", "/api/v2/evolution/", "/api/v2/agent/",
+        ))
+        if (personal_resource and operator is None and role is None and "x-roles" not in headers
+                and not SessionAuthResolver._extract_sid(cookie)):
+            raise ErpAdapterError(401, "SESSION_REQUIRED", "请先登录。")
+        actor = await run_in_threadpool(
+            session_auth.resolve, cookie_header=cookie, x_operator=operator, x_role=role,
+            x_roles=headers.get("x-roles"), x_warehouses=headers.get("x-warehouses"),
+        )
+        if (cfg.erp_mode == "erpnext" or erp.mode_name == "erpnext") and actor["authMode"] != "erpnext_session":
+            raise ErpAdapterError(401, "SESSION_REQUIRED", "请先登录 ERPNext。")
+        if not actor["canonicalRoles"] and path != "/api/v2/auth/whoami" and not path.startswith("/api/v2/agent/permissions/"):
+            raise ErpAdapterError(403, "FORBIDDEN", "未分配业务岗位。")
+        permissions = await run_in_threadpool(evaluate_effective_permissions, actor, store)
+        actor.update(policyVersion=permissions["policyVersion"], _permissions=permissions,
+                     _blockedFields=permissions["blockedFields"], _allowSanitizedLlm=permissions["summary"]["allowSanitizedLlm"])
+        token = set_current_actor_context(actor)
+        try:
+            if request.method == "GET" and path.startswith("/api/v1/"):
+                # V1 synthetic fixtures also exercise anonymous legacy file links.
+                if (actor["authMode"] == "erpnext_session" or operator is not None or role is not None
+                        or "x-roles" in headers or "x-warehouses" in headers or permissions["blockedFields"]
+                        or permissions["scopes"]["warehouses"] is not None):
+                    await run_in_threadpool(check_legacy_read, request, actor, store)
+            if path.startswith("/api/v2/documents/"):
+                require_tool(permissions, "preview_document")
+                require_tool(permissions, "read_document")
+                if "/stream" in path:
+                    require_tool(permissions, "export_file")
+            if path.startswith("/api/v2/computer-use/tasks/") and request.method == "POST":
+                task = await run_in_threadpool(store.get_computer_use_task, request.path_params["task_id"])
+                if task and task["operator"] != actor["operator"]:
+                    raise ErpAdapterError(403, "FORBIDDEN", "请由任务发起人确认或取消。")
+            if path.startswith("/api/v2/shortcuts"):
+                require_tool(permissions, "read_shortcut")
+            if path.startswith("/api/v1/") and any(part in path for part in (
+                "/export.", "/source-attachment", "/packing-list.", "/image",
+            )):
+                require_tool(permissions, "export_file")
+            yield
+        finally:
+            reset_current_actor_context(token)
+
+    app = FastAPI(title="AI-Native ERP Agent Service", version="1.0.0",
+                  dependencies=[Depends(authenticated_request)])
+
+    @app.exception_handler(ErpAdapterError)
+    async def permission_error(request: Request, exc: ErpAdapterError):
+        if hasattr(request.state, "connector_audit"):
+            return JSONResponse({"detail": {"code": exc.code, "message": runtime.public_data(exc.message)}},
+                                status_code=exc.status_code)
+        return JSONResponse({"detail": {"code": exc.code, "message": exc.message}}, status_code=exc.status_code)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -482,6 +597,20 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def reject_removed_floating_drawer(request: Request, call_next):
+        if (request.query_params.get("embed") or "").strip().lower() == "drawer":
+            return JSONResponse(
+                {
+                    "detail": {
+                        "code": "FLOATING_DRAWER_REMOVED",
+                        "message": "悬浮对话抽屉与悬浮窗已移除，请使用智能对话中枢。",
+                    }
+                },
+                status_code=410,
+            )
+        return await call_next(request)
+
     app.state.settings = cfg
     app.state.store = store
     app.state.vault = vault
@@ -489,19 +618,8 @@ def create_app(
     app.state.gateway = llm_gateway
     app.state.auth_resolver = session_auth
 
-    def _actor(
-        x_operator: str | None,
-        x_role: str | None,
-        cookie_header: str | None = None,
-    ) -> tuple[str, str]:
-        try:
-            ident = session_auth.resolve(
-                cookie_header=cookie_header,
-                x_operator=x_operator,
-                x_role=x_role,
-            )
-        except ErpAdapterError as exc:
-            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
+    def _actor() -> tuple[str, str]:
+        ident = get_current_actor_context()
         return ident["operator"], ident["role"]
 
     @app.get("/health")
@@ -528,7 +646,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         saved = store.set_approval_policy(req.requireManagerApproval, operator=operator)
         store.record_audit(
             operator=operator,
@@ -558,7 +676,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         if req.providerType not in SUPPORTED_PROVIDER_TYPES:
             raise HTTPException(status_code=422, detail=f"不支持的服务商类型：{req.providerType}")
         if req.protocol not in SUPPORTED_PROTOCOLS:
@@ -650,7 +768,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = erp.get_quotation_options(operator=operator, role=role)
         except ErpAdapterError as exc:
@@ -663,7 +781,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             opts = erp.get_quotation_options(operator=operator, role=role)
             data = erp.resolve_price_quote(
@@ -687,7 +805,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             product = erp.create_quick_product(
                 operator=operator,
@@ -729,7 +847,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         saved = store.upsert_sku_alias(
             raw_text=req.rawText,
             product_id=req.productId,
@@ -764,7 +882,7 @@ def create_app(
         x_role: str | None = Header(default=None),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         idem = (idempotency_key or f"qtn-{uuid.uuid4().hex[:12]}").strip()
         mode_arg = None if req.approvalMode in (None, 0) else req.approvalMode
         try:
@@ -804,7 +922,7 @@ def create_app(
         x_role: str | None = Header(default=None),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         idem = (idempotency_key or f"qtn-file-{uuid.uuid4().hex[:12]}").strip()
         raw_bytes = await file.read()
         if len(raw_bytes) > 10 * 1024 * 1024:
@@ -858,7 +976,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = update_quotation_draft_flow(
                 quotation_id=quotation_id,
@@ -889,7 +1007,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = apply_decision_option_flow(
                 quotation_id=quotation_id,
@@ -912,7 +1030,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = submit_quotation_for_manager_flow(
                 quotation_id=quotation_id,
@@ -943,7 +1061,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = reject_quotation_to_draft_flow(
                 quotation_id=quotation_id,
@@ -974,7 +1092,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             result = confirm_quotation_mode1_flow(
                 quotation_id=quotation_id,
@@ -1040,7 +1158,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = erp.get_order_options(operator=operator, role=role, order_type=orderType)
         except ErpAdapterError as exc:
@@ -1057,7 +1175,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         prof_id = (req.id or f"prof-{uuid.uuid4().hex[:8]}").strip()
         saved = store.upsert_order_profile({**req.model_dump(), "id": prof_id}, operator=operator)
         store.record_audit(
@@ -1084,7 +1202,7 @@ def create_app(
         x_role: str | None = Header(default=None),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         idem = (idempotency_key or f"ord-{uuid.uuid4().hex[:12]}").strip()
         mode_arg = None if req.approvalMode == 0 else req.approvalMode
         try:
@@ -1121,7 +1239,7 @@ def create_app(
         x_role: str | None = Header(default=None),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         idem = (idempotency_key or f"ord-file-{uuid.uuid4().hex[:12]}").strip()
         raw_bytes = await file.read()
         if len(raw_bytes) > 15 * 1024 * 1024:
@@ -1152,7 +1270,9 @@ def create_app(
 
     @app.get("/api/v1/orders")
     def list_orders(orderType: str | None = None) -> dict[str, Any]:
-        return {"data": {"orders": store.list_order_records(order_type=orderType, limit=50)}}
+        actor = get_current_actor_context()
+        orders = store.list_order_records(order_type=orderType, limit=50)
+        return {"data": {"orders": [o for o in orders if actor_roles(actor["role"]) & DOC_ROLES[o["orderType"]]]}}
 
     @app.get("/api/v1/orders/{order_id}")
     def get_order_detail(order_id: str) -> dict[str, Any]:
@@ -1169,7 +1289,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = update_order_draft_flow(
                 order_id=order_id,
@@ -1191,7 +1311,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = submit_order_flow(
                 order_id=order_id,
@@ -1213,7 +1333,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = reject_order_flow(
                 order_id=order_id,
@@ -1235,7 +1355,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = confirm_order_flow(
                 order_id=order_id,
@@ -1258,7 +1378,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         existing = store.get_order_record(order_id)
         if not existing:
             raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到订单记录。"})
@@ -1294,7 +1414,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = apply_order_amendment_flow(
                 order_id=order_id,
@@ -1357,7 +1477,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = create_partial_shipment_flow(
                 sales_order_id=order_id,
@@ -1421,7 +1541,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = close_backorder_remaining_flow(
                 backorder_id=backorder_id,
@@ -1441,7 +1561,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             created = add_parcels_flow(
                 sales_order_id=order_id,
@@ -1480,7 +1600,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = create_after_sales_flow(
                 sales_order_id=order_id,
@@ -1509,7 +1629,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = answer_operational_question(
                 question=req.question,
@@ -1532,7 +1652,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         img_bytes = await file.read() if file is not None else None
         if img_bytes and len(img_bytes) > 15 * 1024 * 1024:
             raise HTTPException(status_code=413, detail={"code": "FILE_TOO_LARGE", "message": "截图文件不得超过 15MB。"})
@@ -1588,7 +1708,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = update_screenshot_purchase_flow(
                 record_id=record_id,
@@ -1608,7 +1728,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = submit_screenshot_purchase_flow(record_id=record_id, operator=operator, role=role, store=store)
         except ErpAdapterError as exc:
@@ -1622,7 +1742,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = reject_screenshot_purchase_flow(
                 record_id=record_id, reason=req.reason, operator=operator, role=role, store=store
@@ -1638,7 +1758,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = confirm_and_receive_screenshot_flow(
                 record_id=record_id,
@@ -1674,7 +1794,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = reship_from_wakeup_todo_flow(
                 todo_id=todo_id,
@@ -1700,7 +1820,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         if autoScan:
             scan_alerts_flow(operator=operator, role=role, erp=erp, store=store)
         return {
@@ -1718,7 +1838,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = scan_alerts_flow(
                 operator=operator,
@@ -1741,7 +1861,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         saved = store.set_alert_rules(req.model_dump(exclude_none=True), operator=operator)
         store.record_audit(
             operator=operator,
@@ -1761,7 +1881,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = draft_po_from_alert_flow(
                 alert_id=alert_id,
@@ -1786,7 +1906,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = snooze_alert_flow(
                 alert_id=alert_id,
@@ -1807,7 +1927,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role)
+        operator, role = _actor()
         try:
             data = resolve_alert_flow(
                 alert_id=alert_id,
@@ -1823,20 +1943,273 @@ def create_app(
     # --- v2-Batch 1 & 2: Auth WhoAmI, Unified Semantic Chat Dispatcher & Offline Multi-Format Document Preview ---
 
     @app.get("/api/v2/auth/whoami")
-    def v2_auth_whoami(
-        request: Request,
-        x_operator: str | None = Header(default=None),
-        x_role: str | None = Header(default=None),
-    ) -> dict[str, Any]:
+    def v2_auth_whoami():
+        return {"data": public_actor_dict(get_current_actor_context())}
+
+    @app.get("/api/v2/agent/permissions/me")
+    def my_permissions():
+        actor = get_current_actor_context()
+        return {"data": {**actor["_permissions"], "actor": public_actor_dict(actor)}}
+
+    @app.get("/api/v2/agent/permissions/policy")
+    def get_policy():
+        return {"data": policy_overview(get_current_actor_context(), store)}
+
+    @app.put("/api/v2/agent/permissions/policy/{role_key}")
+    def put_policy(role_key: str, payload: dict[str, Any]):
+        result = change_policy(get_current_actor_context(), store, role_key, payload)
+        session_auth.invalidate_cache()
+        return {"data": result}
+
+    # Both chat surfaces use these routes. No fallback into v1 draft flows.
+    def agent_sessions(request: Request):
+        return Sessions(store, erp, session_auth, cfg.erpnext_base_url,
+                        request.headers.get("x-company-id") or request.query_params.get("companyId"), cfg.data_dir, cfg.export_dir)
+
+    def external_repo():
+        return Sessions(store, erp, session_auth, cfg.erpnext_base_url, None, cfg.data_dir, cfg.export_dir)
+
+    @app.get("/api/v2/agent/connector/tokens")
+    def connector_list():
+        return {"data": connector.list_tokens(get_current_actor_context())}
+
+    @app.post("/api/v2/agent/connector/tokens")
+    def connector_issue(body: dict):
+        result = connector.issue_token(get_current_actor_context(), body)
+        return JSONResponse({"data": result}, headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/v2/agent/connector/tokens/{token_id}")
+    def connector_revoke(token_id: str):
+        return {"data": connector.revoke(get_current_actor_context(), token_id)}
+
+    @app.get("/api/v2/agent/connector/audit")
+    def connector_audit(limit: int = 50):
+        return {"data": {"logs": connector.logs(get_current_actor_context(), limit)}}
+
+    @app.get("/api/v2/agent/connector/confirmations")
+    def connector_confirmations():
+        return {"data": {"confirmations": mcp_connector.confirmation_list(external_repo())}}
+
+    @app.get("/api/connector/v1/whoami")
+    def external_identity():
+        return {"data": mcp_connector.identity(get_current_actor_context())}
+
+    @app.get("/api/connector/v1/tools")
+    def external_tools():
+        return {"data": {"tools": mcp_connector.tools(get_current_actor_context())}}
+
+    @app.post("/api/connector/v1/tools/{tool_id}/call")
+    def external_call(request: Request, tool_id: str, body: dict):
+        if set(body) - {"arguments", "sessionId"}:
+            invalid("仅接受工具参数和会话编号。")
+        return {"data": mcp_connector.call(external_repo(), tool_id, body.get("arguments", {}),
+                                           request.state.connector_audit, body.get("sessionId"))}
+
+    @app.get("/api/connector/v1/confirmations/{confirmation_id}")
+    def external_confirmation(request: Request, confirmation_id: str):
+        return {"data": mcp_connector.call(external_repo(), STATUS_TOOL, {"confirmationId": confirmation_id},
+                                           request.state.connector_audit)}
+
+    @app.post("/mcp")
+    def connector_mcp(request: Request, body: dict):
+        params = body.get("params")
+        version = request.headers.get("mcp-protocol-version", mcp_connector.VERSIONS[0])
+        if body.get("method") == "initialize" and isinstance(params, dict):
+            version = params.get("protocolVersion")
+            if version not in mcp_connector.VERSIONS:
+                version = mcp_connector.VERSIONS[0]
+        if version not in mcp_connector.VERSIONS:
+            raise ErpAdapterError(400, "UNSUPPORTED_VERSION", "协议版本不支持。")
+        headers = {"Mcp-Protocol-Version": version, "Cache-Control": "no-store"}
+        audit = request.state.connector_audit
+        mid = body.get("id")
+        if mid is not None and (type(mid) not in (str, int) or runtime.public_data(mid) != mid):
+            invalid("无效的请求编号。")
         try:
-            ident = session_auth.resolve(
-                cookie_header=request.headers.get("cookie"),
-                x_operator=x_operator,
-                x_role=x_role,
-            )
+            payload = mcp_connector.rpc(external_repo(), body, audit, version)
         except ErpAdapterError as exc:
-            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
-        return {"data": ident}
+            audit.update(http=exc.status_code, status="error", summary=exc.code)
+            return JSONResponse({"jsonrpc": "2.0", "id": mid, "error": {
+                "code": -32000, "message": runtime.public_data(exc.message), "data": {"code": exc.code}}},
+                status_code=exc.status_code, headers=headers)
+        if payload is None:
+            audit["http"] = 202
+            return Response(status_code=202, headers=headers)
+        if "error" in payload:
+            audit.update(status="error", summary=payload["error"]["message"])
+        return JSONResponse({"jsonrpc": "2.0", "id": mid, **payload}, headers=headers)
+
+    @app.get("/api/v2/agent/confirmations/{confirmation_id}")
+    def get_confirmation(request: Request, confirmation_id: str):
+        return {"data": confirmations.get(mcp_connector.decision_repo(agent_sessions(request), confirmation_id), confirmation_id)}
+
+    @app.post("/api/v2/agent/confirmations/{confirmation_id}/decide")
+    def decide_confirmation(request: Request, confirmation_id: str, body: dict):
+        return {"data": confirmations.decide(mcp_connector.decision_repo(agent_sessions(request), confirmation_id), confirmation_id, body)}
+
+    @app.post("/api/v2/agent/sessions/{session_id}/verify-rows")
+    def verify_agent_rows(request: Request, session_id: str, body: dict):
+        return {"data": tools_c.verify_rows(agent_sessions(request), session_id, body)}
+
+    @app.post("/api/v2/agent/sessions/{session_id}/save-memory")
+    def save_agent_memory(request: Request, session_id: str, body: dict | None = None):
+        from .agent import tools_d
+        return {"data": tools_d.save_session_memory(agent_sessions(request), session_id, body or {})}
+
+    @app.get("/api/v2/agent/memories")
+    def list_agent_memories(request: Request):
+        from .agent import tools_d
+        return {"data": tools_d.list_memories(agent_sessions(request))}
+
+    @app.get("/api/v2/agent/sessions/{session_id}/results/{result_ref}")
+    def get_agent_result(request: Request, session_id: str, result_ref: str):
+        return {"data": agent_sessions(request).structured_result(session_id, result_ref)}
+
+    @app.get("/api/v2/agent/exports/{export_id}")
+    def get_agent_export(request: Request, export_id: str):
+        repo = agent_sessions(request)
+        record = store.result_export(export_id)
+        if not record or record["operator"] != repo.owner:
+            raise ErpAdapterError(403, "EXPORT_FORBIDDEN", "无权下载此文件。")
+        scope = record["scope"]
+        perms = repo.permissions(fresh=True)
+        require_tool(perms, "export_file")
+        if any(t["requireExtraConfirm"] for t in perms["tools"] if t["toolId"] == "export_file"):
+            raise ErpAdapterError(403, "EXPORT_FORBIDDEN", "当前策略要求重新确认。")
+        repo.get(scope["sessionId"])
+        result = repo.structured_result(scope["sessionId"], scope["resultRef"])
+        if not set(scope["fields"]).issubset(c["key"] for c in result["columns"]):
+            raise ErpAdapterError(403, "EXPORT_FORBIDDEN", "列授权已变更，请重新导出。")
+        target = (cfg.export_dir / record["filename"]).resolve()
+        if target.parent != cfg.export_dir.resolve() or not target.is_file():
+            raise ErpAdapterError(404, "FILE_NOT_FOUND", "导出文件不存在。")
+        return FileResponse(path=target, filename=scope["filename"], headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.get("/api/v2/agent/sessions")
+    def list_sessions(request: Request):
+        return {"data": {"sessions": agent_sessions(request).list()}}
+
+    @app.post("/api/v2/agent/sessions")
+    def create_session(request: Request, body: dict | None = None):
+        return {"data": agent_sessions(request).create(body or {})}
+
+    @app.get("/api/v2/agent/sessions/{session_id}")
+    def get_session(request: Request, session_id: str):
+        return {"data": agent_sessions(request).get(session_id)}
+
+    @app.patch("/api/v2/agent/sessions/{session_id}")
+    def patch_session(request: Request, session_id: str, body: dict):
+        return {"data": agent_sessions(request).patch(session_id, body)}
+
+    @app.delete("/api/v2/agent/sessions/{session_id}")
+    def delete_session(request: Request, session_id: str):
+        return {"data": agent_sessions(request).delete(session_id)}
+
+    @app.post("/api/v2/agent/sessions/{session_id}/attachments")
+    def upload_attachment(request: Request, session_id: str, file: UploadFile = File(...)):
+        repo = agent_sessions(request)
+        repo.get(session_id)
+        return {"data": repo.upload(session_id, file.filename, file.file.read(10 * 1024 * 1024 + 1))}
+
+    @app.get("/api/v2/agent/sessions/{session_id}/attachments/{attachment_id}/preview")
+    def preview_attachment(request: Request, session_id: str, attachment_id: str):
+        repo = agent_sessions(request)
+        require_tool(repo.permissions(), "preview_document")
+        return {"data": preview(*repo.file(session_id, attachment_id))}
+
+    @app.get("/api/v2/agent/sessions/{session_id}/attachments/{attachment_id}/stream")
+    def stream_attachment(request: Request, session_id: str, attachment_id: str, download: bool = False):
+        repo = agent_sessions(request)
+        meta, blob = repo.file(session_id, attachment_id)
+        require_tool(repo.permissions(), "export_file" if download else "preview_document")
+        filename = meta["filename"]
+        disposition = "attachment" if download else "inline"
+        return Response(blob, media_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "sandbox",
+                                 "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}"})
+
+    @app.post("/api/v2/agent/sessions/{session_id}/runs")
+    async def start_agent_run(request: Request, session_id: str, wait: bool = False):
+        repo = agent_sessions(request)
+        await run_in_threadpool(repo.get, session_id)
+        try:
+            if "multipart/form-data" in request.headers.get("content-type", ""):
+                async with request.form() as form:
+                    body = dict(form)
+                    file = body.pop("file", None)
+                    for key in ("pageContext", "selectedRowIds", "readOnly", "selections"):
+                        if key in body:
+                            body[key] = json.loads(body[key])
+                    if file:
+                        attachment = await run_in_threadpool(repo.upload, session_id, file.filename,
+                                                             await file.read(10 * 1024 * 1024 + 1))
+                        body["fileRef"] = attachment["fileRef"]
+            else:
+                body = await request.json()
+            if not isinstance(body, dict):
+                invalid("请求格式错误。")
+        except (ValueError, TypeError, AttributeError):
+            invalid("请核对消息、附件和页面引用格式。")
+        return {"data": await run_in_threadpool(runtime.start, repo, session_id, body, llm_gateway, vault, wait=wait)}
+
+    @app.get("/api/v2/agent/runs/{run_id}")
+    def get_agent_run(request: Request, run_id: str):
+        repo = agent_sessions(request)
+        return {"data": {**runtime.public_run(repo.run(run_id)), "events": repo.events(run_id)}}
+
+    @app.get("/api/v2/agent/runs/{run_id}/events/poll")
+    def poll_agent_events(request: Request, run_id: str, afterSeq: int = 0):
+        repo = agent_sessions(request)
+        run = runtime.public_run(repo.run(run_id))
+        events = repo.events(run_id, afterSeq)
+        return {"data": {"runId": run_id, "events": events, "timing": run["timing"], "status": run["status"],
+                         "done": run["status"] != "running", "nextSeq": events[-1]["seq"] if events else afterSeq}}
+
+    @app.get("/api/v2/agent/runs/{run_id}/events")
+    def stream_agent_events(request: Request, run_id: str, afterSeq: int = 0):
+        repo = agent_sessions(request)
+        repo.run(run_id)
+        cursor = request.headers.get("last-event-id", "")
+        after = max(afterSeq, int(cursor) if cursor.isdecimal() and len(cursor) < 12 else 0)
+
+        def stream():
+            seq = after
+            last_check = 0
+            try:
+                while True:
+                    refresh = time.monotonic() - last_check > 1
+                    run = repo.run(run_id, fresh=refresh)
+                    if refresh:
+                        last_check = time.monotonic()
+                    for event in repo.events(run_id, seq):
+                        repo.get(run["sessionId"], fresh=True)
+                        seq = event["seq"]
+                        yield f"id: {seq}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+                    if run["status"] != "running":
+                        break
+                    time.sleep(.08)
+            except ErpAdapterError:
+                return
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
+
+    @app.post("/api/v2/agent/runs/{run_id}/stop")
+    def stop_agent_run(request: Request, run_id: str):
+        return {"data": runtime.stop(agent_sessions(request), run_id)}
+
+    @app.post("/api/v2/agent/runs/{run_id}/clarify")
+    def clarify_agent_run(request: Request, run_id: str, body: dict, wait: bool = False):
+        repo = agent_sessions(request)
+        run = repo.run(run_id)
+        return {"data": runtime.start(repo, run["sessionId"], body, llm_gateway, vault, parent=run_id, wait=wait)}
+
+    @app.post("/api/v2/agent/runs/{run_id}/page-feedback")
+    def post_agent_page_feedback(request: Request, run_id: str, body: dict):
+        from .agent.tools_d import record_page_feedback
+        return {"data": record_page_feedback(agent_sessions(request), run_id, body)}
 
     @app.get("/api/v2/workflows")
     def list_v2_workflows() -> dict[str, Any]:
@@ -1853,6 +2226,8 @@ def create_app(
                 "hitCount": wf["hitCount"],
             }
             for wf in store.list_evolved_workflows(only_active=True)
+            if actor_roles(_actor()[1]).intersection(wf["allowedRoles"])
+            and is_permitted(get_current_actor_context()["_permissions"], "read_procedure")
         ]
         builtins = [{**w, "source": "builtin"} for w in BUILTIN_WORKFLOWS]
         return {"data": {"workflows": builtins + evolved_items}}
@@ -1868,7 +2243,7 @@ def create_app(
         x_role: str | None = Header(default=None),
         idempotency_key: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         file_name = ""
         file_bytes: bytes | None = None
         if file is not None:
@@ -1905,7 +2280,7 @@ def create_app(
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
         cookie_header = request.headers.get("cookie")
-        operator, role = _actor(x_operator, x_role, cookie_header)
+        operator, role = _actor()
         try:
             bundle = collect_live_erp_document_bundle(
                 erpnext_base_url=cfg.erpnext_base_url,
@@ -2017,7 +2392,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             bundle = collect_document_files(
                 doc_type=doc_type,
@@ -2040,7 +2415,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = build_file_preview_payload(
                 doc_type=doc_type,
@@ -2067,7 +2442,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ):
-        eff_op, eff_role = _actor(x_operator or operator, x_role or role, request.headers.get("cookie"))
+        eff_op, eff_role = _actor()
         try:
             path, filename, mime = resolve_authorized_file_path(
                 doc_type=doc_type,
@@ -2087,6 +2462,7 @@ def create_app(
             path=str(path),
             media_type=mime,
             headers={
+                "Cache-Control": "private, no-store",
                 "Content-Disposition": f"{disp}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_name}"
             },
         )
@@ -2095,14 +2471,16 @@ def create_app(
 
     @app.get("/api/v2/plans")
     def list_v2_plans(limit: int = 30) -> dict[str, Any]:
-        return {"data": {"plans": store.list_unmatched_intents(limit=limit)}}
+        actor = get_current_actor_context()
+        plans = store.list_unmatched_intents(limit=limit, operator=actor["operator"])
+        return {"data": {"plans": [check_plan_access(rec, store) for rec in plans]}}
 
     @app.get("/api/v2/plans/{intent_id}")
     def get_v2_plan(intent_id: str) -> dict[str, Any]:
         rec = store.get_unmatched_intent(intent_id)
         if not rec:
             raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到动态计划。"})
-        return {"data": rec}
+        return {"data": check_plan_access(rec, store)}
 
     @app.post("/api/v2/plans/{intent_id}/reanalyze")
     def reanalyze_v2_plan(
@@ -2112,7 +2490,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = create_or_reanalyze_dynamic_plan(
                 prompt="",
@@ -2135,7 +2513,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = execute_dynamic_plan(
                 intent_id=intent_id,
@@ -2154,10 +2532,11 @@ def create_app(
         safe_name = Path(filename).name
         if not safe_name.startswith("DYN-") or not safe_name.endswith(".xlsx"):
             raise HTTPException(status_code=400, detail="非法导出文件名。")
+        authorize_export(safe_name, store)
         target = (cfg.export_dir / safe_name).resolve()
         if not target.is_file() or not target.is_relative_to(cfg.export_dir.resolve()):
             raise HTTPException(status_code=404, detail="导出文件不存在。")
-        return FileResponse(path=str(target), filename=safe_name)
+        return FileResponse(path=str(target), filename=safe_name, headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/v2/shortcuts")
     def list_v2_shortcuts(
@@ -2165,8 +2544,13 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, _ = _actor(x_operator, x_role, request.headers.get("cookie"))
-        return {"data": {"shortcuts": store.list_personal_shortcuts(operator)}}
+        operator, _ = _actor()
+        shortcuts = store.list_personal_shortcuts(operator)
+        return {"data": {"shortcuts": [
+            sc for sc in shortcuts if not sc["toolSequence"] or visible_trace(
+                {"slots": sc["planTemplate"]}
+            )
+        ]}}
 
     @app.post("/api/v2/shortcuts")
     def create_v2_shortcut(
@@ -2175,7 +2559,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         data = save_personal_shortcut_flow(
             title=req.title,
             prompt_template=req.promptTemplate,
@@ -2193,7 +2577,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = run_personal_shortcut_flow(
                 shortcut_id=shortcut_id,
@@ -2214,7 +2598,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, _ = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, _ = _actor()
         deleted = store.delete_personal_shortcut(shortcut_id, operator)
         if not deleted:
             raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "未找到本人快捷指令。"})
@@ -2222,12 +2606,25 @@ def create_app(
 
     @app.get("/api/v2/traces")
     def list_v2_traces(limit: int = 50) -> dict[str, Any]:
-        return {"data": {"traces": store.list_execution_traces(limit=limit)}}
+        actor = get_current_actor_context()
+        traces = store.list_execution_traces(limit=limit, operator=None if actor["isAdmin"] else actor["operator"])
+        return {"data": {"traces": [t for t in traces if visible_trace(t)]}}
+
+    @app.get("/api/v2/traces/{trace_id}")
+    def get_v2_trace(trace_id: str):
+        actor = get_current_actor_context()
+        trace = store.get_execution_trace(trace_id)
+        if not trace:
+            raise ErpAdapterError(404, "NOT_FOUND", "找不到轨迹。")
+        if (not actor["isAdmin"] and trace["operator"] != actor["operator"]) or not visible_trace(trace):
+            raise ErpAdapterError(403, "FORBIDDEN", "无权查看此轨迹。")
+        return {"data": trace}
 
     # --- v2-Batch 5: L3 Weekly Sunday High-Threshold Self-Evolution & Boss Approval Workshop ---
 
     @app.get("/api/v2/evolution/overview")
     def get_v2_evolution_overview() -> dict[str, Any]:
+        _require_boss_role(_actor()[1])
         return {"data": get_evolution_overview(store)}
 
     @app.put("/api/v2/evolution/config")
@@ -2237,7 +2634,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             _require_boss_role(role)
             updated = store.set_evolution_config(req.model_dump(exclude_none=True), operator=operator)
@@ -2261,8 +2658,9 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
+            _require_boss_role(role)
             data = run_weekly_reflection_flow(
                 trigger_mode=req.triggerMode,
                 operator=operator,
@@ -2283,7 +2681,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = approve_workflow_candidate_flow(
                 candidate_id=candidate_id,
@@ -2306,7 +2704,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = reject_workflow_candidate_flow(
                 candidate_id=candidate_id,
@@ -2327,7 +2725,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = toggle_evolved_workflow_flow(
                 workflow_id=workflow_id,
@@ -2347,7 +2745,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = rollback_evolved_workflow_flow(
                 workflow_id=workflow_id,
@@ -2366,7 +2764,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             _require_boss_role(role)
         except ErpAdapterError as exc:
@@ -2398,7 +2796,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             _require_boss_role(role)
             updated = store.set_computer_use_policy(req.model_dump(exclude_none=True), operator=operator)
@@ -2417,13 +2815,21 @@ def create_app(
 
     @app.get("/api/v2/computer-use/tasks")
     def list_v2_computer_use_tasks(limit: int = 30) -> dict[str, Any]:
-        return {"data": {"tasks": store.list_computer_use_tasks(limit=limit)}}
+        actor = get_current_actor_context()
+        tasks = store.list_computer_use_tasks(limit=limit, operator=None if actor["isAdmin"] else actor["operator"])
+        return {"data": {"tasks": [{**task, "confirmationToken": ""} if task["operator"] != actor["operator"]
+                                    else task for task in tasks]}}
 
     @app.get("/api/v2/computer-use/tasks/{task_id}")
     def get_v2_computer_use_task(task_id: str) -> dict[str, Any]:
         task = store.get_computer_use_task(task_id)
         if not task:
             raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "找不到受控浏览器任务。"})
+        actor = get_current_actor_context()
+        if task["operator"] != actor["operator"] and not actor["isAdmin"]:
+            raise ErpAdapterError(403, "FORBIDDEN", "无权访问他人的浏览器任务。")
+        if task["operator"] != actor["operator"]:
+            task["confirmationToken"] = ""
         return {"data": task}
 
     @app.post("/api/v2/computer-use/tasks")
@@ -2433,7 +2839,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = start_computer_use_task_flow(
                 prompt=req.prompt,
@@ -2455,7 +2861,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = confirm_computer_use_task_flow(
                 task_id=task_id,
@@ -2476,7 +2882,7 @@ def create_app(
         x_operator: str | None = Header(default=None),
         x_role: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        operator, role = _actor(x_operator, x_role, request.headers.get("cookie"))
+        operator, role = _actor()
         try:
             data = cancel_computer_use_task_flow(
                 task_id=task_id,
@@ -2491,6 +2897,7 @@ def create_app(
     @app.get("/api/v2/computer-use/tasks/{task_id}/screenshot/{step_no}")
     def get_v2_computer_use_screenshot(task_id: str, step_no: int):
         try:
+            get_v2_computer_use_task(task_id)
             path = resolve_computer_use_screenshot_path(
                 task_id=task_id,
                 step_no=step_no,
@@ -2499,7 +2906,7 @@ def create_app(
             )
         except ErpAdapterError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
-        return FileResponse(path=str(path), media_type="image/png", filename=path.name)
+        return FileResponse(path=str(path), media_type="image/png", filename=path.name, headers={"Cache-Control": "private, no-store"})
 
     dist_dir = REPO_ROOT / "agent_web" / "dist"
     if dist_dir.is_dir():

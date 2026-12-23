@@ -125,7 +125,7 @@ def test_v2_batch5_empty_week_silent_high_threshold_boss_approve_and_l1_hit(tmp_
     assert ex_l1.json()["data"]["exportDownloadUrl"].startswith("/api/v2/exports/DYN-")
 
     # Verify hitCount incremented
-    ov = client.get("/api/v2/evolution/overview").json()["data"]
+    ov = client.get("/api/v2/evolution/overview", headers=boss).json()["data"]
     evolved_wf = next(w for w in ov["evolvedWorkflows"] if w["id"] == wf["id"])
     assert evolved_wf["hitCount"] == 1
 
@@ -159,7 +159,7 @@ def test_v2_batch5_boss_reject_adds_ignore_pool_preventing_renag(tmp_path: Path)
     # Trigger recurring query_orders+export_xlsx across 2 users (3 times)
     _run_l2_flow(client, sales, "把客户A金额超过10元的报价单按金额倒序排出来并导出Excel")
     _run_l2_flow(client, sales, "筛选客户A金额大于10元的报价单并导出Excel表格")
-    _run_l2_flow(client, buyer, "把金额超过10元的报价单按金额倒序整理并导出Excel")
+    _run_l2_flow(client, buyer, "把金额超过10元的采购订单按金额倒序整理并导出Excel")
 
     ref1 = client.post("/api/v2/evolution/reflect", headers=boss, json={"triggerMode": "manual"})
     assert ref1.status_code == 200, ref1.text

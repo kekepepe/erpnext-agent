@@ -88,11 +88,11 @@ def test_v2_batch4_unmatched_clarification_reanalyze_execute_and_shortcuts(tmp_p
     assert "客户A" in exd["table"]["rows"][0][2]
     assert exd["exportDownloadUrl"].startswith("/api/v2/exports/DYN-")
 
-    dl = client.get(exd["exportDownloadUrl"])
+    dl = client.get(exd["exportDownloadUrl"], headers=sales)
     assert dl.status_code == 200
     assert dl.content[:2] == b"PK"  # valid .xlsx zip container
 
-    traces = client.get("/api/v2/traces").json()["data"]["traces"]
+    traces = client.get("/api/v2/traces", headers=sales).json()["data"]["traces"]
     assert len(traces) == 1
     assert traces[0]["intentId"] == intent_id
     assert traces[0]["toolSequence"] == ["erp.query_orders", "erp.export_table_xlsx"]
@@ -141,7 +141,13 @@ def test_v2_batch4_role_permission_precheck_and_execution_guard(tmp_path: Path) 
     blocked_exec = client.post(f"/api/v2/plans/{plan_rec['id']}/execute", headers=sales)
     assert blocked_exec.status_code == 403
 
-    # Buyer CAN execute the same write plan cleanly!
-    ok_exec = client.post(f"/api/v2/plans/{plan_rec['id']}/execute", headers=buyer)
+    denied = client.post(f"/api/v2/plans/{plan_rec['id']}/execute", headers=buyer)
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "PLAN_OWNER_MISMATCH"
+
+    own = client.post("/api/v2/chat/dispatch", headers=buyer,
+                      data={"message": "帮我筛选低库存并自动下采购批量补货"}).json()["data"]["data"]
+    assert own["plan"]["canExecute"]
+    ok_exec = client.post(f"/api/v2/plans/{own['id']}/execute", headers=buyer)
     assert ok_exec.status_code == 200, ok_exec.text
     assert any(st.get("createdOrderId", "").startswith("PUR-ORD-") for st in ok_exec.json()["data"]["stepResults"])
