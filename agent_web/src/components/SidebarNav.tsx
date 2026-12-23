@@ -10,27 +10,42 @@ export type WorkspaceTab =
   | "evolution"
   | "computer_use"
   | "governance"
+  | "agent_permissions"
   | "models";
 
 interface SidebarNavProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
+  onOpenSettings: () => void;
+  settingsOpen?: boolean;
   alertBadgeCount?: number;
   pendingEvolutionCount?: number;
 }
 
+const GOVERNANCE_TABS: ReadonlySet<WorkspaceTab> = new Set([
+  "agent_permissions",
+  "models",
+  "governance",
+  "evolution",
+  "computer_use",
+]);
+
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   activeTab,
   onSelectTab,
+  onOpenSettings,
+  settingsOpen = false,
   alertBadgeCount = 0,
   pendingEvolutionCount = 0,
 }) => {
+  const settingsActive = settingsOpen || GOVERNANCE_TABS.has(activeTab);
+
   return (
     <aside className="sidebar" style={{ justifyContent: "space-between" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="sidebar-brand">
           <h1>智能企业 ERP</h1>
-          <p>v2.0 统一工作台 · 对话中枢</p>
+          <p>v2.1 统一工作台 · 对话中枢</p>
         </div>
 
         <div>
@@ -84,9 +99,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </div>
       </div>
 
-      {/* Bottom dedicated Intelligent Assistant Zone (mirrors v2 ERPNext left-bottom section) */}
+      {/* Bottom concise Intelligent Assistant & Settings Zone */}
       <div style={{ borderTop: "1px solid rgba(148, 163, 184, 0.22)", paddingTop: 14 }}>
-        <div className="nav-group-label">智能助手与系统治理</div>
         <div className="nav-list">
           <button
             className={`nav-item ${activeTab === "command" ? "active" : ""}`}
@@ -97,47 +111,24 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 : { background: "rgba(37, 99, 235, 0.16)" }
             }
           >
-            <span>★ AI 对话中枢</span>
+            <span>★ 智能对话中枢</span>
             <span className="nav-tag" style={{ background: "#2563eb", color: "#fff" }}>
               统一
             </span>
           </button>
           <button
-            className={`nav-item ${activeTab === "evolution" ? "active" : ""}`}
-            onClick={() => onSelectTab("evolution")}
+            className={`nav-item ${settingsActive ? "active" : ""}`}
+            onClick={onOpenSettings}
           >
-            <span>工作流自进化工坊</span>
-            <span
-              className="nav-tag"
-              style={
-                pendingEvolutionCount > 0
-                  ? { background: "#d97706", color: "#fff", fontWeight: 700 }
-                  : undefined
-              }
-            >
-              {pendingEvolutionCount > 0 ? pendingEvolutionCount : "进化"}
-            </span>
-          </button>
-          <button
-            className={`nav-item ${activeTab === "computer_use" ? "active" : ""}`}
-            onClick={() => onSelectTab("computer_use")}
-          >
-            <span>受控浏览器兜底</span>
-            <span className="nav-tag">沙盒</span>
-          </button>
-          <button
-            className={`nav-item ${activeTab === "governance" ? "active" : ""}`}
-            onClick={() => onSelectTab("governance")}
-          >
-            <span>审批策略与别名库</span>
-            <span className="nav-tag">治理</span>
-          </button>
-          <button
-            className={`nav-item ${activeTab === "models" ? "active" : ""}`}
-            onClick={() => onSelectTab("models")}
-          >
-            <span>自有模型与密钥</span>
-            <span className="nav-tag">模型</span>
+            <span>⚙ 系统设置与治理</span>
+            {pendingEvolutionCount > 0 && (
+              <span
+                className="nav-tag"
+                style={{ background: "#d97706", color: "#fff", fontWeight: 700 }}
+              >
+                {pendingEvolutionCount}
+              </span>
+            )}
           </button>
         </div>
       </div>

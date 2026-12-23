@@ -27,6 +27,8 @@ export const ChatPane: React.FC<ChatPaneProps> = ({ messages, customers, busy, o
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadCustomer, setUploadCustomer] = useState<string>("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const isComposingRef = useRef<boolean>(false);
+  const lastCompositionEndRef = useRef<number>(0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,8 +142,23 @@ export const ChatPane: React.FC<ChatPaneProps> = ({ messages, customers, busy, o
             }
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onCompositionStart={() => {
+              isComposingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              isComposingRef.current = false;
+              lastCompositionEndRef.current = Date.now();
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              const nativeEvt = e.nativeEvent as KeyboardEvent;
+              const imeActive =
+                nativeEvt.isComposing ||
+                nativeEvt.keyCode === 229 ||
+                e.key === "Process" ||
+                isComposingRef.current ||
+                Date.now() - lastCompositionEndRef.current < 250;
+              if (imeActive) return;
+              if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 void handleSubmit(e);
               }

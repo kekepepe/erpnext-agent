@@ -2,11 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "./api/client";
 import { AlertCenterPanel } from "./components/AlertCenterPanel";
 import { ApprovalGovernancePanel } from "./components/ApprovalGovernancePanel";
+import { AgentPermissionsPanel } from "./components/agent/AgentPermissionsPanel";
 import { ChatPane, type ChatMessage } from "./components/ChatPane";
 import { ComputerUsePanel } from "./components/ComputerUsePanel";
 import { DocPreviewModal } from "./components/DocPreviewModal";
-import { FloatingDrawerView } from "./components/FloatingDrawerView";
-import { FloatingOrb } from "./components/FloatingOrb";
 import { FulfillmentBackorderPanel } from "./components/FulfillmentBackorderPanel";
 import { ModelCenterPanel } from "./components/ModelCenterPanel";
 import { OrdersWorkbenchPanel } from "./components/OrdersWorkbenchPanel";
@@ -30,11 +29,10 @@ import type {
   UnmatchedInquiryItem,
 } from "./types/api";
 
-function detectEmbedMode(): "none" | "main" | "drawer" {
+function detectEmbedMode(): "none" | "main" {
   if (typeof window === "undefined") return "none";
   const raw = (new URLSearchParams(window.location.search).get("embed") || "").toLowerCase();
   if (raw === "main" || raw === "1") return "main";
-  if (raw === "drawer") return "drawer";
   return "none";
 }
 
@@ -45,7 +43,7 @@ export default function App() {
   const [previewDoc, setPreviewDoc] = useState<DocLinkRef | null>(null);
   const [authInfo, setAuthInfo] = useState<AuthWhoAmI | null>(null);
   const [erpContext, setErpContext] = useState<ErpPageContext | null>(null);
-  const [localDrawerOpen, setLocalDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [products, setProducts] = useState<ProductOption[]>([]);
@@ -68,18 +66,20 @@ export default function App() {
   const refreshState = useCallback(async () => {
     try {
       const [h, who, list, opts, evo] = await Promise.all([
-        apiClient.getHealth(),
+        apiClient.getHealth().catch(() => null),
         apiClient.getAuthWhoAmI(actor).catch(() => null),
-        apiClient.listQuotations(),
-        apiClient.getQuotationOptions(actor),
-        apiClient.getEvolutionOverview().catch(() => null),
+        apiClient.listQuotations(actor).catch(() => []),
+        apiClient
+          .getQuotationOptions(actor)
+          .catch(() => ({ companies: [], customers: [], products: [], defaults: { companyId: "", transactionDate: "" } })),
+        apiClient.getEvolutionOverview(actor).catch(() => null),
       ]);
-      setHealth(h);
+      if (h) setHealth(h);
       if (who) setAuthInfo(who);
       setHistory(list);
       setCustomers(opts.customers);
       setProducts(opts.products);
-      if (evo) setPendingEvolutionCount(evo.pendingBossCount);
+      setPendingEvolutionCount(evo ? evo.pendingBossCount : 0);
     } catch {
       // Backend might still be booting
     }
@@ -108,6 +108,15 @@ export default function App() {
     }
     return () => window.removeEventListener("message", onMsg);
   }, [embedMode]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
 
   const handleSendChat = async (text: string, approvalMode: number) => {
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", content: text }]);
@@ -155,7 +164,7 @@ export default function App() {
   const handleSelectHistory = async (item: QuotationRecordSummary) => {
     setActionError("");
     try {
-      const detail = await apiClient.getQuotationDetail(item.erpQuotationId);
+      const detail = await apiClient.getQuotationDetail(item.erpQuotationId, actor);
       setActiveResult(detail);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "加载报价详情失败");
@@ -325,25 +334,15 @@ export default function App() {
     await refreshState();
   };
 
-  if (embedMode === "drawer") {
-    return (
-      <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-        <FloatingDrawerView
-          authInfo={authInfo}
-          erpContext={erpContext}
-          onPreviewDoc={setPreviewDoc}
-          onExpandToMain={() => {
-            try {
-              window.parent?.postMessage({ type: "erp:expand_main" }, window.location.origin);
-            } catch {
-              setTab("command");
-            }
-          }}
-        />
-        <DocPreviewModal target={previewDoc} onClose={() => setPreviewDoc(null)} />
-      </div>
-    );
-  }
+  const openSettingsTab = (nextTab: WorkspaceTab) => {
+    setSettingsOpen(false);
+    setTab(nextTab);
+  };
+
+  const requireMgr = health?.approvalPolicy?.requireManagerApproval ?? true;
+  const alertTotal = health?.alertSummary?.badgeTotal ?? 0;
+  const criticalCount = health?.alertSummary?.criticalCount ?? 0;
+  const showTopBar = !(embedMode === "main" && tab === "command");
 
   return (
     <div
@@ -354,42 +353,28 @@ export default function App() {
         <SidebarNav
           activeTab={tab}
           onSelectTab={setTab}
-          alertBadgeCount={health?.alertSummary?.badgeTotal ?? 0}
+          onOpenSettings={() => setSettingsOpen(true)}
+          settingsOpen={settingsOpen}
+          alertBadgeCount={alertTotal}
           pendingEvolutionCount={pendingEvolutionCount}
         />
       )}
       <div className="main-column">
-        <TopStatusBar
-          health={health}
-          authInfo={authInfo}
-          erpContext={erpContext}
-          activeTab={tab}
-          embedMode={embedMode}
-          pendingEvolutionCount={pendingEvolutionCount}
-          onSelectTab={setTab}
-          onOpenModels={() => setTab("models")}
-          onOpenGovernance={() => setTab("governance")}
-          onOpenAlerts={() => setTab("alerts")}
-        />
+        {showTopBar && (
+          <TopStatusBar
+            authInfo={authInfo}
+            activeTab={tab}
+            embedMode={embedMode}
+            onSelectTab={setTab}
+            onOpenSettings={embedMode === "none" ? () => setSettingsOpen(true) : undefined}
+          />
+        )}
         {tab === "command" ? (
           <UnifiedCommandCenter
-            customers={customers}
-            products={products}
-            quotationHistory={history}
-            activeQuotation={activeResult}
-            onSetActiveQuotation={setActiveResult}
-            actionBusy={actionBusy}
-            actionError={actionError}
-            onSelectQuotationHistory={handleSelectHistory}
-            onSaveQuotationEdits={handleSaveEdits}
-            onSwitchQuotationModeOrOption={handleSwitchModeOrOption}
-            onSubmitQuotationToManager={handleSubmitToManager}
-            onRejectQuotationToDraft={handleRejectToDraft}
-            onConfirmQuotationFinal={handleConfirmFinal}
-            onQuickProductCreated={handleQuickProductCreated}
+            authInfo={authInfo}
+            erpContext={erpContext}
             onRefreshGlobal={refreshState}
             onPreviewDoc={setPreviewDoc}
-            onNavigateTab={setTab}
           />
         ) : tab === "quotation" ? (
           <main className={`workspace-split ${quoteWide ? "expanded-artifact" : ""}`}>
@@ -446,7 +431,12 @@ export default function App() {
               customers={customers}
               products={products}
               onPolicyChanged={refreshState}
+              onOpenAgentPermissions={() => setTab("agent_permissions")}
             />
+          </main>
+        ) : tab === "agent_permissions" ? (
+          <main className="workspace-single">
+            <AgentPermissionsPanel authInfo={authInfo} onPolicyUpdated={refreshState} />
           </main>
         ) : (
           <main className="workspace-single">
@@ -454,54 +444,118 @@ export default function App() {
           </main>
         )}
       </div>
-      {/* Standalone draggable edge-docking floating assistant orb when viewing individual business tabs */}
-      {embedMode === "none" && tab !== "command" && !localDrawerOpen && (
-        <FloatingOrb
-          badgeCount={health?.alertSummary?.badgeTotal ?? 0}
-          onOpenDrawer={() => setLocalDrawerOpen(true)}
-        />
-      )}
-      {embedMode === "none" && localDrawerOpen && (
+      {embedMode === "none" && settingsOpen && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            width: "min(500px, 94vw)",
-            zIndex: 950,
-            background: "#fff",
-            borderLeft: "1px solid var(--border-subtle)",
-            boxShadow: "-10px 0 32px rgba(15, 23, 42, 0.18)",
-            display: "flex",
-            flexDirection: "column",
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSettingsOpen(false);
           }}
         >
-          <div
-            style={{
-              padding: "10px 14px",
-              background: "var(--bg-sidebar)",
-              color: "#fff",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <strong>✦ 常驻悬浮智能助手</strong>
-            <button type="button" className="btn" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setLocalDrawerOpen(false)}>
-              收起
-            </button>
-          </div>
-          <div style={{ flex: 1, minHeight: 0 }}>
-            <FloatingDrawerView
-              authInfo={authInfo}
-              erpContext={erpContext}
-              onPreviewDoc={setPreviewDoc}
-              onExpandToMain={() => {
-                setLocalDrawerOpen(false);
-                setTab("command");
-              }}
-            />
+          <div className="settings-modal-card" role="dialog" aria-modal="true" aria-label="系统设置与状态">
+            <div className="preview-modal-header">
+              <strong>⚙ 设置与系统状态</strong>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: "4px 10px", fontSize: 12 }}
+                onClick={() => setSettingsOpen(false)}
+              >
+                × 关闭
+              </button>
+            </div>
+            <div className="settings-modal-body">
+              <div>
+                <div className="settings-section-title">运行状态摘要（只读）</div>
+                <div className="settings-status-grid">
+                  <div className="settings-status-item">
+                    <span className="settings-status-label">业务内核</span>
+                    <span className="settings-status-value">
+                      {health ? (health.erp.mode === "erpnext" ? "ERPNext v16" : "本地演练适配") : "检测中..."}
+                    </span>
+                  </div>
+                  <div className="settings-status-item">
+                    <span className="settings-status-label">当前模型</span>
+                    <span className="settings-status-value">
+                      {health?.activeModel
+                        ? `${health.activeModel.name} (${health.activeModel.modelId})`
+                        : "未配置（确定性受控工具）"}
+                    </span>
+                  </div>
+                  <div className="settings-status-item">
+                    <span className="settings-status-label">审批策略</span>
+                    <span className="settings-status-value">
+                      {requireMgr ? "两阶段（经办提交→经理复核）" : "单人自确认"}
+                    </span>
+                  </div>
+                  <div className="settings-status-item">
+                    <span className="settings-status-label">主动预警</span>
+                    <span className="settings-status-value">
+                      {alertTotal > 0
+                        ? `${alertTotal} 条待处理${criticalCount > 0 ? `（含 ${criticalCount} 加急）` : ""}`
+                        : "全部正常"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="settings-section-title">智能助手与系统治理</div>
+                <div className="settings-entry-grid">
+                  <button
+                    type="button"
+                    className={`settings-entry-btn ${tab === "agent_permissions" ? "active" : ""}`}
+                    onClick={() => openSettingsTab("agent_permissions")}
+                  >
+                    <span>智能助手权限与自动化</span>
+                    <span className="meta-tag">权限</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`settings-entry-btn ${tab === "models" ? "active" : ""}`}
+                    onClick={() => openSettingsTab("models")}
+                  >
+                    <span>自有模型与密钥</span>
+                    <span className="meta-tag">模型</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`settings-entry-btn ${tab === "governance" ? "active" : ""}`}
+                    onClick={() => openSettingsTab("governance")}
+                  >
+                    <span>审批策略与别名库</span>
+                    <span className="meta-tag">审批</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`settings-entry-btn ${tab === "evolution" ? "active" : ""}`}
+                    onClick={() => openSettingsTab("evolution")}
+                  >
+                    <span>工作流与操作记忆</span>
+                    <span className={`meta-tag ${pendingEvolutionCount > 0 ? "warn" : ""}`}>
+                      {pendingEvolutionCount > 0 ? `${pendingEvolutionCount} 待审` : "记忆"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`settings-entry-btn ${tab === "computer_use" ? "active" : ""}`}
+                    onClick={() => openSettingsTab("computer_use")}
+                  >
+                    <span>受控浏览器沙盒</span>
+                    <span className="meta-tag">沙盒</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`settings-entry-btn ${tab === "alerts" ? "active" : ""}`}
+                    onClick={() => openSettingsTab("alerts")}
+                  >
+                    <span>主动预警提醒</span>
+                    <span className={`meta-tag ${criticalCount > 0 ? "danger" : alertTotal > 0 ? "warn" : ""}`}>
+                      {alertTotal > 0 ? `${alertTotal} 条` : "正常"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

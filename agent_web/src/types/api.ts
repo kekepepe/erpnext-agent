@@ -678,6 +678,638 @@ export interface AuthWhoAmI {
   displayName: string;
   role: string;
   roles: string[];
+  canonicalRoles?: string[];
+  isAdmin?: boolean;
+  scopes?: {
+    companies: string[] | null;
+    warehouses: string[] | null;
+  };
+  policyVersion?: number;
+}
+
+// --- v2.1 Batch 0: Agent Identity, Tool Catalog & Permission Policy ---
+
+export interface AgentL4NativeAction {
+  action: string;
+  zhName: string;
+  note: string;
+}
+
+export interface AgentEffectiveToolPermission {
+  toolId: string;
+  zhName: string;
+  batch: "A" | "B" | "C" | "D" | string;
+  riskLevel: "L0" | "L1" | "L2" | "L3" | string;
+  enabledInBatch: boolean;
+  description: string;
+  dataSource: string;
+  erpAllowed: boolean;
+  adminAllowed: boolean;
+  effectiveAllowed: boolean;
+  canExport: boolean;
+  allowSanitizedLlm: boolean;
+  allowedFields: string[];
+  maskedFields: string[];
+  dataScopeNote: string;
+  requireExtraConfirm: boolean;
+  denialReason: string;
+}
+
+export interface AgentMyPermissionsData {
+  actor: AuthWhoAmI;
+  policyVersion: number;
+  isAdmin: boolean;
+  summary: {
+    totalCatalogTools: number;
+    enabledInCurrentBatch: number;
+    permittedToolsCount: number;
+    canExport: boolean;
+    allowSanitizedLlm: boolean;
+  };
+  tools: AgentEffectiveToolPermission[];
+  l4NativeOnly: AgentL4NativeAction[];
+}
+
+export interface AgentToolCatalogItem {
+  toolId: string;
+  zhName: string;
+  batch: "A" | "B" | "C" | "D" | string;
+  riskLevel: "L0" | "L1" | "L2" | "L3" | string;
+  enabledInBatch: boolean;
+  description: string;
+  forbiddenConditions: string;
+  version: string;
+  dataSource: string;
+  erpAllowedRoles: string[];
+  requiresExportPerm: boolean;
+  availableFields: string[];
+  sensitiveFields: string[];
+  retryable: boolean;
+}
+
+export interface AgentRoleToolOverride {
+  enabled: boolean;
+  requireConfirm: boolean;
+  dataScopeNote: string;
+}
+
+export interface AgentRolePolicy {
+  roleCode: string;
+  canonicalRole: string;
+  zhLabel: string;
+  canExport: boolean;
+  allowSanitizedLlm: boolean;
+  allowedWarehouses: string[];
+  blockedFields: string[];
+  toolOverrides: Record<string, AgentRoleToolOverride>;
+}
+
+export interface AgentPolicyChangeDiff {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface AgentPolicyChangeLog {
+  id: number;
+  policyVersion: number;
+  operator: string;
+  role: string;
+  targetRole: string;
+  summary: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  diff: AgentPolicyChangeDiff[];
+  createdAt: string;
+}
+
+export interface AgentPolicyMatrixData {
+  policyVersion: number;
+  roles: AgentRolePolicy[];
+  catalog: AgentToolCatalogItem[];
+  l4NativeOnly: AgentL4NativeAction[];
+  changeLogs: AgentPolicyChangeLog[];
+}
+
+export interface AgentRolePolicyUpdateRequest {
+  canExport: boolean;
+  allowSanitizedLlm: boolean;
+  allowedWarehouses: string[];
+  blockedFields: string[];
+  toolOverrides: Record<string, AgentRoleToolOverride>;
+  note?: string;
+}
+
+export interface AgentRolePolicyUpdateResult {
+  policyVersion: number;
+  rolePolicy: AgentRolePolicy;
+  changeLog: AgentPolicyChangeLog;
+}
+
+// --- v2.1 Batch A: Conversational Agent Sessions, Runs, SSE Events & Working Quote ---
+
+export type AgentEventType =
+  | "run_started"
+  | "model_started"
+  | "model_finished"
+  | "summary"
+  | "plan_preview"
+  | "tool_started"
+  | "tool_finished"
+  | "source_refs"
+  | "page_action"
+  | "awaiting_clarification"
+  | "awaiting_confirmation"
+  | "resumed"
+  | "write_verified"
+  | "reply_delta"
+  | "run_completed"
+  | "run_partial"
+  | "run_failed"
+  | "run_stopped";
+
+export type AgentRunStatus =
+  | "queued"
+  | "running"
+  | "awaiting_clarification"
+  | "awaiting_confirmation"
+  | "completed"
+  | "partial"
+  | "failed"
+  | "stopped"
+  | string;
+
+export type AgentExecutionMode = "llm" | "deterministic" | string;
+
+export interface AgentRunTiming {
+  acceptedAtMs: number;
+  endedAtMs: number | null;
+  totalMs: number;
+  waitMs: number;
+  activeProcessingMs: number;
+  modelResponseMs: number | null;
+  thinkingMs: number | null;
+  thinkingAvailable: boolean;
+  toolActiveMs: number;
+  toolCallCount: number;
+  otherProcessingMs: number;
+  incompleteCount?: number;
+}
+
+export interface AgentSourceRef {
+  kind?: "document" | "attachment" | "knowledge" | "stock" | "price" | string;
+  docType?: string;
+  docId?: string;
+  fileId?: string;
+  fileName?: string;
+  label: string;
+  location?: string;
+  version?: string;
+  asOf?: string;
+  snippet?: string;
+}
+
+export interface AgentRunEvent {
+  runId: string;
+  seq: number;
+  timestamp: string;
+  timestampMs: number;
+  type: AgentEventType;
+  callId?: string;
+  parentRef?: string;
+  parallelGroupId?: string;
+  attempt?: number;
+  durationMs?: number | null;
+  payload: Record<string, unknown>;
+  timing?: AgentRunTiming;
+}
+
+export interface AgentAttachmentRef {
+  id: string;
+  sessionId?: string;
+  filename: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  kind?: string;
+  uploadedBy?: string;
+  createdAt?: string;
+  downloadUrl?: string;
+  previewUrl?: string;
+}
+
+export interface AgentClarificationCandidate {
+  productId: string;
+  productName: string;
+  englishName?: string;
+  specification?: string;
+  model?: string;
+  uom?: string;
+  confidence?: number;
+  reason?: string;
+}
+
+export interface AgentClarificationItem {
+  rowId: string;
+  lineNo?: number;
+  rawText: string;
+  sourceLocation?: string;
+  question?: string;
+  candidates: AgentClarificationCandidate[];
+}
+
+export interface AgentPendingClarification {
+  runId?: string;
+  prompt?: string;
+  items: AgentClarificationItem[];
+}
+
+export interface AgentWorkingQuoteLine {
+  rowId: string;
+  lineNo: number;
+  rawText?: string;
+  sourceLocation?: string;
+  productId?: string;
+  productName?: string;
+  englishName?: string;
+  specification?: string;
+  model?: string;
+  quantity: string | number;
+  uom: string;
+  stockUom?: string;
+  conversionFactor?: string | number;
+  unitPrice?: string | number | null;
+  amount?: string | number | null;
+  currency?: string;
+  priceSource?: string;
+  priceList?: string;
+  priceBasis?: string;
+  stockQty?: string | number | null;
+  availableQty?: string | number | null;
+  shortageQty?: string | number | null;
+  warehouse?: string;
+  asOf?: string;
+  status?: "matched" | "ambiguous" | "unmatched" | "pending" | string;
+  warning?: string;
+  candidates?: AgentClarificationCandidate[];
+}
+
+export interface AgentWorkingQuoteDiffItem {
+  rowId?: string;
+  lineNo?: number;
+  field: string;
+  label?: string;
+  before: string | number | null;
+  after: string | number | null;
+  deltaAmount?: string | number | null;
+}
+
+export interface AgentWorkingQuote {
+  quoteRef?: string;
+  version: number;
+  isTemporary?: boolean;
+  savedToErp?: boolean;
+  customerId?: string;
+  customerName?: string;
+  priceList?: string;
+  tierLabel?: string;
+  currency?: string;
+  warehouse?: string;
+  asOf?: string;
+  grandTotal?: string | number | null;
+  previousGrandTotal?: string | number | null;
+  deltaGrandTotal?: string | number | null;
+  readOnlyConstraint?: boolean;
+  notes?: string[];
+  lines: AgentWorkingQuoteLine[];
+  unmatchedLines?: AgentWorkingQuoteLine[];
+  diffs?: AgentWorkingQuoteDiffItem[];
+}
+
+// --- v2.1 Batch B: Cross-Business Structured Results & Restricted Export Artifacts ---
+
+export interface AgentResultColumn {
+  key: string;
+  label: string;
+  align?: "left" | "right" | "center";
+  kind?: "text" | "number" | "money" | "doc_link" | "status" | "badge";
+}
+
+export interface AgentExportArtifact {
+  exportId: string;
+  filename: string;
+  format: "xlsx" | "pdf" | string;
+  downloadUrl: string;
+  rowCount: number;
+  coverage?: string;
+  source?: string;
+  asOf?: string;
+}
+
+export interface AgentStructuredResult {
+  resultRef: string;
+  kind:
+    | "shortage"
+    | "backorders"
+    | "stock"
+    | "documents"
+    | "shipments"
+    | "tracking"
+    | "alerts"
+    | "summary"
+    | "comparison"
+    | string;
+  title: string;
+  source: "erpnext" | "assistant_ledger" | "synthetic" | "upload" | "merged" | string;
+  sourceLabel?: string;
+  coverage?: string;
+  asOf?: string;
+  complete?: boolean;
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  hasMore?: boolean;
+  warnings?: string[];
+  columns: AgentResultColumn[];
+  rows: Record<string, unknown>[];
+  summary?: Record<string, unknown>;
+  exports?: AgentExportArtifact[];
+}
+
+// --- v2.1 Batch C: Temporary Working Draft, Human Confirmation Gate, Bilingual/Screenshot Checks & Read-Back ---
+
+export interface AgentDraftDiffItem {
+  rowId?: string;
+  lineNo?: number;
+  field: string;
+  label?: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface AgentBilingualReviewState {
+  required: boolean;
+  verified: boolean;
+  verifiedRef?: string;
+  rows: {
+    rowId: string;
+    rawText: string;
+    productId?: string;
+    productName?: string;
+    englishName?: string;
+    quantity?: string;
+    uom?: string;
+    status: string;
+  }[];
+}
+
+export interface AgentScreenshotCheckState {
+  platform: string;
+  externalOrderNo: string;
+  shopName?: string;
+  subtotalAmount: string;
+  freightAmount: string;
+  discountAmount: string;
+  paidAmount: string;
+  mathBalanced: boolean;
+  mathDiff: string;
+  duplicateBlocked?: boolean;
+  warning?: string;
+}
+
+export interface AgentWorkingDraft {
+  draftRef: string;
+  docType: "quotation" | "sales_order" | "purchase_order" | string;
+  docTypeLabel?: string;
+  action: "create" | "update" | string;
+  targetDocId?: string;
+  targetVersion?: string | number;
+  version: number;
+  isTemporary: boolean;
+  savedToErp: boolean;
+  partnerId?: string;
+  partnerName?: string;
+  currency?: string;
+  grandTotal?: string;
+  lines: Record<string, unknown>[];
+  differences?: AgentDraftDiffItem[];
+  validation?: {
+    valid: boolean;
+    issues: string[];
+    warnings: string[];
+  };
+  bilingualReview?: AgentBilingualReviewState | null;
+  screenshotCheck?: AgentScreenshotCheckState | null;
+}
+
+export interface AgentPendingConfirmation {
+  confirmationId: string;
+  runId: string;
+  action: "create_draft" | "update_draft" | string;
+  docType: string;
+  docTypeLabel?: string;
+  targetDocId?: string;
+  targetVersion?: string | number;
+  draftRef: string;
+  draftVersion: number;
+  status:
+    | "pending"
+    | "confirmed"
+    | "cancelled"
+    | "expired"
+    | "invalidated"
+    | "executed"
+    | "pending_verification"
+    | string;
+  expiresAt?: string;
+  summary: string;
+  impactSummary: string;
+  partnerName?: string;
+  grandTotal?: string;
+  currency?: string;
+  lines?: Record<string, unknown>[];
+  differences?: AgentDraftDiffItem[];
+  warnings?: string[];
+  validationPassed?: boolean;
+  readBackRequired?: boolean;
+}
+
+export interface AgentWriteVerification {
+  docType: string;
+  docId: string;
+  version?: string | number;
+  verified: boolean;
+  docstatus?: number;
+  grandTotal?: string;
+  lineCount?: number;
+  summary: string;
+}
+
+export interface AgentConfirmationDecisionResult {
+  confirmationId: string;
+  status: string;
+  decision: "confirm" | "cancel" | string;
+  runId: string;
+  sessionId: string;
+  docType?: string;
+  docId?: string;
+  version?: string | number;
+  readBackVerified: boolean;
+  writeVerification?: AgentWriteVerification | null;
+  message: string;
+  timing?: AgentRunTiming;
+}
+
+// --- v2.1 Batch D: ERP Page View Action & Client Feedback ---
+
+export interface AgentPageActionPayload {
+  callId?: string;
+  runId?: string;
+  action: "open_erp_view" | "highlight" | "human_takeover" | string;
+  targetKind?: "document" | "list" | string;
+  doctype?: string;
+  docname?: string;
+  erpRoute?: string[];
+  nativeTodoNote?: string;
+  protectUnsaved?: boolean;
+  status?: "pending_client_ack" | "navigated" | "blocked_unsaved" | "human_takeover" | "failed" | string;
+  detail?: string;
+}
+
+export interface AgentPageFeedbackResult {
+  recorded: boolean;
+  event?: AgentRunEvent;
+}
+
+// --- v2.1 CR-003: Agent Task Memories ---
+
+export interface AgentSavedMemory {
+  memoryId: string;
+  id?: string;
+  title: string;
+  promptTemplate: string;
+  toolSequence: string[];
+  useCount: number;
+  createdAt: string;
+  updatedAt?: string;
+  ownerOperator?: string;
+}
+
+export interface AgentEnterpriseProcedure {
+  id: string;
+  name: string;
+  category?: string;
+  description?: string;
+  samplePrompt?: string;
+  toolSequence?: string[];
+  allowedRoles?: string[];
+  status?: string;
+  hitCount?: number;
+}
+
+export interface AgentBuiltinProcedure {
+  id: string;
+  title: string;
+  category?: string;
+  description?: string;
+  samplePrompt?: string;
+  toolSequence?: string[];
+}
+
+export interface AgentMemoriesData {
+  personal: AgentSavedMemory[];
+  enterprise: AgentEnterpriseProcedure[];
+  builtinProcedures: AgentBuiltinProcedure[];
+}
+
+export interface AgentSessionMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  runId?: string;
+  attachments?: AgentAttachmentRef[];
+  createdAt?: string;
+}
+
+export interface AgentRunStartResponse {
+  sessionId: string;
+  runId: string;
+  parentRunId?: string;
+  status: AgentRunStatus;
+  executionMode: AgentExecutionMode;
+  streamUrl: string;
+  pollUrl: string;
+  timing: AgentRunTiming;
+}
+
+export interface AgentRunStopResponse {
+  runId: string;
+  status: "stopped" | string;
+  completedCalls: { callId?: string; toolId?: string; zhName?: string; summary?: string }[];
+  cancelledCalls: { callId?: string; toolId?: string; zhName?: string; reason?: string }[];
+  pendingVerification: { callId?: string; toolId?: string; zhName?: string; reason?: string }[];
+  timing?: AgentRunTiming;
+}
+
+export interface AgentRunDetail {
+  runId: string;
+  sessionId: string;
+  operator?: string;
+  userMessage?: string;
+  status: AgentRunStatus;
+  executionMode: AgentExecutionMode;
+  readOnly?: boolean;
+  streamUrl?: string;
+  pollUrl?: string;
+  events: AgentRunEvent[];
+  timing: AgentRunTiming;
+  finalReply: string;
+  workingQuote?: AgentWorkingQuote | null;
+  workingResult?: AgentStructuredResult | null;
+  workingDraft?: AgentWorkingDraft | null;
+  pendingConfirmation?: AgentPendingConfirmation | null;
+  writeVerification?: AgentWriteVerification | null;
+  exports?: AgentExportArtifact[];
+  pendingClarification?: AgentPendingClarification | null;
+  sources?: AgentSourceRef[];
+  canvasHint?: { open?: boolean; kind?: string; title?: string } | null;
+  stopSummary?: AgentRunStopResponse | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AgentSessionSummary {
+  sessionId: string;
+  id?: string;
+  title: string;
+  operator?: string;
+  ownerOperator?: string;
+  companyId?: string;
+  readOnly?: boolean;
+  constraints?: { readOnly?: boolean };
+  activeDocRef?: DocLinkRef | null;
+  contextConflict?: DocLinkRef | null;
+  lastRunId?: string | null;
+  attachmentCount?: number;
+  runCount?: number;
+  lastRunStatus?: AgentRunStatus;
+  hasWorkingQuote?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentSessionDetail extends AgentSessionSummary {
+  pageContext?: ErpPageContext | null;
+  attachments: AgentAttachmentRef[];
+  messages?: AgentSessionMessage[];
+  runs: AgentRunDetail[];
+  workingQuote?: AgentWorkingQuote | null;
+  workingResult?: AgentStructuredResult | null;
+  workingDraft?: AgentWorkingDraft | null;
+  pendingConfirmation?: AgentPendingConfirmation | null;
+  writeVerification?: AgentWriteVerification | null;
+  exports?: AgentExportArtifact[];
+  pendingClarification?: AgentPendingClarification | null;
+  sources?: AgentSourceRef[];
 }
 
 export interface ErpPageContext {
@@ -907,6 +1539,114 @@ export interface ComputerUseTaskRecord {
     filename: string;
   }[];
   auditSummary: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- v2.1 CR-006: External Agent Connector (MCP + OpenAPI) Governance ---
+
+export type AgentConnectorTokenStatus = "active" | "revoked" | string;
+export type AgentConnectorProtocol = "mcp" | "openapi" | string;
+
+export interface AgentConnectorTokenItem {
+  tokenId: string;
+  tokenPrefix: string;
+  name: string;
+  clientHint: string;
+  ownerOperator: string;
+  ownerDisplayName: string;
+  status: AgentConnectorTokenStatus;
+  readOnly: boolean;
+  allowDraftRequest: boolean;
+  allowedTools: string[];
+  allowedWarehouses: string[];
+  rateLimitPerMin: number;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt?: string | null;
+  revokedAt?: string | null;
+  revokedBy?: string | null;
+}
+
+export interface AgentConnectorTokensData {
+  isAdmin: boolean;
+  mcpEndpointPath: string;
+  openApiBasePath: string;
+  erpMode: string;
+  tokens: AgentConnectorTokenItem[];
+}
+
+export interface AgentConnectorTokenCreateRequest {
+  name: string;
+  clientHint?: string;
+  expiresInDays?: number;
+  readOnly?: boolean;
+  allowDraftRequest?: boolean;
+  allowedTools?: string[];
+  allowedWarehouses?: string[];
+}
+
+export interface AgentConnectorTokenIssueResult {
+  token: AgentConnectorTokenItem;
+  plainToken: string;
+  mcpEndpointPath: string;
+  openApiBasePath: string;
+  warning: string;
+}
+
+export interface AgentConnectorTokenRevokeResult {
+  revoked: boolean;
+  tokenId: string;
+  status: string;
+  revokedAt?: string | null;
+  revokedBy?: string | null;
+}
+
+export interface AgentConnectorAuditLog {
+  id: number | string;
+  auditId: string;
+  createdAt: string;
+  tokenId: string;
+  tokenName: string;
+  ownerOperator: string;
+  protocol: AgentConnectorProtocol;
+  method: string;
+  toolId: string;
+  clientName: string;
+  status: string;
+  httpStatus: number;
+  summary: string;
+  argumentsPreview?: Record<string, unknown>;
+  confirmationId?: string | null;
+  durationMs: number;
+}
+
+export interface AgentConnectorConfirmationItem {
+  confirmationId: string;
+  sessionId: string;
+  runId: string;
+  ownerOperator: string;
+  tokenId: string;
+  tokenName: string;
+  action: string;
+  docType: string;
+  targetDocId?: string | null;
+  draftRef: string;
+  draftVersion: number;
+  status:
+    | "pending"
+    | "executed"
+    | "cancelled"
+    | "expired"
+    | "failed"
+    | "pending_verification"
+    | string;
+  impactSummary: string;
+  diff: unknown[];
+  payloadSummary?: Record<string, unknown>;
+  resultDocId?: string | null;
+  readBackVerified: boolean;
+  expiresAt: string;
   createdAt: string;
   updatedAt: string;
 }

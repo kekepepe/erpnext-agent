@@ -79,7 +79,7 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
     try {
       const [opts, list] = await Promise.all([
         apiClient.getOrderOptions(orderType, actor),
-        apiClient.listOrders(orderType),
+        apiClient.listOrders(orderType, actor),
       ]);
       setPartners(opts.partners);
       setProducts(opts.products);
@@ -283,6 +283,9 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
         </div>
 
         <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="agent-workbench-hint">
+            提示：英文原单中英品名核对与采销草稿确认同样支持在「AI 对话中枢」内完成回读落草稿，正式审批与提交保留在原业务流程。
+          </div>
           <form onSubmit={handleGenerate} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="form-grid">
               <div className="field">

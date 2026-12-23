@@ -38,7 +38,10 @@ export const ComputerUsePanel: React.FC<ComputerUsePanelProps> = ({ initialTaskI
 
   const loadAll = useCallback(async () => {
     try {
-      const [pol, list] = await Promise.all([apiClient.getComputerUsePolicy(), apiClient.listComputerUseTasks()]);
+      const [pol, list] = await Promise.all([
+        apiClient.getComputerUsePolicy(actor),
+        apiClient.listComputerUseTasks(actor),
+      ]);
       setPolicy(pol);
       setHostsInput(pol.allowedHosts.join(", "));
       setTasks(list);
@@ -55,7 +58,7 @@ export const ComputerUsePanel: React.FC<ComputerUsePanelProps> = ({ initialTaskI
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载受控浏览器沙盒失败");
     }
-  }, [initialTaskId]);
+  }, [initialTaskId, actor]);
 
   useEffect(() => {
     void loadAll();
@@ -154,6 +157,10 @@ export const ComputerUsePanel: React.FC<ComputerUsePanelProps> = ({ initialTaskI
           <button type="button" className="btn" onClick={() => setShowPolicyEdit((v) => !v)}>
             {showPolicyEdit ? "收起白名单配置" : "管理允许域名白名单"}
           </button>
+        </div>
+
+        <div className="agent-workbench-hint" style={{ marginTop: 10, marginBottom: 0 }}>
+          v2.1 安全红线：受控浏览器仅用于已获准且缺失 API 的场景；权限拒绝后严禁借由浏览器换途径重试，且沙盒演示截图与操作过程绝不作为 ERP 写入或过账成功凭据。
         </div>
 
         <div className="tag-strip" style={{ marginTop: 10 }}>

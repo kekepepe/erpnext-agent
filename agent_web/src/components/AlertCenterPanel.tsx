@@ -199,6 +199,10 @@ export const AlertCenterPanel: React.FC<AlertCenterPanelProps> = ({ onNavigateTa
           </div>
         </div>
 
+        <div className="agent-workbench-hint" style={{ marginTop: 10, marginBottom: 0 }}>
+          v2.1 衔接说明：对话助手中的「读取预警」工具为严格只读（绝不自动触发写入式巡检、暂缓或关闭预警）；需要执行全量巡检、暂缓、人工结案或一键补发时请在此工作台操作。
+        </div>
+
         {/* KPI summary row */}
         <div
           data-agent-field="alert-kpi-row"

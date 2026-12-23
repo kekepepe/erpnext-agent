@@ -73,8 +73,8 @@ export const FulfillmentBackorderPanel: React.FC = () => {
   const refresh = useCallback(async () => {
     try {
       const [soList, boList] = await Promise.all([
-        apiClient.listOrders("sales_order"),
-        apiClient.listBackorders(true),
+        apiClient.listOrders("sales_order", actor),
+        apiClient.listBackorders(true, actor),
       ]);
       setSalesOrders(soList);
       setBackorders(boList);
@@ -82,9 +82,9 @@ export const FulfillmentBackorderPanel: React.FC = () => {
       if (targetId) {
         if (!selectedSoId) setSelectedSoId(targetId);
         const [shpList, pclList, afsList] = await Promise.all([
-          apiClient.listShipments(targetId),
-          apiClient.listOrderParcels(targetId),
-          apiClient.listAfterSales(targetId),
+          apiClient.listShipments(targetId, actor),
+          apiClient.listOrderParcels(targetId, actor),
+          apiClient.listAfterSales(targetId, actor),
         ]);
         setShipments(shpList);
         setParcels(pclList);
@@ -97,7 +97,7 @@ export const FulfillmentBackorderPanel: React.FC = () => {
     } catch {
       // ignore while booting
     }
-  }, [selectedSoId, afsProductId]);
+  }, [selectedSoId, afsProductId, actor]);
 
   useEffect(() => {
     void refresh();
@@ -130,7 +130,7 @@ export const FulfillmentBackorderPanel: React.FC = () => {
     e.preventDefault();
     if (!lookupNo.trim()) return;
     try {
-      const res = await apiClient.lookupTracking(lookupNo.trim());
+      const res = await apiClient.lookupTracking(lookupNo.trim(), actor);
       if (res.count === 0) {
         setLookupRes(`未找到快递单号「${res.query}」对应的销售单。`);
       } else {
@@ -250,6 +250,9 @@ export const FulfillmentBackorderPanel: React.FC = () => {
         </div>
 
         <div className="panel-body">
+          <div className="agent-workbench-hint">
+            v2.1 衔接说明：对话助手支持只读核对欠货、已发批次与快递反查；实际分批发货扣库、快递绑定与售后登记属于受控业务操作，须在此原业务入口办理。
+          </div>
           {/* Quick Reverse Tracking Lookup Bar */}
           <form onSubmit={handleReverseLookup} style={{ display: "flex", gap: 6, marginBottom: 12 }}>
             <input

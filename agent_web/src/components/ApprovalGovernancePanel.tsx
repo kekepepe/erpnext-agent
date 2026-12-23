@@ -15,12 +15,14 @@ interface ApprovalGovernancePanelProps {
   customers: CustomerOption[];
   products: ProductOption[];
   onPolicyChanged: () => Promise<void>;
+  onOpenAgentPermissions?: () => void;
 }
 
 export const ApprovalGovernancePanel: React.FC<ApprovalGovernancePanelProps> = ({
   customers,
   products,
   onPolicyChanged,
+  onOpenAgentPermissions,
 }) => {
   const { actor } = useSession();
   const [requireMgr, setRequireMgr] = useState(true);
@@ -33,9 +35,9 @@ export const ApprovalGovernancePanel: React.FC<ApprovalGovernancePanelProps> = (
 
   const loadAll = async () => {
     const [pol, al, lg] = await Promise.all([
-      apiClient.getApprovalPolicy(),
-      apiClient.listAliases(),
-      apiClient.listAuditLogs(),
+      apiClient.getApprovalPolicy(actor),
+      apiClient.listAliases(actor),
+      apiClient.listAuditLogs(actor),
     ]);
     setRequireMgr(pol.requireManagerApproval);
     setAliases(al);
@@ -45,7 +47,8 @@ export const ApprovalGovernancePanel: React.FC<ApprovalGovernancePanelProps> = (
 
   useEffect(() => {
     void loadAll();
-  }, [products]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products, actor]);
 
   const handleTogglePolicy = async (nextVal: boolean) => {
     setMsg(null);
@@ -79,12 +82,27 @@ export const ApprovalGovernancePanel: React.FC<ApprovalGovernancePanelProps> = (
   };
 
   const handleDeleteAlias = async (id: number) => {
-    await apiClient.deleteAlias(id);
+    await apiClient.deleteAlias(id, actor);
     await loadAll();
   };
 
   return (
     <div style={{ display: "grid", gap: 18, maxWidth: 1080 }}>
+      {onOpenAgentPermissions && (
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Agent 权限与自动化设置（v2.1 岗位工具与数据范围治理）</h2>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3 }}>
+                按岗位查看和配置 34 项受控工具、导出开关、脱敏模型传递、仓库范围、敏感字段屏蔽及变更审计记录。
+              </div>
+            </div>
+            <button type="button" className="btn primary" onClick={onOpenAgentPermissions}>
+              前往 Agent 权限与自动化设置 →
+            </button>
+          </div>
+        </section>
+      )}
       <section className="panel">
         <div className="panel-header">
           <h2>审批流策略开关（经理复核 ↔ 单人自确认）</h2>

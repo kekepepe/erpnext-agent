@@ -351,6 +351,9 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
       </div>
 
       <div className="panel-body">
+        <div className="agent-workbench-hint">
+          提示：在「AI 对话中枢」中可先做零写入试算与人工确认保存草稿，再回到此处执行完整行内编辑、经理复核与正式定稿。
+        </div>
         {activeResult.rejectReason && isDraft && (
           <div className="alert-box err" style={{ marginBottom: 12 }}>
             <strong>经理退回意见：</strong>

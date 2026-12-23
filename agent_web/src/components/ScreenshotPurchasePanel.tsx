@@ -44,8 +44,8 @@ export const ScreenshotPurchasePanel: React.FC = () => {
     try {
       const [opts, recs, todos] = await Promise.all([
         apiClient.getOrderOptions("purchase_order", actor),
-        apiClient.listScreenshotPurchases(),
-        apiClient.listWakeupTodos(true),
+        apiClient.listScreenshotPurchases(actor),
+        apiClient.listWakeupTodos(true, actor),
       ]);
       setProducts(opts.products);
       setRecords(recs);
@@ -185,6 +185,9 @@ export const ScreenshotPurchasePanel: React.FC = () => {
             </div>
           )}
 
+          <div className="agent-workbench-hint">
+            提示：采购截图的算术平账与平台单号防重校验也可直接在「AI 对话中枢」上传核对，核验无误并人工确认后方落盘草稿。
+          </div>
           <form onSubmit={handleIngest} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="field">
               <label>处理目标</label>

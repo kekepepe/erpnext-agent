@@ -28,13 +28,13 @@ export const WorkflowWorkshopPanel: React.FC<WorkflowWorkshopPanelProps> = ({
 
   const load = useCallback(async () => {
     try {
-      const data = await apiClient.getEvolutionOverview();
+      const data = await apiClient.getEvolutionOverview(actor);
       setOverview(data);
       setCfgDraft(data.config);
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载工作流工坊失败");
     }
-  }, []);
+  }, [actor]);
 
   useEffect(() => {
     void load();
@@ -188,6 +188,10 @@ export const WorkflowWorkshopPanel: React.FC<WorkflowWorkshopPanelProps> = ({
               {busy ? "复盘分析中..." : "立即执行一次周日复盘"}
             </button>
           </div>
+        </div>
+
+        <div className="agent-workbench-hint" style={{ marginTop: 10, marginBottom: 0 }}>
+          v2.1 衔接说明：老板批准转正的企业操作模板会自动提供给对话助手的「读取企业操作模板」工具用于推荐步骤；停用或回滚后立即失效，绝不扩大岗位权限、绝不跳过人工确认或覆盖本轮「仅查询」限制。
         </div>
 
         {notice && (
