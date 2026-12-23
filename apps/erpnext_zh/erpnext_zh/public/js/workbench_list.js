@@ -41,6 +41,8 @@
       if (previousRefresh) previousRefresh.call(this, list);
       if (Number(list.filter_area.filter_list.get_filter_value("is_return")) === 1 && list.can_create) {
         list.page.set_primary_action(T("从原单办理退货", "Return from Source"), () => settings.primary_action(), "add");
+      } else if (list.can_create && typeof list.set_primary_action === "function") {
+        list.set_primary_action();
       }
       window.hardware_workbench?.sync_list(list);
     };

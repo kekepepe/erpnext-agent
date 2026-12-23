@@ -46,17 +46,44 @@
     }
     return action();
   }
+  async function applyListFilters(list, item) {
+    const entries = Object.entries(item.filters || {});
+    const managedFields = new Set(
+      (state.context?.groups || [])
+        .flatMap(g => g.items)
+        .filter(i => i.doctype === item.doctype)
+        .flatMap(i => Object.keys(i.filters || {}))
+    );
+    if (list.filter_area) {
+      list.filter_area.trigger_refresh = false;
+      try {
+        for (const field of managedFields) {
+          const ctrl = list.page?.fields_dict?.[field];
+          if (ctrl) await ctrl.set_value("");
+          await list.filter_area.remove(field);
+        }
+        if (entries.length) {
+          await list.filter_area.set(entries.map(([field, value]) => [item.doctype, field, "=", value]));
+        }
+      } finally {
+        list.filter_area.trigger_refresh = true;
+      }
+    }
+    list.start = 0;
+    await list.refresh();
+    sync_list(list);
+  }
   function go(item) {
     return navigate(() => {
       state.selected = item.id;
       if (item.route) return window.location.assign(item.route);
-      if (item.report) return window.location.assign("/desk/query-report/" + encodeURIComponent(item.report));
+      if (item.report) return frappe.set_route("query-report", item.report);
       if (item.single) return frappe.set_route("Form", item.doctype, item.doctype);
-      if (Object.keys(item.filters || {}).length) {
-        const slug = frappe.router.slug(item.doctype);
-        return window.location.assign("/desk/" + slug + "/view/list?" + new URLSearchParams(item.filters));
+      const route = frappe.get_route();
+      if (route[0] === "List" && route[1] === item.doctype && window.cur_list?.doctype === item.doctype) {
+        return applyListFilters(window.cur_list, item);
       }
-      frappe.route_options = {};
+      frappe.route_options = Object.assign({}, item.filters || {});
       return frappe.set_route("List", item.doctype, "List");
     });
   }
