@@ -1,0 +1,279 @@
+"""Offline CR-008 invariants and document boundary tests."""
+
+import importlib.util
+import sys
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/hardware_erp"))
+from hardware_erp import hooks, inventory_control as inv, trade_fields
+
+
+class Record(dict):
+    __getattr__ = dict.get
+    __setattr__ = dict.__setitem__
+
+
+class Forbidden(PermissionError):
+    http_status_code = 403
+
+
+def reject(message, exc=ValueError):
+    raise exc(message)
+
+
+def reservation(qty=60, **extra):
+    return dict(voucher_type="Sales Order", voucher_no="SO-A", voucher_detail_no="LINE",
+                reserved_qty=qty, **extra)
+
+
+LINE = dict(against_sales_order="SO-A", so_detail="LINE")
+
+
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.site = MagicMock()
+        self.site.throw = reject
+        self.site.ValidationError = ValueError
+        self.site.PermissionError = Forbidden
+        self.site.session.user = "test"
+        self.site.local.response = {}
+        self.site.has_permission.return_value = True
+        self.site.get_roles.return_value = ["业务员"]
+        target = patch.object(inv, "frappe", self.site)
+        target.start()
+        self.addCleanup(target.stop)
+
+    def test_money(self):
+        self.assertEqual(inv.compute_tax_inclusive_amount("1.5", "1.23"), Decimal("1.85"))
+        self.assertEqual(inv.compute_tax_inclusive_amount(10, 113), Decimal("1130.00"))
+        self.assertIsNone(inv.compute_tax_inclusive_amount(5, None))
+        self.assertEqual(inv.tax_exclusive_from_inclusive(113), Decimal("100.0000"))
+        self.assertEqual(inv.tax_exclusive_from_inclusive(1), Decimal(".8850"))
+        self.assertEqual(inv.tax_inclusive_from_exclusive("0.50"), Decimal(".57"))
+        for invalid in ("NaN", "-1", "inf", "invalid"):
+            with self.assertRaises(ValueError):
+                inv.nonnegative(invalid, "含税单价")
+
+    def test_explicit_zero_and_valuation(self):
+        self.assertEqual(inv.resolve_rate(dict(custom_tax_inclusive_rate=0), 1), (0, "custom"))
+        self.assertEqual(inv.resolve_rate(dict(custom_tax_inclusive_rate=0, custom_tax_price_set=0), 100),
+                         (113, "cost_converted"))
+        self.assertEqual(inv.resolve_rate(dict(custom_trade_reference_cost=100)), (113, "cost_converted"))
+        self.assertEqual(inv.resolve_rate({}), (None, "unset"))
+
+    def test_impa_validation_and_duplicate(self):
+        with patch.dict(sys.modules, {"frappe": self.site}):
+            self.site.db.get_value.return_value = None
+            doc = Record(name="A", custom_impa_code="   AX/1.2_-   ")
+            trade_fields.validate_item_inventory_fields(doc)
+            self.assertEqual(doc.custom_impa_code, "AX/1.2_-")
+            self.assertEqual(self.site.db.get_value.call_args.args[1]["name"], ["!=", "A"])
+            self.site.db.get_value.return_value = "B"
+            with self.assertRaisesRegex(ValueError, "其他启用"):
+                trade_fields.validate_item_inventory_fields(doc)
+            doc.disabled = 1
+            trade_fields.validate_item_inventory_fields(doc)
+            doc.custom_impa_code = ""
+            trade_fields.validate_item_inventory_fields(doc)
+            doc.custom_tax_inclusive_rate = "NaN"
+            with self.assertRaises(ValueError):
+                trade_fields.validate_item_inventory_fields(doc)
+        for code in ("A B", "a" * 33, "商品", "a@b"):
+            with self.assertRaises(ValueError):
+                inv.normalize_impa(code)
+
+    def test_snapshot_and_hooks(self):
+        with patch.dict(sys.modules, {"frappe": self.site}):
+            self.site.get_cached_doc.return_value = Record(custom_impa_code="A-1")
+            row = Record(item_code="A")
+            row.set = row.__setitem__
+            trade_fields.populate_product_details(SimpleNamespace(items=[row], get_doc_before_save=lambda: None))
+            self.assertEqual(row.custom_impa_code, "A-1")
+        self.assertEqual(len(trade_fields.TRADE_DOCUMENTS), 7)
+        for dt in ("Delivery Note", "Stock Entry"):
+            for event in ("before_validate", "before_submit"):
+                values = hooks.doc_events[dt][event]
+                self.assertIn("hardware_erp.inventory_control.validate_outbound_stock_lock", values)
+                self.assertTrue(values[0].startswith("hardware_erp.approval."))
+
+    def test_edit_modes(self):
+        self.assertEqual(inv.resolve_inventory_edit_mode("Administrator", []), "director_direct")
+        for role in ("企业主管", "System Manager"):
+            self.assertEqual(inv.resolve_inventory_edit_mode("test", [role]), "director_direct")
+        for role in ("仓库负责人", "Stock Manager", "R1库存经办", "R1库存复核"):
+            self.assertEqual(inv.resolve_inventory_edit_mode("test", [role]), "warehouse_manager")
+        for role in ("业务员", "R1销售经办", "R1采购经办", "R1财务经办"):
+            self.assertEqual(inv.resolve_inventory_edit_mode("test", [role]), "readonly")
+        finance = ["财务与采购负责人", "System Manager", "Stock Manager"]
+        self.assertEqual(inv.resolve_inventory_edit_mode("test", finance), "readonly")
+        self.assertEqual(inv.resolve_inventory_edit_mode("test", finance + ["企业主管"]), "director_direct")
+
+    def test_403_before_changes(self):
+        self.site.get_doc.return_value.is_stock_item = True
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", [])), patch.object(inv, "_bins", return_value={}):
+            with self.assertRaisesRegex(Forbidden, "当前岗位无权") as denied:
+                inv.save_inventory_row(dict(warehouse="W", item_code="A", qty=10))
+            self.assertEqual(denied.exception.http_status_code, 403)
+            self.assertEqual(self.site.local.response["error_code"], "INVENTORY_EDIT_FORBIDDEN")
+            self.site.get_doc.return_value.save.assert_not_called()
+
+    def test_direct_adjustment_token_not_forgeable(self):
+        self.site.get_roles.return_value = ["企业主管"]
+        doc = Record(doctype="Stock Entry", purpose="Material Receipt", docstatus=0, company="C",
+                     flags=Record(inventory_direct=True))
+        self.assertFalse(inv.is_direct_adjustment(doc))
+        doc.flags.inventory_direct = inv._DIRECT
+        self.assertTrue(inv.is_direct_adjustment(doc))
+        for doc.company in inv.SYNTHETIC:
+            self.assertFalse(inv.is_direct_adjustment(doc))
+
+    def test_native_voucher_path(self):
+        item = Record(name="A", stock_uom="件")
+        for role, company, submit in [("企业主管", "C", True), ("仓库负责人", "C", False),
+                                      ("企业主管", inv.SYNTHETIC[1], False)]:
+            self.site.get_roles.return_value = [role]
+            doc = MagicMock(doctype="Stock Entry", docstatus=0)
+            doc.submit.side_effect = lambda: setattr(doc, "docstatus", 1)
+            self.site.get_doc.return_value = doc
+            result = inv._stock_voucher(item, company, "W", 10, 100, True)
+            doc.insert.assert_called_once()
+            self.assertEqual(doc.submit.called, submit)
+            self.assertEqual(result["docstatus"], int(submit))
+            self.assertEqual(self.site.get_doc.call_args.args[0]["items"][0]["basic_rate"], 100)
+
+    def test_setup_idempotent(self):
+        self.assertEqual(len(set(inv.COUNTING_UOMS)), 21)
+        self.assertTrue({"件", "对", "袋"}.issubset(inv.COUNTING_UOMS))
+        self.site.db.exists.side_effect = lambda dt, name: name != "件"
+        inv.ensure_counting_uoms()
+        self.assertEqual(self.site.get_doc.call_args.args[0]["must_be_whole_number"], 1)
+        self.site.db.get_value.side_effect = [None, None, Record(name="W"), Record(name="E")]
+        with patch.object(inv, "_insert_warehouse", side_effect=[Record(name="W"), Record(name="E")]) as create:
+            for _ in range(2):
+                self.assertEqual(inv.ensure_default_warehouses("C"), ["W", "E"])
+            self.assertEqual([c.args[0] for c in create.call_args_list], ["主仓库", "电商仓库"])
+
+    def test_so_dedup(self):
+        orders = [dict(**LINE, remaining_qty=100)]
+        drafts = [dict(**LINE, stock_qty=60)]
+        metrics = inv.compute_stock_control_metrics(100, [reservation()], drafts, sales_orders=orders)
+        self.assertEqual(metrics["reserved_stock_qty"], 60)
+        self.assertEqual(metrics["free_available_qty"], 40)
+        self.assertEqual(metrics["unsettled_out_breakdown"]["unreserved_so_qty"], 40)
+        drafts.append(dict(stock_qty=15))
+        metrics = inv.compute_stock_control_metrics(100, [reservation()], drafts, sales_orders=orders)
+        self.assertEqual(metrics["unsettled_out_breakdown"]["uncovered_draft_out_qty"], 15)
+        self.assertEqual(metrics["unsettled_out_qty"], 55)
+        self.assertEqual(metrics["free_available_qty"], 25)
+        self.assertEqual(metrics["projected_available_qty"], -15)
+
+    def test_split_drafts_partial_delivery_and_release(self):
+        drafts = [dict(**LINE, stock_qty=40), dict(**LINE, stock_qty=35)]
+        locks = [reservation(70, delivered_qty=10), reservation(50, status="Cancelled"), reservation(5, docstatus=0)]
+        m = inv.compute_stock_control_metrics(100, locks, drafts, sales_orders=[dict(**LINE, remaining_qty=90)])
+        self.assertEqual(m["reserved_stock_qty"], 60)
+        self.assertEqual(m["unsettled_out_breakdown"]["unreserved_so_qty"], 15)
+        self.assertEqual(m["free_available_qty"], 25)
+        self.assertEqual(inv.compute_stock_control_metrics(100, [reservation(status="Cancelled")])["free_available_qty"], 100)
+
+    def test_po_dedup(self):
+        m = inv.compute_stock_control_metrics(0, draft_in=[dict(purchase_order_item="PO1", stock_qty=8)],
+                                              purchase_orders=[dict(purchase_order_item="PO1", remaining_qty=20)])
+        self.assertEqual(m["unsettled_in_breakdown"], dict(draft_in_qty=8, pending_po_qty=12))
+        self.assertEqual(m["unsettled_in_qty"], 20)
+        self.assertEqual(m["free_available_qty"], 0)
+
+    def test_competing_issue_and_delivery(self):
+        events = inv._empty()
+        events.update(reservations=[reservation(7)], draft_out=[dict(stock_qty=2)])
+        summary = inv.compute_stock_control_metrics(10, **events)
+        with patch.object(inv, "_snapshot", return_value=(summary, events)) as snapshot:
+            for dt in ("Delivery Note", "Stock Entry"):
+                doc = SimpleNamespace(doctype=dt, name="X", company="C", get=lambda key: None,
+                                      items=[Record(item_code="A", warehouse="W", s_warehouse="W", qty=1)] * 2)
+                with self.assertRaisesRegex(ValueError, "SO-A.*锁仓 7.*待出库 2.*可用 1"):
+                    inv.validate_outbound_stock_lock(doc, "before_submit")
+                self.assertEqual(snapshot.call_args.kwargs["exclude"], (dt, "X"))
+            doc.doctype = "Delivery Note"
+            doc.items = [Record(**LINE, item_code="A", warehouse="W", qty=7)]
+            inv.validate_outbound_stock_lock(doc)
+            events["draft_out"].append(dict(**LINE, stock_qty=7))
+            with self.assertRaises(ValueError):
+                inv.validate_outbound_stock_lock(doc)
+            with self.assertRaises(ValueError):
+                inv.validate_reservation(Record(voucher_type="Sales Order", warehouse="W", item_code="A", reserved_qty=2))
+
+    def test_manual_reserve_bounded_and_native_cancel_scoped(self):
+        doc = SimpleNamespace(name="SO-B", docstatus=1, status="To Deliver", company="C")
+        native = MagicMock()
+        lines = [dict(so_detail="L", reserve_stock=1, unreserved_qty=5, warehouse="W", item_code="A",
+                      free_available_qty=3)]
+        module = "erpnext.stock.doctype.stock_reservation_entry.stock_reservation_entry"
+        with patch.dict(sys.modules, {module: native}), patch.object(inv, "_order_lines", return_value=lines):
+            self.site.get_single_value.return_value = 1
+            inv._reserve(doc, None)
+            details = native.create_stock_reservation_entries_for_so_items.call_args.kwargs["items_details"]
+            self.assertEqual(details[0]["qty_to_reserve"], 3)
+            lines[0]["free_available_qty"] = 10
+            inv._reserve(doc, [dict(sales_order_item="L", qty=5)])
+            details = native.create_stock_reservation_entries_for_so_items.call_args.kwargs["items_details"]
+            self.assertEqual(details[0]["qty_to_reserve"], 5)
+            sre = MagicMock()
+            self.site.get_doc.side_effect = [doc, sre]
+            with patch.object(inv, "_records", return_value=[Record(name="SRE1", warehouse="W")]) as read:
+                inv.manage_sales_order_reservation("SO-B", "cancel", sre_name="SRE1")
+                self.assertEqual(read.call_args.args[2]["voucher_no"], "SO-B")
+                sre.cancel.assert_called_once()
+
+    def test_auto_reservation_cannot_consume_draft_or_change_synthetic_defaults(self):
+        doc = SimpleNamespace(company=inv.SYNTHETIC[0], flags=Record(), is_new=lambda: True,
+                              get=lambda key: 0, items=[Record(item_code="A", warehouse="W", reserve_stock=1,
+                                                              stock_qty=9)])
+        inv.auto_reserve_sales_order_hook(doc, "before_validate")
+        doc.reserve_stock = 1
+        inv.auto_reserve_sales_order_hook(doc, "before_save")
+        self.assertEqual(doc.reserve_stock, 0)
+        doc.get = lambda key: 1
+        events = inv._empty()
+        events["draft_out"].append(dict(stock_qty=2))
+        with patch.object(inv, "_snapshot", return_value=(inv.compute_stock_control_metrics(10, **events), events)):
+            with self.assertRaisesRegex(ValueError, "可用 8"):
+                inv.auto_reserve_sales_order_hook(doc, "before_submit")
+
+    def test_price_change_requires_permission_and_blank_clear_is_explicit(self):
+        item = Record(name="A", stock_uom="件")
+        current = {("A", "零售价"): Record(name="P", price_list_rate=12)}
+        with patch.object(inv, "_price_lists", return_value={"零售价"}), patch.object(
+                inv, "report_tiers", return_value=[dict(name="零售价")]), patch.object(
+                inv, "_prices", return_value=current):
+            self.site.has_permission.return_value = False
+            inv._save_prices(item, {"零售价": "12"}, False, "CNY")
+            inv._save_prices(item, {"零售价": ""}, False, "CNY")
+            with self.assertRaises(Forbidden):
+                inv._save_prices(item, {"零售价": 0}, False, "CNY")
+            with self.assertRaises(Forbidden):
+                inv._save_prices(item, {"零售价": ""}, True, "CNY")
+            self.site.delete_doc.assert_not_called()
+            self.site.has_permission.return_value = True
+            inv._save_prices(item, {"零售价": ""}, True, "CNY")
+            self.site.delete_doc.assert_called_once_with("Item Price", "P")
+
+    def test_header_order_and_dynamic_prices(self):
+        base = ROOT / "apps/erpnext_zh/erpnext_zh"
+        self.site.get_app_path.return_value = str(base / "price_tiers.json")
+        tiers = inv.report_tiers({"预设售价8", "预设售价6档"})
+        path = base / "hardware_workbench/report/product_inventory/product_inventory.py"
+        spec = importlib.util.spec_from_file_location("inventory_report", path)
+        report = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"frappe": self.site, "frappe.desk.query_report": MagicMock(),
+                                      "frappe.utils": MagicMock()}):
+            spec.loader.exec_module(report)
+        labels = [c["label"] for c in report.columns(tiers, "CNY")]
+        self.assertEqual(labels, "仓库 IMPA码 商品名称 简名 英文名称 规格 型号 品牌 数量 单位 含税单价 金额 锁仓数量 已出库未核算 已入库未核算 可用数量 零售价".split()
+                         + [f"预设售价{i}" for i in (1, 2, 3, 4, 5, 6, 8)])
+        self.assertIn('"strings_to_formulas": False', path.read_text())

@@ -112,6 +112,12 @@
     "label_en": "Inventory",
     "items": [
       {
+        "id": "hardware-inventory",
+        "label": "商品库存",
+        "label_en": "Product Inventory",
+        "page": "hardware-inventory"
+      },
+      {
         "id": "product-inventory",
         "label": "库存状况表－商品库存",
         "label_en": "Product Inventory Report",

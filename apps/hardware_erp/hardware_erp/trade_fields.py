@@ -5,6 +5,7 @@ TRADE_DOCUMENTS = (
     "Sales Order", "Delivery Note", "Sales Invoice",
 )
 
+IMPA = ("custom_impa_code", "IMPA码")
 PRODUCT_DETAILS = (
     ("custom_trade_short_name", "简称"),
     ("custom_trade_specification", "规格"),
@@ -22,8 +23,8 @@ def install():
     def field(name, label, after, fieldtype="Data", **options):
         return dict(fieldname=name, label=label, insert_after=after, fieldtype=fieldtype, **options)
 
-    item_fields = []
-    line_fields = []
+    item_fields = [field(*IMPA, "item_code", in_standard_filter=1, search_index=1)]
+    line_fields = [field(*IMPA, "item_code", read_only=1)]
     after = "item_name"
     for name, label in PRODUCT_DETAILS:
         item_fields.append(field(name, label, after))
@@ -34,6 +35,11 @@ def install():
         field(PRODUCT_REQUIREMENT, "英文商品要求", after, "Small Text"),
         field("custom_trade_reference_cost", "参考成本价（本位币）", "standard_rate", "Currency", non_negative=1),
         field("custom_trade_minimum_sale", "最低售价参考（本位币）", "custom_trade_reference_cost", "Currency", non_negative=1),
+        field("custom_tax_rate", "默认增值税率(%)", "custom_trade_minimum_sale", "Percent", default="13"),
+        field("custom_tax_inclusive_rate", "含税单价", "custom_tax_rate", "Currency",
+              non_negative=1, description="默认13%增值税含税单价"),
+        # Currency columns coerce NULL to 0. Preserve explicitly maintained zero prices.
+        field("custom_tax_price_set", "已维护含税单价", "custom_tax_inclusive_rate", "Check", hidden=1),
         field(PRICE_INPUT, "档位价格", "pricing_tab", "HTML", no_copy=1),
     ])
     line_fields.extend([
@@ -73,7 +79,7 @@ def after_install():
 def populate_product_details(doc, method=None):
     import frappe
 
-    fields = [name for name, _ in PRODUCT_DETAILS]
+    fields = [IMPA[0], *(name for name, _ in PRODUCT_DETAILS)]
     old_doc = doc.get_doc_before_save()
     old_items = {row.name: row for row in old_doc.items} if old_doc else {}
     products = {}
@@ -150,3 +156,23 @@ def create_initial_prices(doc, method=None):
             "uom": doc.stock_uom,
             "price_list_rate": float(amount),
         }).insert()
+
+
+def validate_item_inventory_fields(doc, method=None):
+    import frappe
+    from .inventory_control import nonnegative, normalize_impa
+
+    try:
+        code = normalize_impa(doc.get("custom_impa_code"))
+        rate = doc.get("custom_tax_inclusive_rate")
+        if rate not in (None, ""):
+            nonnegative(rate, "含税单价")
+    except ValueError as exc:
+        frappe.throw(str(exc), frappe.ValidationError)
+    doc.custom_impa_code = code
+    if code and not doc.get("disabled"):
+        other = frappe.db.get_value("Item", {
+            "custom_impa_code": code, "disabled": 0, "name": ["!=", doc.name or ""],
+        }, "name", for_update=True)
+        if other:
+            frappe.throw("IMPA码已被其他启用商品使用，请核对后重新填写。", frappe.ValidationError)

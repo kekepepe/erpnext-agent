@@ -142,7 +142,13 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
         return self._session_query("search_documents", "documents", filters)
 
     def get_stock(self, *, operator, role, **filters):
-        return self._session_query("get_stock", "stock", filters)
+        result = self._session_query("get_stock", "stock", filters)
+        for row in result["rows"]:
+            # Older sites do not distinguish reservations from ordinary order demand.
+            for field in ("impaCode", "shortName", "taxInclusiveRate", "amount", "reservedStockQty",
+                          "unsettledOutQty", "unsettledInQty", "freeAvailableQty"):
+                row.setdefault(field, None)
+        return result
 
     def get_backorders(self, *, operator, role, **filters):
         return self._session_query("get_backorders", "backorders", filters)

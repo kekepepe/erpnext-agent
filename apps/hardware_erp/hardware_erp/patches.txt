@@ -7,3 +7,4 @@ hardware_erp.patches.configure_business_api
 hardware_erp.patches.configure_view_presets
 hardware_erp.patches.configure_statement_invoice
 hardware_erp.patches.update_statement_invoice_po_patterns
+hardware_erp.patches.configure_inventory_control

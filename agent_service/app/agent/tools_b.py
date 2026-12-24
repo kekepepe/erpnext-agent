@@ -12,6 +12,9 @@ from .permissions import require_tool
 from .sessions import forbidden, invalid, now_iso, uid
 
 LABELS = {
+    "impaCode": "IMPA码", "shortName": "简名", "taxInclusiveRate": "含税单价",
+    "reservedStockQty": "锁仓数量", "unsettledOutQty": "已出库未核算",
+    "unsettledInQty": "已入库未核算", "freeAvailableQty": "可用数量",
     "baseNetTotal": "本位币未税净额", "docstatus": "单据状态码", "isReturn": "是否退货", "partnerName": "往来单位名称", "partnerGroup": "往来单位组",
     "itemGroup": "商品组", "paidAmount": "付款额", "amount": "金额", "outstanding": "未结金额", "invoiced": "已开票金额",
     "balanceQty": "结存数量", "inQty": "入库数量", "outQty": "出库数量", "receivedQty": "已收数量", "pendingQty": "待处理数量",
@@ -32,12 +35,13 @@ LABELS = {
     "minStockQty": "安全库存", "threshold": "预警阈值", "expectedReshipDate": "预计补发日",
     "before": "原值", "after": "新值", "count": "行数", "companyId": "公司",
 }
-NUMERIC = {k for k in LABELS if k.endswith("Qty")} | {"quantity", "grandTotal", "baseNetTotal", "count", "amount", "paidAmount", "invoiced", "outstanding"}
+NUMERIC = {k for k in LABELS if k.endswith("Qty")} | {"taxInclusiveRate", "quantity", "grandTotal", "baseNetTotal", "count", "amount", "paidAmount", "invoiced", "outstanding"}
 SOURCES = {"synthetic": "演练数据", "erpnext": "ERPNext", "assistant_ledger": "助手台账", "merged": "合并核对"}
 KINDS = {"query_erp_report": ("analytics", "受控业务报表"), "get_backorders": ("backorders", "欠货明细"), "get_stock": ("stock", "分仓库存"),
          "get_shipments": ("shipments", "发货批次"), "search_documents": ("documents", "授权单据"),
          "list_alerts": ("alerts", "已有预警"), "lookup_tracking": ("tracking", "物流关联")}
-STOCK = {"actualQty", "reservedQty", "actualAvailableQty", "inTransitQty", "projectedAvailableQty",
+STOCK = {"reservedStockQty", "unsettledOutQty", "unsettledInQty", "freeAvailableQty",
+         "actualQty", "reservedQty", "actualAvailableQty", "inTransitQty", "projectedAvailableQty",
          "availableQty", "fulfillableQty", "shortageQty"}
 OPS = {"gt": gt, "gte": ge, "lt": lt, "lte": le, "eq": eq, "ne": ne}
 
@@ -46,8 +50,8 @@ def hidden_columns(blocked):
     from .tools_a import PRIVATE
 
     denied = set(blocked) | PRIVATE | {"valuation_rate", "incoming_rate", "purchase_rate", "mobile_no", "email_id"}
-    if set(blocked) & {"salesPrice", "purchasePrice", "rate", "amount", "unitPrice", "grandTotal", "baseNetTotal"}:
-        denied.update({"grandTotal", "baseNetTotal", "amount", "outstanding", "invoiced", "paidAmount"})
+    if set(blocked) & {"taxInclusiveRate", "salesPrice", "purchasePrice", "rate", "amount", "unitPrice", "grandTotal", "baseNetTotal"}:
+        denied.update({"taxInclusiveRate", "grandTotal", "baseNetTotal", "amount", "outstanding", "invoiced", "paidAmount"})
     if set(blocked) & {"customerId", "partnerId", "supplierId"}:
         denied.update({"customerId", "partnerId", "supplierId", "partnerName"})
     if denied & {"stockQty", "actualQty", "balanceQty"}:
@@ -58,6 +62,7 @@ def hidden_columns(blocked):
         denied.update({"sku", "productId"})
     if denied & (STOCK | {"stockQty"}):
         denied.update(STOCK)
+        denied.add("amount")
     if denied & {"quantity", "demandQty", "deliveredQty", "backorderQty"}:
         denied.update({"quantity", "demandQty", "deliveredQty", "backorderQty", "fulfillableQty", "shortageQty"})
     if denied & {"salesOrderId", "sourceOrderIds", "docId"}:

@@ -1234,3 +1234,53 @@ test('CR-007 · 静态契约：全站列表固定列宽与省略号截断 + 前�
   assert.ok(copilotSrc.includes('data-copilot="main"'), 'copilot_embed.js must retain unified Command Center button');
   assert.equal(copilotSrc.includes('data-copilot="drawer"'), false, 'copilot_embed.js must remove floating drawer button');
 });
+
+test('CR-008 · 静态与标签契约：zhLabels 库存锁仓纯中文字段映射、可编辑台账表头顺序、零悬浮球残留', async () => {
+  const { FIELD_ZH, formatFieldLabel, formatResultMetricLabel } = await loadZhLabels();
+  const expectedFields = {
+    impaCode: 'IMPA码',
+    shortName: '简名',
+    taxInclusiveRate: '含税单价',
+    reservedStockQty: '锁仓数量',
+    unsettledOutQty: '已出库未核算',
+    unsettledInQty: '已入库未核算',
+    freeAvailableQty: '可用数量',
+  };
+  for (const [key, expectedZh] of Object.entries(expectedFields)) {
+    assert.equal(FIELD_ZH[key], expectedZh, `FIELD_ZH.${key} must equal ${expectedZh}`);
+    assert.equal(formatFieldLabel(key), expectedZh, `formatFieldLabel(${key}) must equal ${expectedZh}`);
+    assert.equal(formatResultMetricLabel(key), expectedZh, `formatResultMetricLabel(${key}) must equal ${expectedZh}`);
+  }
+
+  const invSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js'),
+    'utf8',
+  );
+  const tradeSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/public/js/trade_forms.js'),
+    'utf8',
+  );
+  const wbCssSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/public/css/workbench.css'),
+    'utf8',
+  );
+  const v2CssSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/public/css/erp_v2_theme.css'),
+    'utf8',
+  );
+
+  // Zero CR-007 forbidden floating drawer / orb regressions in new & touched CR-008 files
+  for (const [name, src] of [
+    ['hardware_inventory.js', invSrc],
+    ['trade_forms.js', tradeSrc],
+    ['workbench.css', wbCssSrc],
+    ['erp_v2_theme.css', v2CssSrc],
+  ]) {
+    for (const forbidden of ['hw-copilot-drawer', 'hw-copilot-orb', 'FloatingDrawerView', 'FloatingOrb', '悬浮对话抽屉']) {
+      assert.equal(src.includes(forbidden), false, `${name} must not reintroduce forbidden token: ${forbidden}`);
+    }
+  }
+
+  assert.ok(wbCssSrc.includes('.hw-inv-table') && wbCssSrc.includes('table-layout: fixed;'), 'workbench.css must style .hw-inv-table with table-layout: fixed');
+  assert.ok(v2CssSrc.includes('.hw-inv-table') && v2CssSrc.includes('.hw-so-reserve-panel'), 'erp_v2_theme.css must theme .hw-inv-table and .hw-so-reserve-panel');
+});

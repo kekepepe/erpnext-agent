@@ -456,3 +456,23 @@ def test_sandbox_hard_deadline():
     with pytest.raises(ValueError, match="3 秒"):
         analyze("while True: pass", {"fixture": []})
     assert time.monotonic() - start < 3.5
+
+
+def test_inventory_control_stock_contract(client, monkeypatch):
+    from agent_service.app.agent.tools_b import LABELS, NUMERIC, STOCK, hidden_columns
+
+    controls = {"reservedStockQty", "unsettledOutQty", "unsettledInQty", "freeAvailableQty"}
+    assert controls <= STOCK and controls | {"taxInclusiveRate", "amount"} <= NUMERIC
+    assert LABELS["shortName"] == "简名" and LABELS["impaCode"] == "IMPA码"
+    assert controls | {"amount"} <= hidden_columns({"actualQty"})
+    assert {"taxInclusiveRate", "amount"} <= hidden_columns({"salesPrice"})
+    rows = client.app.state.erp.get_stock(operator="sales", role="sales_clerk")["rows"]
+    for row in rows:
+        assert row["impaCode"] and row["shortName"]
+        assert Decimal(row["freeAvailableQty"]) == max(0, Decimal(row["actualQty"]) - Decimal(row["reservedStockQty"]))
+        assert Decimal(row["amount"]) == Decimal(row["actualQty"]) * Decimal(row["taxInclusiveRate"])
+    live = ErpNextBusinessApiAdapter("http://erp.invalid", "", "")
+    monkeypatch.setattr(live, "_session_query", lambda *args: {"rows": [dict(rows[0]), {"sku": "old"}]})
+    current, older = live.get_stock(operator="sales", role="sales_clerk")["rows"]
+    assert current == rows[0]
+    assert all(older[key] is None for key in controls)

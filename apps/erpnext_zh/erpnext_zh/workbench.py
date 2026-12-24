@@ -30,6 +30,10 @@ def allowed_catalog():
             if item.get("route") == "/statement-invoice":
                 if not ALLOWED_ROLES.intersection(roles):
                     continue
+            elif "page" in item:
+                if not (frappe.has_permission("Item", "read") and frappe.has_permission("Warehouse", "read")):
+                    continue
+                item["can_export"] = bool(frappe.has_permission("Stock Ledger Entry", "export"))
             elif "report" in item:
                 report = frappe.get_doc("Report", item["report"])
                 if report.disabled or not report.is_permitted():

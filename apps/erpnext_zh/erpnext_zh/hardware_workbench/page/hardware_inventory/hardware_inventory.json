@@ -1,0 +1,52 @@
+{
+  "doctype": "Page",
+  "name": "hardware-inventory",
+  "page_name": "hardware-inventory",
+  "module": "Hardware Workbench",
+  "standard": "Yes",
+  "title": "商品库存",
+  "roles": [
+    {
+      "role": "Desk User"
+    },
+    {
+      "role": "System Manager"
+    },
+    {
+      "role": "Stock Manager"
+    },
+    {
+      "role": "Stock User"
+    },
+    {
+      "role": "Sales User"
+    },
+    {
+      "role": "Sales Manager"
+    },
+    {
+      "role": "Purchase User"
+    },
+    {
+      "role": "Purchase Manager"
+    },
+    {
+      "role": "Accounts Manager"
+    },
+    {
+      "role": "R1库存经办"
+    },
+    {
+      "role": "R1库存复核"
+    },
+    {
+      "role": "R1销售经办"
+    },
+    {
+      "role": "R1采购经办"
+    },
+    {
+      "role": "R1业务负责人"
+    }
+  ]
+}

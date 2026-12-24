@@ -25,7 +25,7 @@ doc_events = {
 
 
 after_install = [
-    "hardware_erp.trade_fields.after_install",
+    "hardware_erp.inventory_control.ensure_all_baseline",
     "hardware_erp.data_import.configure",
     "hardware_erp.business_api_setup.configure",
     "hardware_erp.patches.configure_statement_invoice.execute",
@@ -49,3 +49,18 @@ doc_events["Data Import"] = {"before_validate": "hardware_erp.data_import.keep_d
 scheduler_events = {"daily": ["hardware_erp.statement_invoice.service.expire_batches"]}
 
 after_request = ["hardware_erp.statement_invoice.service.normalize_csrf_response"]
+
+
+def _append_event(doctype, event, function):
+    events = doc_events.setdefault(doctype, {})
+    previous = events.get(event, [])
+    events[event] = (previous if isinstance(previous, list) else [previous]) + [function]
+
+
+_append_event("Item", "before_validate", "hardware_erp.trade_fields.validate_item_inventory_fields")
+for _doctype in ("Delivery Note", "Stock Entry"):
+    for _event in ("before_validate", "before_submit"):
+        _append_event(_doctype, _event, "hardware_erp.inventory_control.validate_outbound_stock_lock")
+for _event in ("before_validate", "before_save", "before_submit"):
+    _append_event("Sales Order", _event, "hardware_erp.inventory_control.auto_reserve_sales_order_hook")
+_append_event("Stock Reservation Entry", "before_submit", "hardware_erp.inventory_control.validate_reservation")

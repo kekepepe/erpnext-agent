@@ -121,8 +121,8 @@
           row.append(title);
           const buttons = document.createElement("div");
           buttons.className = "hw-data-buttons";
-          button(buttons, item.route ? T("打开工具", "Open Tool") : item.report ? T("打开报表", "Open Report") : T("打开列表", "Open List"), () => hardware_workbench.go(item));
-          if (item.report) {
+          button(buttons, item.route ? T("打开工具", "Open Tool") : item.page ? T("打开工作台", "Open Workbench") : item.report ? T("打开报表", "Open Report") : T("打开列表", "Open List"), () => hardware_workbench.go(item));
+          if (item.report || item.page) {
             if (item.can_export || item.can_print) {
               const note = document.createElement("span");
               note.className = "text-muted";
@@ -132,7 +132,7 @@
               ].filter(Boolean).join(" · ");
               buttons.append(note);
             }
-          } else {
+          } else if (item.doctype) {
             if (item.can_import) {
               button(buttons, T("导入文件", "Import File"), () => openImport(item.doctype));
               button(buttons, T("下载模板", "Download Template"), () => openExporter(item.doctype, [], true));

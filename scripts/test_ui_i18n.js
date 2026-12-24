@@ -54,19 +54,40 @@ test('Desk workbench JS T(zh, en) pairs: zero English in zh and zero Chinese in 
     'apps/erpnext_zh/erpnext_zh/public/js/workbench.js',
     'apps/erpnext_zh/erpnext_zh/public/js/workbench_data_tools.js',
     'apps/erpnext_zh/erpnext_zh/public/js/workbench_list.js',
+    'apps/erpnext_zh/erpnext_zh/public/js/trade_forms.js',
+    'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js',
   ];
   const pairRe = /\bT\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)/g;
   let total = 0;
   for (const rel of files) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    let fileCount = 0;
     for (const match of src.matchAll(pairRe)) {
       total += 1;
+      fileCount += 1;
       const [, zh, en] = match;
       assert.equal(HAS_ASCII_ENGLISH.test(zh), false, `${rel} zh string has English: ${zh}`);
       assert.equal(HAS_CHINESE.test(en), false, `${rel} en string has Chinese: ${en}`);
     }
+    assert.ok(fileCount > 0, `${rel} must contain T(zh, en) pairs`);
   }
-  assert.ok(total >= 25, `Expected at least 25 T(zh, en) pairs, found ${total}`);
+  assert.ok(total >= 80, `Expected at least 80 T(zh, en) pairs, found ${total}`);
+});
+
+test('CR-008: workbench_catalog.json places hardware-inventory first under stock and preserves Product Inventory report', () => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/workbench_catalog.json'), 'utf8')
+  );
+  const stockGroup = catalog.find(group => group.id === 'stock');
+  assert.ok(stockGroup, 'stock group must exist in workbench_catalog.json');
+  assert.equal(stockGroup.items[0].id, 'hardware-inventory');
+  assert.equal(stockGroup.items[0].label, '商品库存');
+  assert.equal(stockGroup.items[0].label_en, 'Product Inventory');
+  assert.equal(stockGroup.items[0].page, 'hardware-inventory');
+  assert.ok(
+    stockGroup.items.some(item => item.id === 'product-inventory' && item.report === 'Product Inventory'),
+    'product-inventory report entry must remain preserved',
+  );
 });
 
 test('W6 HTML templates use dynamic html lang and default zh text has zero English', () => {

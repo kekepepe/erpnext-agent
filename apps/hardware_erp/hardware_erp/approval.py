@@ -27,6 +27,10 @@ def deny(message):
 
 
 def context(doc):
+    if doc.doctype == "Stock Entry" and doc.company not in (P0_COMPANY, "R1合成发布验证公司"):
+        from .inventory_control import is_direct_adjustment
+        if is_direct_adjustment(doc):
+            return None
     old = doc.get_doc_before_save()
     # Changing a protected document's company cannot escape to the P0 namespace.
     if doc.company == P0_COMPANY and (old is None or old.company == P0_COMPANY):

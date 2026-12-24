@@ -255,7 +255,7 @@ class CrossBusinessReadTests(unittest.TestCase):
             return self.tables.get(dt, [])[limit_start:limit_start + limit_page_length]
 
         fake = types.SimpleNamespace(
-            session=types.SimpleNamespace(user=self.user),
+            session=types.SimpleNamespace(user=self.user), whitelist=lambda **kw: lambda fn: fn,
             db=types.SimpleNamespace(get_value=lambda *a: "System User"),
             get_request_header=lambda name: route if name == "X-Business-API-Route" else "",
             request=types.SimpleNamespace(method="GET", args=args), has_permission=lambda *a, **kw: self.allowed,
@@ -304,6 +304,26 @@ class CrossBusinessReadTests(unittest.TestCase):
         for col in ("reservedQty", "inTransitQty", "actualAvailableQty", "projectedAvailableQty"):
             self.assertIsNone(rows[1][col])
         self.assertEqual(self.query("stock", warehouses="W2")[1]["data"]["rows"], [])
+
+    def test_stock_control_keeps_old_availability_and_adds_new_metrics(self):
+        from hardware_erp import inventory_control as control
+
+        self.tables["Warehouse"] = [dict(name="W1", company="C1")]
+        self.tables["Bin"] = [dict(item_code="SKU", warehouse="W1", actual_qty=10, reserved_qty=9, ordered_qty=20)]
+        self.tables["Item"] = [dict(name="SKU", custom_impa_code="T-1", custom_trade_short_name="测试",
+                                    custom_tax_inclusive_rate="113")]
+        events = control._empty()
+        events["reservations"] = [dict(reserved_qty=7)]
+        events["draft_out"] = [dict(stock_qty=2)]
+        events["draft_in"] = [dict(stock_qty=8)]
+        with patch.object(control, "_collect", return_value={("W1", "SKU"): events}):
+            row, = self.query("stock")[1]["data"]["rows"]
+        self.assertEqual((row["actualAvailableQty"], row["projectedAvailableQty"]), ("1", "21"))
+        self.assertEqual((row["impaCode"], row["shortName"], row["taxInclusiveRate"], row["amount"]),
+                         ("T-1", "测试", "113", "1130"))
+        self.assertEqual((row["reservedStockQty"], row["unsettledOutQty"], row["unsettledInQty"],
+                          row["freeAvailableQty"]), ("7", "2", "8", "1"))
+        self.assertNotIn("valuation_rate", row)
 
     def test_submitted_lines_only_and_warehouse_filter(self):
         header = dict(name="SO-1", company="C1", customer="C-A", docstatus=1, transaction_date="2026-12-20",
@@ -390,7 +410,10 @@ class TradeDraftTests(unittest.TestCase):
             if dt == "Warehouse":
                 return [{"name": "W", "company": "C"}, {"name": "W2", "company": "C"}]
             return [{"name": "C"}, {"name": "C2"}] if dt == "Company" else [{"name": dt}]
-        with patch.object(api, "_read_pages", rows):
+        from hardware_erp import inventory_control as control
+        with patch.object(api, "_read_pages", rows), patch.object(control, "_collect", return_value={
+            ("W", "Item"): control._empty(),
+        }):
             for kind, party in (("sales_order", "Customer"), ("purchase_order", "Supplier")):
                 self.body["orderType"] = kind
                 status, result = self.dispatch("GET", "order-options")

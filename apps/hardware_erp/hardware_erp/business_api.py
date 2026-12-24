@@ -646,6 +646,8 @@ def _analytics_query(operator, args):
             if dt == "Bin" and header.get("warehouse") not in warehouses:
                 continue
             rows.append(_analytics_project(header, fields))
+        if dt in ("Item", "Bin"):
+            _add_inventory_fields(rows, warehouses, companies)
     complete = len(rows if report else headers) <= limit
     coverage = f"{report or dt} · docstatus={basis} · 授权范围 {min(len(rows), limit)} 行"
     if report and report.endswith(" Analytics"):
@@ -663,6 +665,63 @@ def _analytics_query(operator, args):
     return {"source": "erpnext", "asOf": datetime.now(timezone.utc).isoformat(), "mode": mode,
             "doctype": dt, "reportName": report or "", "docstatusBasis": basis,
             "complete": complete, "coverage": coverage, "rows": rows[:limit]}
+
+
+_CONTROL_FIELDS = {
+    "reserved_stock_qty": "reservedStockQty", "unsettled_out_qty": "unsettledOutQty",
+    "unsettled_in_qty": "unsettledInQty", "free_available_qty": "freeAvailableQty", "amount": "amount",
+}
+
+
+def _add_inventory_fields(rows, warehouses=None, companies=None):
+    """Extend authorized Bin rows or aggregate product options over visible warehouses only."""
+    import frappe
+    from hardware_erp.inventory_control import _collect, _row, resolve_rate
+
+    if not rows:
+        return
+    codes = {r.get("sku") or r.get("id") for r in rows}
+    codes.discard(None)
+    for r in rows:
+        r.update(dict.fromkeys(("impaCode", "shortName", "taxInclusiveRate", *_CONTROL_FIELDS.values())))
+    if not codes or not frappe.has_permission("Item", "read"):
+        return
+    fields = ["name", "custom_impa_code", "custom_trade_short_name", "custom_tax_inclusive_rate",
+              "custom_tax_price_set", "custom_trade_reference_cost"]
+    items = {r["name"]: r for r in _read_pages("Item", {"name": ["in", sorted(codes)]}, fields)
+             if r.get("name") in codes}
+    if not items:
+        return
+    visible = set()
+    if frappe.has_permission("Bin", "read") and frappe.has_permission("Warehouse", "read"):
+        scope = {"company": ["in", sorted(companies)]} if companies is not None else {}
+        visible = {w["name"] for w in _read_pages("Warehouse", scope, ["name", "company"])
+                   if (companies is None or w.get("company") in companies)
+                   and (warehouses is None or w["name"] in warehouses)}
+    bins = {}
+    events = {}
+    if visible:
+        filters = {"item_code": ["in", list(items)], "warehouse": ["in", sorted(visible)]}
+        bins = {(b.get("warehouse"), b.get("item_code")): b for b in _read_pages(
+            "Bin", filters, ["warehouse", "item_code", "actual_qty", "valuation_rate"])}
+        events = _collect(visible, items)
+    for r in rows:
+        code = r.get("sku") or r.get("id")
+        item = items.get(code)
+        if not item:
+            continue
+        r.update(impaCode=item.get("custom_impa_code") or "", shortName=item.get("custom_trade_short_name") or "")
+        rate, _ = resolve_rate(item)
+        selected = visible & {r["warehouse"]} if r.get("warehouse") else visible
+        controls = [_row(item, wh, bins.get((wh, code), {}), events[wh, code]) for wh in selected]
+        rates = {c["tax_inclusive_rate"] for c in controls if c["tax_inclusive_rate"] is not None}
+        if rates:
+            rate = next(iter(rates)) if len(rates) == 1 else None
+        r["taxInclusiveRate"] = format_quantity(rate) if rate is not None else None
+        for source, target in _CONTROL_FIELDS.items():
+            values = [c[source] for c in controls if source != "amount" or c["qty"] or c[source] is not None]
+            if values and None not in values:
+                r[target] = format_quantity(sum(values))
 
 
 def _read_business(action, operator, args):
@@ -714,6 +773,7 @@ def _read_business(action, operator, args):
             rows.append({"sku": sku, "productId": sku, "warehouse": wh, "companyId": visible[wh],
                          "stockUom": b.get("stock_uom"), "basis": basis, "asOf": base["asOf"], "source": "erpnext",
                          **{k: format_quantity(v) if v is not None else None for k, v in quantities.items()}})
+        _add_inventory_fields(rows, set(visible), companies)
         return {**base, "rows": rows, "basis": basis, "coverage": f"授权仓库 {len(visible)} 个，库存 {len(rows)} 行"}
 
     if action == "documents":
@@ -889,6 +949,7 @@ def _handle_entry_options(kind: str | None) -> tuple[int, dict, str, str]:
         for row in raw_products
     ]
 
+    _add_inventory_fields(products, {w["id"] for w in warehouses}, company_ids)
     can_save_native = _can_create_draft(doctype, companies)
     lang = "en" if _request_is_english() else "zh"
     view_preset = resolve_effective_preset(list_presets(kind), set(frappe.get_roles()), can_save_native, lang=lang)
@@ -1460,6 +1521,7 @@ def _handle_quotation_options() -> tuple[int, dict, str, str]:
             limit_page_length=5000,
         )
     ]
+    _add_inventory_fields(products, companies={c["id"] for c in companies})
     return 200, {
         "data": {
             "companies": companies,
@@ -1507,6 +1569,7 @@ def _order_options(operator, kind):
                  "englishName": r.get("custom_trade_name_en") or "", "model": r.get("custom_trade_model") or "",
                  "specification": r.get("custom_trade_specification") or ""}
                 for r in _read_pages("Item", {"disabled": 0, ("is_sales_item" if sales else "is_purchase_item"): 1}, fields)]
+    _add_inventory_fields(products, {w["id"] for w in warehouses}, {c["id"] for c in companies})
     return {"orderType": kind, "companies": companies, "warehouses": warehouses, "partners": partners,
             "customers": partners if sales else [], "suppliers": [] if sales else partners, "products": products,
             "defaults": {"companyId": companies[0]["id"] if companies else "", "transactionDate": date.today().isoformat(),

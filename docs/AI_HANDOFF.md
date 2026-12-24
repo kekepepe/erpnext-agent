@@ -1,15 +1,41 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector & Desk UI Polish (CR-001–007, Route 2)
-current_task: v2.1 CR-001–007 local implementation, automated gates, disposable ERPNext v16 live verification, 9-page browser verification, and batched local git commits COMPLETE on feat/agent-erp-v2 (unpushed) — awaiting owner live MiniMax-M4 / external client trial and push decision
-last_updated: 2026-12-23
+current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Desk UI Polish & Editable Inventory Control (CR-001–008, Route 2)
+current_task: v2.1 CR-008 (editable warehouse product inventory ledger, dual default warehouses, IMPA code, 13% VAT-inclusive pricing, counting UOMs, tail multi-tier prices, director direct-edit / warehouse-only stock boundary, and Sales Order stock lock + unsettled movement control) local implementation, full automated gates, disposable ERPNext v16 live verification, and browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner review, commit decision, and CR-009 approval
+last_updated: 2026-12-25
 updated_by: Antigravity (Gemini Neon XHigh)
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-25 v2.1 CR-008（库存商品台账可编辑重构 + 双仓/IMPA码/13%含税价/计数单位/多级价格置末 + 销售订单锁仓与已出入库未核算控制）完成验收；CR-009（企业四岗位权限与审批体系）已入 PRD 待批
+
+- **架构决策（DEC-027）与所有者边界确认**：
+  - 严格落地 2026-12-25 所有者拍板边界：**库存表修改数量仅限「主管（免审直改，后台走原生 `Stock Entry` 即时提交留痕 SLE）」与「仓库负责人（仓储合规管理）」；其他所有岗位（明确含拥有全系统权限的财务与采购负责人及业务员）一律禁止修改库存数量（后端 `403 INVENTORY_EDIT_FORBIDDEN`）**；
+  - 岗位与审批体系改造已按公仓脱敏红线（`DEC-007`，零真实姓名/账号/密码入库）完整写入 PRD **CR-009**，排期为下一步开发。
+- **并行分工回执（Orca Orchestration Run `run_64f5dd2caf04`）**：
+  - **后端 + 锁仓守卫 + 报表与接口 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_223afc71dcf6` / `ctx_9009974c558e` / `structworker_eb962b41-c97d-4e01-8e7e-3ee088b0243f`），严格在授权 15 个后端文件内完成：[trade_fields.py](../apps/hardware_erp/hardware_erp/trade_fields.py)、[inventory_control.py](../apps/hardware_erp/hardware_erp/inventory_control.py)、[configure_inventory_control.py](../apps/hardware_erp/hardware_erp/patches/configure_inventory_control.py)、[patches.txt](../apps/hardware_erp/hardware_erp/patches.txt)、[hooks.py](../apps/hardware_erp/hardware_erp/hooks.py)、[approval.py](../apps/hardware_erp/hardware_erp/approval.py)、[business_api.py](../apps/hardware_erp/hardware_erp/business_api.py)、[product_inventory.py](../apps/erpnext_zh/erpnext_zh/hardware_workbench/report/product_inventory/product_inventory.py)、[phase0-configure-inventory-control.py](../scripts/phase0-configure-inventory-control.py)、[tools_b.py](../agent_service/app/agent/tools_b.py)、[erpnext.py](../agent_service/app/erp/erpnext.py)、[synthetic.py](../agent_service/app/erp/synthetic.py)、[test_inventory_control.py](../scripts/test_inventory_control.py)、[test_business_api.py](../scripts/test_business_api.py)、[test_agent_batchB.py](../agent_service/tests/test_agent_batchB.py)。
+  - **前端可编辑台账 + 锁仓 UI Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（`task_01483a45ade1` / `ctx_18ac309e9fad` / `structworker_7c0a9df8-c9a7-476f-aeab-7d8fc1b9bbf2`），严格在授权 13 个前端文件内完成：[hardware_inventory/](../apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/)（`__init__.py`、`hardware_inventory.json`、`hardware_inventory.js`）、[workbench_catalog.json](../apps/erpnext_zh/erpnext_zh/workbench_catalog.json)、[product_inventory.js](../apps/erpnext_zh/erpnext_zh/hardware_workbench/report/product_inventory/product_inventory.js)、[trade_forms.js](../apps/erpnext_zh/erpnext_zh/public/js/trade_forms.js)、[workbench.js](../apps/erpnext_zh/erpnext_zh/public/js/workbench.js)、[workbench.css](../apps/erpnext_zh/erpnext_zh/public/css/workbench.css)、[erp_v2_theme.css](../apps/erpnext_zh/erpnext_zh/public/css/erp_v2_theme.css)、[zhLabels.ts](../agent_web/src/utils/zhLabels.ts)、[test_ui_i18n.js](../scripts/test_ui_i18n.js)、[test_phase0_form_display.js](../scripts/test_phase0_form_display.js)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)。
+  - **集成协调、共享桥接修复、重建镜像与全链路实测**：总负责人 `Antigravity Gemini Neon XHigh` 完成 [workbench.py](../apps/erpnext_zh/erpnext_zh/workbench.py)（新增 `page` 菜单项 `Item`+`Warehouse` 读权限校验）、[workbench_data_tools.js](../apps/erpnext_zh/erpnext_zh/public/js/workbench_data_tools.js)（`page` 项「打开工作台」适配）、Phase 0 镜像重建与迁移、双仓/单位/锁仓幂等落盘、15 项实站端到端验证及 Orca 浏览器实测。
+- **核心交付**：
+  1. **可编辑「商品库存」主工作台与报表/Excel 统一表头**：表头严格为 `仓库 / IMPA码 / 商品名称 / 简名 / 英文名称 / 规格 / 型号 / 品牌 / 数量 / 单位 / 含税单价 / 金额 / 锁仓数量 / 已出库未核算 / 已入库未核算 / 可用数量 / 零售价 / 预设售价1..5(+)`（多级价格置于表尾），支持全字段行内编辑与「＋ 新增商品」/「＋ 新建仓库」弹窗；默认业务公司幂等落盘 **`主仓库`** 与 **`电商仓库`**，补齐并置顶计数单位 `只/件/套/副/对/把/支/根/片/块/张` 等，13% 含税单价与 `金额 = Decimal(数量) × Decimal(含税单价)` 实时联动，IMPA 码支持检索与启用商品唯一性校验。
+  2. **销售订单硬锁仓 + 已出入库未核算去重防双扣控制**：启用 ERPNext v16 原生 `Stock Reservation Entry`（支持自动锁仓、部分锁仓、取消锁仓与采购到货补锁）并叠加 `hardware_erp.inventory_control` 服务端防抢仓守卫；草稿出库单绑定已锁仓销售单行时不与 `锁仓数量` 双扣，非绑定草稿出库单立即计入 `已出库未核算` 并扣减 `可用数量` 阻断后续抢发；采购订单未到货与绑定草稿入库单去重归入 `已入库未核算`；`Sales Order` 表单新增行级锁仓状态表与中文「锁仓 / 部分锁仓 / 取消锁仓」按钮；库存台账点击锁仓/未核算数字弹窗钻取全部关联单据并支持一键释放；同步透出到 `/api/business/v1/stock` 与 Agent/MCP `get_stock`。
+- **实测结果（区分离线自动化、隔离实站与真实浏览器）**：
+  - **全量离线自动化回归（全部退出 0）**：`.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`（**107 passed**）、`.venv-agent/bin/python -m pytest -q agent_service/tests`（**172 passed**，1 条 Starlette 弃用警告）、6 份前端 JS `node --check`（0 语法错）、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**28/28 passed**）、`npm --prefix agent_web run build`（55 modules，0 报错）、`validate-v1-batch.py --all`（Batch 1–6 PASS）、`validate-v2-batch.py --all`（Batch 1–6 PASS）、`git diff --check`（0 告警）。
+  - **本地隔离 Phase 0 ERPNext v16 实站全链路验证（`http://localhost:8080` + 热重启 `8096`）**：
+    - `./scripts/phase0-workbench-start.sh && ./scripts/phase0-check.sh` 退出 0；`phase0-configure-inventory-control.py --apply` 与只读复查全部通过（默认双仓/计数单位/自定义字段/锁仓设置）。
+    - 既有实站门禁零回归：`phase0-validate-workbench.py`（9 角色 PASS）、`phase0-validate-stock.py`（PASS）、`phase0-validate-sales.py`（PASS）、`phase0-validate-w6-adapter.py`（10/10 PASS）、`phase0-validate-release-access.py`（24 cases PASS）。
+    - **CR-008 15 项实站端到端校验全通过**（演练测试品与单据均已清理/停用归零）：默认公司双仓「主仓库 / 电商仓库」与 11 项核心计数单位就绪 → 新建临时仓通过 → 主管免审直改新建商品（IMPA `998877`, 数量 `10`, 13% 含税价 `113.00`, 3 档售价）直接过账 `MAT-STE-2026-00004`（`docstatus=1`, `amount=1130.00`, 原生 `SLE valuation_rate=100.0`）→ 重复 IMPA 码拦截 → 行内编辑改价改量（`12 × 226 = 2712.00`）直接过账 → `r1.sales` 改库存被硬拒 `403`、`r1.stock` 为 `warehouse_manager` 非直改 → `SO-A` 锁仓 `7/10` 剩可用 `3` → 绑定 `SO-A` 的草稿 `DN-A(7)` 去重不双扣（可用仍为 `3`）→ 非绑定 `DN(5)` 抢仓硬拦截 → 非绑定草稿 `DN-C(2)` 计入 `已出库未核算=2` 且可用降至 `1` → 第二张草稿 `DN(2)` 超可用 `1` 被硬拦截 → `PO-D(20)` + 绑定草稿 `PR-D(8)` 精准计 `已入库未核算=20`（`draft_in=8 + pending_po=12` 无叠加）→ 钻取明细接口齐全 → `/api/business/v1/stock` 返回全部新字段 → `download_inventory` Excel 第 1 行 22 列顺序精确且多级价格在表尾 → 部分锁仓（`4/6`）与取消锁仓（释放后可用恢复）均通过。
+  - **真实浏览器实测（Orca 内置浏览器 `1440×900`，控制台 0 报错）**：
+    - 打开 `/desk/hardware-inventory`：左侧「库存管理 → 商品库存」高亮；表头 23 列（22 业务列 + 粘性操作列）顺序 100% 精确，表头与首行 `maxLeftDiff=0`、`maxWidthDiff=0`，仓库下拉置顶「主仓库」「电商仓库」，绿标显示「主管免审直改库存」，`orbs=0`；
+    - 实点行内「编辑」：10 个可编辑主字段 + 6 个多级价格输入框正常展开，单位第一分组「常用计数单位」置顶 `只/件/套/副/对/把/支/根/片/块/张` 等，实测改数量 `5` × 含税单价 `113` 实时联动显示 `565.00`；实点「＋ 新增商品」弹窗 18 个标签齐全；
+    - 打开 `/desk/sales-order/SAL-ORD-2026-00003`：实测「行级锁仓与可用库存状态」12 列表格及「锁仓（预留库存）」「部分锁仓」「取消锁仓」操作按钮完整渲染。
+  - **待所有者确认与下一步**：
+    1. 请在 `http://localhost:8080/desk/hardware-inventory` 上手体验「商品库存」可编辑台账与销售订单锁仓闭环；
+    2. 确认后决定是否将 **CR-008** 做本地 `git commit`，以及是否批准启动下一步 **CR-009**（企业 4 岗位体系、采销分工审批流与基于 `.gitignore` 本地私有清单的 7 名成员账号初始化）。
 
 ### 2026-12-23 v2.1 CR-007（全站订单/单据列表固定列宽与超长省略号截断 + 前后端彻底移除悬浮对话抽屉与悬浮窗/悬浮球）完成验收与分批本地提交
 

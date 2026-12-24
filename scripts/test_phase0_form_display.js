@@ -52,5 +52,83 @@ assert.equal(format('PRIVATE-1', {item_name: '<private user text>'}, {}), 'PRIVA
     assert.equal(status.textContent,' 待收货及开票');
     assert.equal(privateText.textContent,'<private English text>');
     assert.equal(timelineFrm.get_docinfo().comments[0].content,'To Receive and Bill');
-    console.log('PASS: item code/title, native money formatter, zero/stale/currency guards, system Info status and private-content preservation');
+
+    // CR-008 frontend contract checks: editable inventory workbench, counting UOMs, tail price tiers, Item/SO forms & page routing
+    const invPageJson = JSON.parse(fs.readFileSync('apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.json', 'utf8'));
+    assert.equal(invPageJson.name, 'hardware-inventory');
+    assert.equal(invPageJson.page_name, 'hardware-inventory');
+    assert.equal(invPageJson.title, '商品库存');
+    assert.equal(invPageJson.module, 'Hardware Workbench');
+    assert.equal(invPageJson.standard, 'Yes');
+
+    const invSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js', 'utf8');
+    const fixedMatch = invSrc.match(/const FIXED_COLUMNS = (\[[\s\S]*?\n  \]);/);
+    assert.ok(fixedMatch, 'hardware_inventory.js must define FIXED_COLUMNS');
+    const fixedCols = vm.runInNewContext(`(${fixedMatch[1]})`);
+    assert.deepEqual(
+        Array.from(fixedCols, c => c.labelZh),
+        [
+            '仓库', 'IMPA码', '商品名称', '简名', '英文名称', '规格', '型号', '品牌',
+            '数量', '单位', '含税单价', '金额',
+            '锁仓数量', '已出库未核算', '已入库未核算', '可用数量',
+        ],
+        'hardware_inventory.js FIXED_COLUMNS must strictly follow CR-008 header order',
+    );
+    // Multi-tier price columns must appear strictly after FIXED_COLUMNS in header rendering
+    const headerFnMatch = invSrc.match(/renderTableHeader\(\)\s*\{([\s\S]*?)\n    \}/);
+    assert.ok(headerFnMatch, 'hardware_inventory.js must define renderTableHeader');
+    const headerFn = headerFnMatch[1];
+    assert.ok(
+        headerFn.indexOf('for (const col of FIXED_COLUMNS)') < headerFn.indexOf('tiers.forEach('),
+        'Multi-tier price columns must be rendered strictly after FIXED_COLUMNS',
+    );
+    assert.ok(
+        headerFn.indexOf('tiers.forEach(') < headerFn.indexOf('hw-inv-col-actions'),
+        'Compact action column must appear at the very end after multi-tier prices',
+    );
+    for (const tierLabel of ['零售价', '预设售价1', '预设售价2', '预设售价3', '预设售价4', '预设售价5']) {
+        assert.ok(invSrc.includes(tierLabel), `hardware_inventory.js must include fallback tier ${tierLabel}`);
+    }
+    const uomMatch = invSrc.match(/const COUNTING_UOMS = (\[[^\]]+\]);/);
+    assert.ok(uomMatch, 'hardware_inventory.js must define COUNTING_UOMS');
+    const countingUoms = vm.runInNewContext(`(${uomMatch[1]})`);
+    for (const u of ['只', '件', '套', '副', '对', '把', '支', '根', '片', '块', '张']) {
+        assert.ok(countingUoms.includes(u), `COUNTING_UOMS must include ${u}`);
+    }
+    for (const apiMethod of [
+        'hardware_erp.inventory_control.get_inventory_grid',
+        'hardware_erp.inventory_control.save_inventory_row',
+        'hardware_erp.inventory_control.create_warehouse',
+        'hardware_erp.inventory_control.get_stock_lock_details',
+        'hardware_erp.inventory_control.manage_sales_order_reservation',
+        'erpnext_zh.hardware_workbench.report.product_inventory.product_inventory.download_inventory',
+    ]) {
+        assert.ok(invSrc.includes(apiMethod), `hardware_inventory.js must wire API ${apiMethod}`);
+    }
+
+    const tradeFormsSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/public/js/trade_forms.js', 'utf8');
+    for (const token of [
+        'custom_impa_code', 'IMPA码', 'custom_tax_rate', 'custom_tax_inclusive_rate',
+        'hardware_erp.inventory_control.manage_sales_order_reservation',
+        '锁仓（预留库存）', '部分锁仓', '取消锁仓', '行级锁仓与可用库存状态',
+    ]) {
+        assert.ok(tradeFormsSrc.includes(token), `trade_forms.js must include ${token}`);
+    }
+    const tfUomMatch = tradeFormsSrc.match(/const COUNTING_UOMS = (\[[^\]]+\]);/);
+    assert.ok(tfUomMatch, 'trade_forms.js must define COUNTING_UOMS');
+    const tfCountingUoms = vm.runInNewContext(`(${tfUomMatch[1]})`);
+    for (const u of ['只', '件', '套', '副', '对', '把', '支', '根', '片', '块', '张']) {
+        assert.ok(tfCountingUoms.includes(u), `trade_forms.js COUNTING_UOMS must include ${u}`);
+    }
+
+    const workbenchSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/public/js/workbench.js', 'utf8');
+    assert.ok(workbenchSrc.includes('if (item.page) return frappe.set_route(item.page);'), 'workbench.js go() must support item.page');
+    assert.ok(workbenchSrc.includes('i.page ? route[0] === i.page'), 'workbench.js highlight() must match item.page');
+    assert.ok(workbenchSrc.includes('frappe._messages["hardware-inventory"] = "商品库存"'), 'workbench.js must register hardware-inventory title');
+
+    const reportJsSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/hardware_workbench/report/product_inventory/product_inventory.js', 'utf8');
+    assert.ok(reportJsSrc.includes('IMPA码 / 商品名称 / 简名 / 规格 / 型号 / 品牌'), 'product_inventory.js must update keyword label');
+    assert.ok(reportJsSrc.includes('下载商品库存 Excel'), 'product_inventory.js must keep Excel download button');
+
+    console.log('PASS: item code/title, native money formatter, zero/stale/currency guards, system Info status, private-content preservation, and CR-008 inventory/form contracts');
 })().catch(error => { console.error(error); process.exitCode=1; });

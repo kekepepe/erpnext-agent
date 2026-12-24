@@ -8,7 +8,7 @@ from functools import wraps
 from threading import RLock
 import json
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from ..agent.registry import DOC_ROLES, FULFILLMENT, PURCHASE, SALES
@@ -342,6 +342,7 @@ class SyntheticErpAdapter(ErpAdapter):
         # First warehouse (on hand, reserved, inbound). The second holds the rest of the legacy total.
         bins = {"HW-BOLT-M8X30": (80, 10, 40), "HW-NUT-M8": (120, 20, 30),
                 "HW-WRENCH-14": (30, 5, 10), "HW-DRILL-6MM": (100, 10, 15)}
+        rates = {"HW-BOLT-M8X30": "1.13", "HW-NUT-M8": "0.57", "HW-WRENCH-14": "11.30", "HW-DRILL-6MM": "5.65"}
         for p in self._products:
             sku = p["id"]
             if filters.get("skus") and sku not in filters["skus"]:
@@ -355,9 +356,16 @@ class SyntheticErpAdapter(ErpAdapter):
                     held, transit = (reserved, incoming) if wh == "一号仓" else (2, 5)
                     available = qty - held
                     projected = available + transit
+                price = rates.get(sku)
+                amount = ((qty * Decimal(price)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+                          if qty is not None and price is not None else None)
                 values = dict(actualQty=qty, reservedQty=held, inTransitQty=transit,
+                              taxInclusiveRate=price, amount=amount, reservedStockQty=held,
+                              unsettledOutQty=0 if qty is not None else None, unsettledInQty=transit,
+                              freeAvailableQty=max(0, available) if available is not None else None,
                               actualAvailableQty=available, projectedAvailableQty=projected)
                 rows.append({"sku": sku, "productId": sku, "productName": p["label"], "warehouse": wh,
+                             "impaCode": "DEMO-" + sku, "shortName": p["label"].split()[0],
                              "stockUom": p["uom"], "companyId": self.default_company_id,
                              "basis": "实际可发为现存减占用，预计可用另加在途",
                              **{k: str(v) if v is not None else None for k, v in values.items()}})

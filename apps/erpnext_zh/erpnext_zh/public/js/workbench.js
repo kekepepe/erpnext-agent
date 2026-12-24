@@ -8,7 +8,10 @@
     try { localStorage.setItem("hw_ui_lang", htmlLang); } catch { /* ignore */ }
   };
   syncHtmlLang();
-  if (!isEn() && frappe._messages) frappe._messages["Product Inventory"] = "库存状况表－商品库存";
+  if (!isEn() && frappe._messages) {
+    frappe._messages["Product Inventory"] = "库存状况表－商品库存";
+    frappe._messages["hardware-inventory"] = "商品库存";
+  }
 
   const escape = value => frappe.utils.escape_html(String(value ?? ""));
   const state = {context: null, pending: null};
@@ -77,6 +80,7 @@
     return navigate(() => {
       state.selected = item.id;
       if (item.route) return window.location.assign(item.route);
+      if (item.page) return frappe.set_route(item.page);
       if (item.report) return frappe.set_route("query-report", item.report);
       if (item.single) return frappe.set_route("Form", item.doctype, item.doctype);
       const route = frappe.get_route();
@@ -139,7 +143,9 @@
   function highlight() {
     const route = frappe.get_route();
     const matches = state.context?.groups.flatMap(g => g.items).filter(i =>
-      i.report ? route[0] === "query-report" && route[1] === i.report : ["List", "Form"].includes(route[0]) && route[1] === i.doctype) || [];
+      i.page ? route[0] === i.page
+        : i.report ? route[0] === "query-report" && route[1] === i.report
+          : ["List", "Form"].includes(route[0]) && route[1] === i.doctype) || [];
     const selected = matches.find(i => i.id === state.selected) || (matches.length === 1 ? matches[0] : null);
     document.querySelectorAll(".hw-nav [data-item]").forEach(button => {
       const active = button.dataset.item === selected?.id;
