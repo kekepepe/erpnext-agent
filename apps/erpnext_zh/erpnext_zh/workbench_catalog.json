@@ -324,14 +324,19 @@
         "label": "用户",
         "label_en": "User",
         "doctype": "User",
-        "filters": {}
+        "filters": {
+          "enabled": 1,
+          "user_type": "System User"
+        }
       },
       {
         "id": "role",
         "label": "角色",
         "label_en": "Role",
         "doctype": "Role",
-        "filters": {}
+        "filters": {
+          "is_custom": 1
+        }
       }
     ]
   }

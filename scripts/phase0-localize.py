@@ -277,13 +277,21 @@ def apply(api, original, entries):
         upsert(api, "Property Setter", f"{dt}-main-translated_doctype", {
             "doctype_or_field": "DocType", "doc_type": dt, "property": "translated_doctype", "property_type": "Check", "value": "1"
         })
-        fields = ["name", meta.get("title_field")]
-        fields = [field for field in fields if field]
+        title_field = meta.get("title_field")
+        subject_field = title_field or "name"
+        fields = [field for field in ["name", title_field] if field]
         script = "const dt = " + json.dumps(dt) + ";\n"
         script += "const settings = frappe.listview_settings[dt] || {};\n"
         script += "settings.formatters = Object.assign({}, settings.formatters);\n"
         for field in fields:
-            script += "settings.formatters[" + json.dumps(field) + "] = value => frappe.utils.escape_html(__(String(value || '')));\n"
+            if field == subject_field:
+                script += "settings.formatters[" + json.dumps(field) + "] = value => frappe.utils.escape_html(__(String(value || '')));\n"
+            else:
+                script += (
+                    "settings.formatters["
+                    + json.dumps(field)
+                    + "] = value => '<span class=\"ellipsis\">' + frappe.utils.escape_html(__(String(value || ''))) + '</span>';\n"
+                )
         script += "frappe.listview_settings[dt] = settings;\n"
         scripts += upsert(api, "Client Script", "简体中文列表名称-" + dt, {"dt": dt, "view": "List", "enabled": 1, "script": script})
     print(json.dumps({"translation_changes": count, "user_language_changes": user_changes, "list_script_changes": scripts}, ensure_ascii=False))

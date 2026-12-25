@@ -1383,3 +1383,23 @@ test('CR-010 · 库存台账保留下载、查询与分档售价，精简导航�
   const css = fs.readFileSync(path.join(base, 'public/css/workbench.css'), 'utf8');
   assert.match(css, /\.hw-inv-btn-locked:disabled\s*\{[^}]*cursor:\s*not-allowed/);
 });
+
+test('CR-011 · 基础信息角色与用户默认净化筛选及智能助手权限页聚焦企业四岗位与系统管理员', () => {
+  const base = path.join(ROOT, 'apps/erpnext_zh/erpnext_zh');
+  const catalog = JSON.parse(fs.readFileSync(path.join(base, 'workbench_catalog.json'), 'utf8'));
+  const settingsItems = catalog.find(g => g.id === 'settings').items;
+  const roleItem = settingsItems.find(item => item.id === 'role');
+  const userItem = settingsItems.find(item => item.id === 'user');
+  assert.deepEqual(roleItem.filters, { is_custom: 1 });
+  assert.deepEqual(userItem.filters, { enabled: 1, user_type: 'System User' });
+
+  const listJs = fs.readFileSync(path.join(base, 'public/js/workbench_list.js'), 'utf8');
+  assert.ok(listJs.includes('"User"') && listJs.includes('"Role"'));
+
+  const panelSrc = fs.readFileSync(
+    path.join(ROOT, 'agent_web/src/components/agent/AgentPermissionsPanel.tsx'),
+    'utf8',
+  );
+  assert.ok(panelSrc.includes('ACTIVE_ENTERPRISE_ROLE_CODES'));
+  assert.ok(panelSrc.includes('isActiveEnterpriseRole'));
+});

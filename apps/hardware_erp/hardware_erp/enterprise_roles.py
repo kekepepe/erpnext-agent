@@ -22,6 +22,8 @@ ROLE_KEYS = {
     "finance_purchase_lead": FINANCE,
     "director": DIRECTOR,
 }
+ADMIN_ROLE_KEY = "system_admin"
+STAFF_ROLE_KEYS = {**ROLE_KEYS, ADMIN_ROLE_KEY: "System Manager"}
 LEADS = (FINANCE, DIRECTOR)
 SYNTHETIC = ("Phase Zero Hardware Trading Demo", "R1合成发布验证公司")
 PAGES = ("hardware-workbench", "hardware-inventory", "hardware-data-tools")
@@ -105,7 +107,7 @@ def validate_staff_manifest(manifest):
             raise ValueError("人员必填字段缺失")
         name = row["username"].strip().lower()
         email = row.get("email") or f"{name}@{domain}"
-        if (row["role_key"] not in ROLE_KEYS or name in ("administrator", "guest")
+        if (row["role_key"] not in STAFF_ROLE_KEYS or name in ("administrator", "guest")
                 or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}", name)
                 or not isinstance(email, str) or len(email) > 140
                 or not re.fullmatch(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", email)):
@@ -243,16 +245,23 @@ def _sync_page(page, apply):
 
 def _sync_user(row, company, apply):
     email, username = row["email"], row["username"]
-    role = ROLE_KEYS[row["role_key"]]
-    roles = [role, "System Manager"] if role in LEADS else [role]
+    is_system_admin = row["role_key"] == ADMIN_ROLE_KEY
+    role = STAFF_ROLE_KEYS[row["role_key"]]
+    roles = [DIRECTOR, FINANCE, "System Manager"] if is_system_admin else ([role, "System Manager"] if role in LEADS else [role])
     existing = frappe.db.exists("User", email)
     collision = frappe.db.exists("User", {"username": username})
     if collision and collision != email:
         raise ValueError("用户名已被其他账号占用")
     user = frappe.get_doc("User", email) if existing else frappe.get_doc(dict(doctype="User", email=email))
     current = {r.role for r in user.roles}
-    if existing and (user.name != email or not current.intersection(ROLE_KEYS.values())
-                     or current.difference({*ROLE_KEYS.values(), "System Manager"}) or user.role_profiles):
+    managed_roles = {*ROLE_KEYS.values(), "System Manager"}
+    if existing and (
+        user.name != email
+        or current.difference(managed_roles)
+        or user.role_profiles
+        or (not is_system_admin and not current.intersection(ROLE_KEYS.values()))
+        or (is_system_admin and not current.intersection({"System Manager"}))
+    ):
         raise ValueError("拒绝接管非企业岗位账号或具有其他授权的账号")
     bindings = frappe.get_all("User Permission", filters={"user": email, "allow": "Company"},
                               fields=["name", "for_value", "apply_to_all_doctypes"])
@@ -261,7 +270,7 @@ def _sync_user(row, company, apply):
     fields = dict(email=email, username=username, first_name=row["full_name"], language="zh",
                   enabled=1, user_type="System User", send_welcome_email=0)
     changed = not existing or not _matches(user, fields) or set(roles) != current
-    restricted = role not in LEADS
+    restricted = not is_system_admin and role not in LEADS
     bound = any(b.apply_to_all_doctypes for b in bindings)
     needs_sync = (changed or (not bound if restricted else bool(bindings))
                   or frappe.defaults.get_user_default("Company", user=email) != company)

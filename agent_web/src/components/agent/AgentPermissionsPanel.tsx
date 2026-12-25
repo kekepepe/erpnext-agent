@@ -60,6 +60,19 @@ const CANONICAL_ROLE_ALIASES: Record<string, string> = {
   业务员: "enterprise_clerk",
 };
 
+const ACTIVE_ENTERPRISE_ROLE_CODES = new Set([
+  "enterprise_director",
+  "enterprise_finance_purchase",
+  "enterprise_warehouse",
+  "enterprise_clerk",
+  "system_manager",
+]);
+
+function isActiveEnterpriseRole(rolePolicy: AgentRolePolicy): boolean {
+  const code = CANONICAL_ROLE_ALIASES[rolePolicy.canonicalRole] || rolePolicy.roleCode || rolePolicy.canonicalRole;
+  return ACTIVE_ENTERPRISE_ROLE_CODES.has(code) || rolePolicy.canonicalRole === "System Manager";
+}
+
 const ENTERPRISE_ROLE_SUBTITLES: Record<string, string> = {
   enterprise_director: "销售审批 · 全系统权限 · 库存直改",
   企业主管: "销售审批 · 全系统权限 · 库存直改",
@@ -341,7 +354,9 @@ export const AgentPermissionsPanel: React.FC<AgentPermissionsPanelProps> = ({
           try {
             const matrix = await apiClient.getAgentPermissionPolicy(actor);
             setPolicyMatrix(matrix);
-            const sorted = [...matrix.roles].sort((a, b) => getRoleSortIndex(a) - getRoleSortIndex(b));
+            const sortedAll = [...matrix.roles].sort((a, b) => getRoleSortIndex(a) - getRoleSortIndex(b));
+            const activeOnly = sortedAll.filter((r) => isActiveEnterpriseRole(r));
+            const sorted = activeOnly.length > 0 ? activeOnly : sortedAll;
             const preferredKey = preserveRoleKey || selectedRoleKey;
             const target = sorted.find((r) => getRoleKey(r) === preferredKey) || sorted[0] || null;
             if (target) {
@@ -512,7 +527,9 @@ export const AgentPermissionsPanel: React.FC<AgentPermissionsPanelProps> = ({
 
   const sortedRoles = useMemo(() => {
     if (!policyMatrix) return [];
-    return [...policyMatrix.roles].sort((a, b) => getRoleSortIndex(a) - getRoleSortIndex(b));
+    const all = [...policyMatrix.roles].sort((a, b) => getRoleSortIndex(a) - getRoleSortIndex(b));
+    const activeOnly = all.filter((r) => isActiveEnterpriseRole(r));
+    return activeOnly.length > 0 ? activeOnly : all;
   }, [policyMatrix]);
 
   const toolNameMap = useMemo(() => {

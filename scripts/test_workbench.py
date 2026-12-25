@@ -142,4 +142,12 @@ class WorkbenchTests(unittest.TestCase):
         self.assertNotIn("statement_tools", wh_groups)
         self.assertEqual(wh_ctx["enterprise_role_label"], "仓库负责人")
 
+    def test_cr011_settings_user_and_role_default_filters(self):
+        self.frappe.has_permission.return_value = True
+        self.frappe.get_roles.return_value = ["System Manager"]
+        settings = next(g for g in self.module.allowed_catalog() if g["id"] == "settings")
+        by_id = {item["id"]: item for item in settings["items"]}
+        self.assertEqual(by_id["role"]["filters"], {"is_custom": 1})
+        self.assertEqual(by_id["user"]["filters"], {"enabled": 1, "user_type": "System User"})
+
 if __name__ == '__main__': unittest.main()

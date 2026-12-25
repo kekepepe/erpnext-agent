@@ -3,7 +3,7 @@
   const isEn = () => String(frappe.boot?.lang || "zh").toLowerCase().startsWith("en");
   const T = (zh, en) => (isEn() ? en : zh);
   for (const dt of ["Purchase Order", "Purchase Receipt", "Purchase Invoice", "Sales Order", "Delivery Note", "Sales Invoice", "Stock Entry", "Stock Reconciliation", "Payment Entry",
-    "Quotation", "Item", "Item Group", "Customer", "Supplier", "Warehouse", "UOM", "Item Price", "Price List"]) {
+    "Quotation", "Item", "Item Group", "Customer", "Supplier", "Warehouse", "UOM", "Item Price", "Price List", "User", "Role"]) {
     const settings = frappe.listview_settings[dt] ||= {};
     if (settings.hw_extended) continue;
     settings.hw_extended = true;

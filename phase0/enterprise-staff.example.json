@@ -5,6 +5,7 @@
     {"full_name": "示例业务员一", "username": "demo_clerk_1", "password": "change-me-on-first-login", "role_key": "sales_purchase_clerk"},
     {"full_name": "示例仓库负责人", "username": "demo_warehouse", "password": "change-me-on-first-login", "role_key": "warehouse_manager"},
     {"full_name": "示例财务采购负责人", "username": "demo_fin_pur", "password": "change-me-on-first-login", "role_key": "finance_purchase_lead"},
-    {"full_name": "示例主管", "username": "demo_director", "password": "change-me-on-first-login", "role_key": "director"}
+    {"full_name": "示例主管", "username": "demo_director", "password": "change-me-on-first-login", "role_key": "director"},
+    {"full_name": "示例系统管理员", "username": "demo_admin", "password": "change-me-on-first-login", "role_key": "system_admin"}
   ]
 }

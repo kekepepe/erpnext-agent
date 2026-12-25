@@ -72,7 +72,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(self.example["company"], COMPANY)
         self.assertEqual(self.example["email_domain"], "example.invalid")
         normalized = er.validate_staff_manifest(self.example)
-        self.assertEqual(tuple(er.ROLE_KEYS[u["role_key"]] for u in normalized["users"]), ROLES)
+        self.assertEqual(
+            tuple(er.STAFF_ROLE_KEYS[u["role_key"]] for u in normalized["users"]),
+            (*ROLES, "System Manager"),
+        )
         for u in normalized["users"]:
             self.assertTrue(u["username"].startswith("demo_") and u["full_name"].startswith("示例"))
             self.assertEqual(u["email"], u["username"] + "@example.invalid")
@@ -214,7 +217,7 @@ class PolicyTests(unittest.TestCase):
                 result = er.apply_enterprise_configuration({"company": COMPANY, "staff_manifest": self.example})
                 self.assertFalse(result["applied"])
                 self.assertEqual(result["changes"]["workflows"], 9)
-                self.assertEqual(result["users"], 4)
+                self.assertEqual(result["users"], len(self.example["users"]))
                 self.assertNotIn("demo_", str(result))
                 site.new_doc.assert_not_called()
                 site.get_single.return_value.save.assert_not_called()
@@ -232,19 +235,48 @@ class PolicyTests(unittest.TestCase):
                 binding = MagicMock()
                 site.get_doc.side_effect = [user, binding]
                 self.assertTrue(er._sync_user(row, COMPANY, True))
-                role = er.ROLE_KEYS[row["role_key"]]
-                self.assertEqual([r.role for r in user.roles], [role] + (["System Manager"] if role in er.LEADS else []))
+                is_admin = row["role_key"] == er.ADMIN_ROLE_KEY
+                role = er.STAFF_ROLE_KEYS[row["role_key"]]
+                expected_roles = (
+                    [er.DIRECTOR, er.FINANCE, "System Manager"]
+                    if is_admin
+                    else ([role] + (["System Manager"] if role in er.LEADS else []))
+                )
+                self.assertEqual([r.role for r in user.roles], expected_roles)
                 self.assertEqual((user.first_name, user.language, user.send_welcome_email), (row["full_name"], "zh", 0))
                 self.assertNotIn("password", user)
                 passwords.update_password.assert_called_with(row["email"], row["password"])
                 site.defaults.set_user_default.assert_called_with("Company", COMPANY, user=row["email"])
-                self.assertEqual(binding.insert.called, role not in er.LEADS)
-                if role not in er.LEADS:
+                self.assertEqual(binding.insert.called, (not is_admin) and role not in er.LEADS)
+                if not is_admin and role not in er.LEADS:
                     self.assertEqual(site.get_doc.call_args.args[0]["for_value"], COMPANY)
             site.db.exists.side_effect = [row["email"], None]
             site.get_doc.side_effect = [Row(name=row["email"], roles=[Row(role="R1采购经理")])]
             with self.assertRaises(ValueError):
                 er._sync_user(row, COMPANY, True)
+
+    def test_cr011_cleanup_and_seed_spec_contracts(self):
+        mod = script("cleanup-and-seed-1225")
+        self.assertEqual(set(mod.ENTERPRISE_WORKFLOW_NAMES), set(er.APPROVERS))
+        for dt in er.APPROVERS:
+            spec = mod.build_clean_enterprise_workflow_spec(dt, COMPANY, er.enterprise_transitions)
+            self.assertFalse(spec["workflow_name"].startswith(("P0 ", "R1 ")))
+            self.assertEqual([s["state"] for s in spec["states"]], ["Pending", "Approved", "Rejected"])
+            for s in spec["states"]:
+                self.assertNotIn("R1", s["allow_edit"])
+            for t in spec["transitions"]:
+                self.assertNotIn("R1", t["allowed"])
+        self.assertEqual(len(mod.SEED_1225_CUSTOMERS), 3)
+        self.assertEqual(len(mod.SEED_1225_SUPPLIERS), 2)
+        self.assertEqual(len(mod.SEED_1225_ITEMS), 6)
+        self.assertTrue(mod.is_legacy_test_user("r1.sales@example.invalid"))
+        self.assertTrue(mod.is_legacy_test_user("p0.sales@example.invalid"))
+        self.assertFalse(mod.is_legacy_test_user("Administrator"))
+        self.assertFalse(mod.is_legacy_test_user("demo_clerk_1@example.invalid"))
+        self.assertTrue(mod.is_legacy_test_user("legacy@example.invalid", {"legacy@example.invalid"}))
+        localize_src = (ROOT / "scripts/phase0-localize.py").read_text(encoding="utf-8")
+        self.assertIn("subject_field = title_field or \"name\"", localize_src)
+        self.assertIn('<span class=\\"ellipsis\\">', localize_src)
 
     def test_existing_account_is_not_reset(self):
         site = MagicMock()

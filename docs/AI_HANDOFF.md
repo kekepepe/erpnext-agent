@@ -1,8 +1,8 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Editable Inventory Control & Enterprise Four-Role Authorization (CR-001–010, Route 2)
-current_task: v2.1 CR-008 committed locally (ee932e9); CR-009 (enterprise 4-role authorization) + CR-010 (pruned redundant menu entries & dual-mode locked Product Inventory ledger) local implementation, full automated gates, live 4-role cross-verification, and Orca browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner trial and commit decision
+current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Editable Inventory Control, Enterprise Four-Role Authorization & Clean 12.25 Enterprise Site (CR-001–011, Route 2)
+current_task: v2.1 CR-008/009/010/011 committed locally on feat/agent-erp-v2 (unpushed) — clean 12.25 enterprise site, User list rendering fix, 8 local accounts and fresh 12.25 test suite verified
 last_updated: 2026-12-25
 updated_by: Antigravity (Gemini Neon XHigh)
 ---
@@ -10,6 +10,20 @@ updated_by: Antigravity (Gemini Neon XHigh)
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-25 v2.1 CR-011（本地业务站清理旧测试数据、修复「用户」列表渲染崩溃根因、净化角色/用户/权限页、新增本地独立管理员账号与重建 12.25 全链路测试用例）完成验收
+
+- **关键根因修复与核心交付（公仓零 PII / 零明文口令入库）**：
+  1. **根治「基础信息 → 用户」空白看不到员工账号的真实缺陷**：在实站浏览器逐页核查中捕获，早期 [phase0-localize.py](../scripts/phase0-localize.py) 生成的 21 条 `简体中文列表名称-*` 客户端脚本对非标题列（如 `User.name` 邮箱地址）返回未包裹 HTML 标签的纯文本，触发 Frappe v16 `list_view.js` 列宽计算将邮箱当成 jQuery 选择器抛出 `Syntax error, unrecognized expression` 并中断整页行渲染。已精准修复为「标题列返回纯文本、非标题字段列返回 `<span class="ellipsis">...</span>`」，并通过原生 `Property Setter`（`User-username-in_list_view=1`）在「用户」列表直接展示登录用户名。
+  2. **先备份后清理旧测试数据**：清理前已在容器本地完成完整站点快照备份（`20261225_235745-frontend-database.sql.gz` 等 4 份文件）。随后通过新增幂等脚本 [cleanup-and-seed-1225.py](../scripts/cleanup-and-seed-1225.py) 调用 ERPNext v16 原生 `Transaction Deletion Record`（`process_in_single_transaction=1`）物理清理 2 家旧测试公司（`Phase Zero Hardware Trading Demo`、`R1合成发布验证公司`）、7 家旧测试客户、5 家旧测试供应商、26 个旧测试商品、2 套旧 R1 价目表、旧 `R1合成客户组`、9 个旧 `R1*` 角色、14 个旧 `p0.*`/`r1.*` 测试用户及所有者批准移除的早期历史个人测试账号；将 9 条活跃审批流升级净化为纯中文企业审批流（`企业采购订单审批` 等 9 条），**完整保留 2,519 条正式五金商品主档、32 条正式期初盘点草稿及底层 48 个 ERPNext/Frappe 内置系统角色**。
+  3. **独立本地管理员与 7 位员工共 8 账号全量同步**：扩展 [enterprise_roles.py](../apps/hardware_erp/hardware_erp/enterprise_roles.py) 支持 `system_admin`（授予全业务与系统管理权限、免审直改商品库存与 Agent/MCP 治理权），经 `.gitignore` 忽略的本机私有清单同步本地管理员与全部 7 名员工账号（共 8 个可见系统用户）；[workbench_catalog.json](../apps/erpnext_zh/erpnext_zh/workbench_catalog.json) 为「角色」附带 `is_custom=1`、「用户」附带 `enabled=1, user_type=System User` 默认聚焦筛选；[workbench_list.js](../apps/erpnext_zh/erpnext_zh/public/js/workbench_list.js) 同步纳入 `User`/`Role`；[AgentPermissionsPanel.tsx](../agent_web/src/components/agent/AgentPermissionsPanel.tsx) 默认聚焦展示 4 个企业岗位与系统管理员。
+  4. **新建 12.25 全链路测试用例集（全部挂在默认主业务公司下）**：3 家 `1225测试客户`（分别绑定一档价/二档价/零售价，客户组为标准 `Commercial`/`Individual`）、2 家 `1225测试供应商`（`Hardware`）、6 个含完整 IMPA 码/中英文名/简名/规格/型号/品牌/计数单位/13% 含税价/金额与多级分档价的 `1225-IMPA-*` 商品（双仓 `主仓库`/`电商仓库` 合规原生过账入库，停用 4 个零库存英文演示仓），外加 6 组开箱即测单据（报价草稿 `SAL-QTN-2026-00017`、已批销售单+锁仓 `SAL-ORD-2026-00012`、已批销售单+出库草稿 `SAL-ORD-2026-00013` / `MAT-DN-2026-00010`、已批采购单+入库草稿 `PUR-ORD-2026-00050` / `MAT-PRE-2026-00012`、待财务采购负责人审批采购单 `PUR-ORD-2026-00051`、待主管审批销售单 `SAL-ORD-2026-00014`）。
+- **变更文件清单**：[enterprise_roles.py](../apps/hardware_erp/hardware_erp/enterprise_roles.py)、[enterprise-staff.example.json](../phase0/enterprise-staff.example.json)、[workbench_catalog.json](../apps/erpnext_zh/erpnext_zh/workbench_catalog.json)、[workbench_list.js](../apps/erpnext_zh/erpnext_zh/public/js/workbench_list.js)、[AgentPermissionsPanel.tsx](../agent_web/src/components/agent/AgentPermissionsPanel.tsx)、[phase0-localize.py](../scripts/phase0-localize.py)、[cleanup-and-seed-1225.py](../scripts/cleanup-and-seed-1225.py)（新增）、[validate-enterprise-site.py](../scripts/validate-enterprise-site.py)（新增）、[test_enterprise_roles.py](../scripts/test_enterprise_roles.py)、[test_workbench.py](../scripts/test_workbench.py)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)、[v1-v2-产品需求规格说明书.md](./01-需求与设计/v1-v2-产品需求规格说明书.md)。
+- **实测结果（全部退出 0，隐私扫描 CLEAN）**：
+  - **离线自动化与构建门禁**：`unittest discover -s scripts`（**129 passed**）、`pytest -q agent_service/tests`（**177 passed**，1 条 Starlette 弃用提示）、`node --check workbench_list.js`、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**33/33 passed**）、`npm --prefix agent_web run build`（55 modules，0 报错）、`git diff --check`（0 告警）；全仓及新增脚本 PII/密码扫描 **0 命中**。
+  - **本地实站 API 全链路验收（[validate-enterprise-site.py](../scripts/validate-enterprise-site.py)）**：`ok=true`，实测确认 **1 家业务公司**、**4 个自定义企业岗位**、**0 个残留 R1 角色**、**8 个可见系统账号全部 `username+password` 登录与 CR-010 权限/锁控校验通过**（`sales_purchase_clerk × 4`、`warehouse_manager × 1`、`finance_purchase_lead × 1`、`director × 1`、`system_admin × 1`）、**3 家 1225 客户 / 2 家 1225 供应商 / 6 个 1225 商品 / 9 条纯企业审批流**，`1225-IMPA-610101` 锁仓 `15.0`（可用 `45.0`）、`1225-IMPA-610312` 已出库未核算 `8.0`、`1225-IMPA-610418` 已入库未核算 `30.0`（去重精确），待审采销单各就绪；`agent_service`（`8096`）在线且保留既有模型配置。
+  - **Orca 真实浏览器实测（直接使用独立本地管理员账号登录，控制台 0 报错）**：依次核实 `基础信息 → 用户`（首页完整渲染全部 8 个账号且直接展示 `username`、零裸露 HTML 标签）、`基础信息 → 角色`（默认仅展示 4 个企业岗位）、`基础信息 → 公司`（仅 1 家）、`基础信息 → 审批流程`（9 条纯中文企业流程）、`基础资料 → 客户/供应商`（仅 1225 最新数据、客户组无 `R1` 残留）、`库存管理 → 商品库存`（1225 商品 22 列含税价/金额/锁仓/未核算精确呈现且管理员可直改）。
+  - **待所有者确认**：CR-011 已全部完成本地实施与实测（未执行 `git commit` / `git push`），待您使用新配置的本地管理员与 7 位员工账号实机试用 12.25 用例后决定是否执行本地提交（注：默认业务站已清除 P0/R1 夹具，后续如需复跑 P0/R1 生命周期回归仍在独立 `18081` 站执行；公网部署前必须强制更换初始弱口令）。
 
 ### 2026-12-25 v2.1 CR-010（移除「基础资料 → 商品分类」与「库存管理 → 库存状况表－商品库存」冗余菜单 + 「商品库存」台账全量双态权限锁控）完成验收
 
