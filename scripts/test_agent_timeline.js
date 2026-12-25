@@ -1403,3 +1403,16 @@ test('CR-011 · 基础信息角色与用户默认净化筛选及智能助手权�
   assert.ok(panelSrc.includes('ACTIVE_ENTERPRISE_ROLE_CODES'));
   assert.ok(panelSrc.includes('isActiveEnterpriseRole'));
 });
+
+test('CR-012 · 采销发票合并红字冲账入口且保留采购退货与销售退货实物入口', () => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/workbench_catalog.json'), 'utf8'),
+  );
+  const purchaseIds = catalog.find(g => g.id === 'purchase').items.map(i => i.id);
+  const salesIds = catalog.find(g => g.id === 'sales').items.map(i => i.id);
+  assert.ok(!purchaseIds.includes('purchase-credit'));
+  assert.ok(!salesIds.includes('sales-credit'));
+  assert.ok(purchaseIds.includes('purchase-return') && salesIds.includes('sales-return'));
+  assert.deepEqual(catalog.find(g => g.id === 'purchase').items.find(i => i.id === 'purchase-invoice').filters, {});
+  assert.deepEqual(catalog.find(g => g.id === 'sales').items.find(i => i.id === 'sales-invoice').filters, {});
+});

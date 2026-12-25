@@ -362,6 +362,27 @@ class ApprovalTests(unittest.TestCase):
                     doc.grand_total += 1
                     self.check(role, doc, "before_validate" if event == "before_submit" else event, False)
 
+    def test_cr012_return_invoice_approval_and_stock_boundary(self):
+        for dt, approver in (("Purchase Invoice", er.FINANCE), ("Sales Invoice", er.DIRECTOR)):
+            draft, approved, cancelled = (voucher(dt, state) for state in ("Pending", "Approved", "Rejected"))
+            for doc in (draft, approved, cancelled):
+                doc.update(is_return=1, return_against="INV-ORIGINAL", grand_total=-125, update_stock=0)
+            approved._old = draft
+            cancelled._old = approved
+            for role in ROLES:
+                self.check(role, draft, "before_validate", role in (er.FINANCE, er.DIRECTOR))
+                self.check(role, approved, "before_validate", role == approver)
+                self.check(role, approved, "before_submit", role == approver)
+                self.check(role, cancelled, "before_cancel", role == approver)
+
+            approved.return_against = "INV-OTHER"
+            self.check(approver, approved, "before_validate", False)
+            approved.return_against = draft.return_against
+            draft.update_stock = approved.update_stock = 1
+            self.check(er.FINANCE, draft, "before_validate", False)
+            self.check(er.FINANCE, approved, "before_submit", False)
+            self.check(er.DIRECTOR, draft, "before_validate", True)
+
     def test_no_forged_transition_or_cross_company(self):
         doc = voucher("Purchase Order", "Approved")
         doc._old = voucher(doc.doctype)

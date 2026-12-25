@@ -531,6 +531,50 @@ class AnalyticsQueryTests(unittest.TestCase):
         self.fake.db.sql.assert_not_called()
         self.fake.get_doc.assert_not_called()
 
+    def test_cr012_invoice_returns_default_and_explicit_filters(self):
+        for dt, party in (("Purchase Invoice", "supplier"), ("Sales Invoice", "customer")):
+            invoices = [
+                {"name": "INV", "company": "C", party: "P", "docstatus": 1, "is_return": 0,
+                 "currency": "CNY", "grand_total": 100.25},
+                {"name": "RET", "company": "C", party: "P", "docstatus": 1, "is_return": 1,
+                 "currency": "CNY", "grand_total": -25.25},
+            ]
+            for options, flag, label in (({}, None, "含退货"), ({"isReturn": True}, 1, "仅退货"),
+                                         ({"includeReturns": False}, 0, "不含退货")):
+                with self.subTest(doctype=dt, options=options):
+                    selected = [r for r in invoices if flag is None or r["is_return"] == flag]
+                    self.fake.get_list.return_value = selected
+                    code, data = self.query(doctype=dt, partnerId="P", **options)
+                    self.assertEqual(code, 200)
+                    call = self.fake.get_list.call_args
+                    self.assertEqual(call.args, (dt,))
+                    filters = {"company": ["in", ["C"]], party: "P", "docstatus": 1}
+                    if flag is not None:
+                        filters["is_return"] = flag
+                    self.assertEqual(call.kwargs["filters"], filters)
+                    self.assertTrue(set(invoices[0]) <= set(call.kwargs["fields"]))
+                    self.assertEqual(data["coverage"].split(" · ")[-1], label)
+                    self.assertEqual([(r["docId"], r["partnerId"], r["isReturn"], r["grandTotal"])
+                                      for r in data["rows"]],
+                                     [(r["name"], "P", r["is_return"], str(r["grand_total"])) for r in selected])
+
+    def test_cr012_return_invoice_respects_warehouse_and_document_read_access(self):
+        self.scope["Warehouse"] = {"W"}
+        self.fake.get_list.return_value = [{"name": "RET", "company": "C", "is_return": 1}]
+        for dt in ("Purchase Invoice", "Sales Invoice"):
+            with self.subTest(doctype=dt):
+                self.fake.get_doc.return_value = {"items": [{"warehouse": "W"}]}
+                self.assertEqual(self.query(doctype=dt)[1]["rows"],
+                                 [{"docId": "RET", "companyId": "C", "isReturn": 1}])
+                self.fake.get_doc.assert_called_with(dt, "RET")
+                self.fake.get_doc.return_value["items"].append({"warehouse": "X"})
+                self.assertEqual(self.query(doctype=dt)[1]["rows"], [])
+                self.fake.get_doc.return_value["items"].pop()
+                with patch.object(self.fake, "has_permission", side_effect=lambda dt, perm, doc=None: doc is None):
+                    self.assertEqual(self.query(doctype=dt)[1]["rows"], [])
+                with patch.object(self.fake, "has_permission", return_value=False):
+                    self.assertEqual(self.query(doctype=dt, isReturn=True)[0], 403)
+
     def test_deny_outside_scope_and_invalid_filters(self):
         self.scope["Warehouse"] = {"W"}
         for dt in ("User", "Sessions", "Has Role", "File", "DocType"):

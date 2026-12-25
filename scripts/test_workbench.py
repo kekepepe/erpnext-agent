@@ -150,4 +150,38 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(by_id["role"]["filters"], {"is_custom": 1})
         self.assertEqual(by_id["user"]["filters"], {"enabled": 1, "user_type": "System User"})
 
+    def test_cr012_invoice_merges_credit_notes_while_preserving_physical_returns(self):
+        self.frappe.has_permission.return_value = True
+        self.frappe.get_roles.return_value = ["System Manager"]
+        groups = {g["id"]: {i["id"]: i for i in g["items"]} for g in self.module.allowed_catalog()}
+        self.assertEqual(list(groups["purchase"]), ["purchase-order", "purchase-receipt", "purchase-invoice", "purchase-return"])
+        self.assertNotIn("purchase-credit", groups["purchase"])
+        self.assertEqual(groups["purchase"]["purchase-invoice"]["filters"], {})
+        self.assertEqual(groups["purchase"]["purchase-return"]["doctype"], "Purchase Receipt")
+        self.assertEqual(groups["purchase"]["purchase-return"]["filters"], {"is_return": 1})
+
+        self.assertEqual(list(groups["sales"]), ["quotation", "sales-order", "delivery", "sales-invoice", "sales-return"])
+        self.assertNotIn("sales-credit", groups["sales"])
+        self.assertEqual(groups["sales"]["sales-invoice"]["filters"], {})
+        self.assertEqual(groups["sales"]["sales-return"]["doctype"], "Delivery Note")
+        self.assertEqual(groups["sales"]["sales-return"]["filters"], {"is_return": 1})
+
+    def test_cr012_recent_invoices_only_query_readable_doctypes_without_return_filter(self):
+        for group, dt in (("purchase", "Purchase Invoice"), ("sales", "Sales Invoice")):
+            with self.subTest(doctype=dt):
+                self.frappe.has_permission.side_effect = lambda name, perm: name == dt and perm == "read"
+                self.frappe.get_list.reset_mock()
+                self.frappe.get_list.return_value = [
+                    {"name": "ORIGINAL", "modified": "2026-12-25", "docstatus": 1},
+                    {"name": "RETURN", "modified": "2026-12-26", "docstatus": 1},
+                ]
+                result = self.module.get_context()
+                items = [i for g in result["groups"] for i in g["items"]]
+                self.assertEqual([i["id"] for i in items], [group + "-invoice"])
+                self.assertFalse(items[0]["can_create"])
+                self.frappe.get_list.assert_called_once_with(
+                    dt, fields=["name", "modified", "docstatus"], order_by="modified desc", page_length=3)
+                self.assertEqual([(r["doctype"], r["name"]) for r in result["recent"]],
+                                 [(dt, "RETURN"), (dt, "ORIGINAL")])
+
 if __name__ == '__main__': unittest.main()

@@ -25,24 +25,13 @@
         "label": "采购发票",
         "label_en": "Purchase Invoice",
         "doctype": "Purchase Invoice",
-        "filters": {
-          "is_return": 0
-        }
+        "filters": {}
       },
       {
         "id": "purchase-return",
         "label": "采购退货",
         "label_en": "Purchase Return",
         "doctype": "Purchase Receipt",
-        "filters": {
-          "is_return": 1
-        }
-      },
-      {
-        "id": "purchase-credit",
-        "label": "采购退货账务",
-        "label_en": "Purchase Debit Note",
-        "doctype": "Purchase Invoice",
         "filters": {
           "is_return": 1
         }
@@ -82,24 +71,13 @@
         "label": "销售发票",
         "label_en": "Sales Invoice",
         "doctype": "Sales Invoice",
-        "filters": {
-          "is_return": 0
-        }
+        "filters": {}
       },
       {
         "id": "sales-return",
         "label": "销售退货",
         "label_en": "Sales Return",
         "doctype": "Delivery Note",
-        "filters": {
-          "is_return": 1
-        }
-      },
-      {
-        "id": "sales-credit",
-        "label": "销售贷项",
-        "label_en": "Sales Credit Note",
-        "doctype": "Sales Invoice",
         "filters": {
           "is_return": 1
         }

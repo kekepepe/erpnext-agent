@@ -281,3 +281,15 @@ test('CR-010: ledger locks stay visible, block interaction and leave drilldowns 
     assert.equal(modalHtml.includes('hw-inv-cancel-sre'), canCancel);
   }
 });
+
+test('CR-012: purchase/sales merge red-letter invoices into unified invoice menus while keeping physical returns', () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/workbench_catalog.json'), 'utf8'));
+  const purchase = catalog.find(g => g.id === 'purchase').items;
+  const sales = catalog.find(g => g.id === 'sales').items;
+  assert.deepEqual(purchase.map(i => i.id), ['purchase-order', 'purchase-receipt', 'purchase-invoice', 'purchase-return']);
+  assert.deepEqual(sales.map(i => i.id), ['quotation', 'sales-order', 'delivery', 'sales-invoice', 'sales-return']);
+  assert.deepEqual(purchase.find(i => i.id === 'purchase-invoice').filters, {});
+  assert.deepEqual(sales.find(i => i.id === 'sales-invoice').filters, {});
+  assert.deepEqual(purchase.find(i => i.id === 'purchase-return').filters, { is_return: 1 });
+  assert.deepEqual(sales.find(i => i.id === 'sales-return').filters, { is_return: 1 });
+});

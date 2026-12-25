@@ -410,6 +410,22 @@ def test_analytics_scope_and_sandbox_opt_in(client):
     assert err.value.status_code == 403
 
 
+@pytest.mark.parametrize("doctype", ["Purchase Invoice", "Sales Invoice"])
+def test_cr012_invoice_summary_nets_submitted_returns_once(client, doctype):
+    with toolbox(client, session(client, ADMIN), ADMIN) as box:
+        erp = box.repo.erp
+        for name, status, amount in (("INV", 1, "100.25"), ("RET", 1, "-25.25"), ("DRAFT", 0, "-10.00")):
+            erp._orders[name] = dict(orderType=doctype.lower().replace(" ", "_"), companyId=erp.default_company_id,
+                                     id=name, docstatus=status, grandTotal=amount, currency="CNY", isReturn=name != "INV")
+        invoices = box.invoke("query_erp_report", {"doctype": doctype})
+        assert {r["docId"]: r["isReturn"] for r in invoices["data"]["rows"]} == {"INV": False, "RET": True}
+        summary = box.invoke("summarize_rows", {"resultRef": invoices["resultRef"], "metrics": ["grandTotal"]})
+        total, = summary["data"]["totals"]
+        assert (total["currency"], total["count"], total["grandTotal"]) == ("CNY", 2, "75")
+        ordinary = box.invoke("query_erp_report", {"doctype": doctype, "includeReturns": False})
+        assert [r["docId"] for r in ordinary["data"]["rows"]] == ["INV"]
+
+
 def test_two_period_sandbox_and_excel(client):
     client.headers.update(ADMIN)
     url = session(client, ADMIN)

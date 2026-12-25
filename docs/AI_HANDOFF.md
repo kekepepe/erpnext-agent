@@ -1,15 +1,26 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Editable Inventory Control, Enterprise Four-Role Authorization & Clean 12.25 Enterprise Site (CR-001–011, Route 2)
-current_task: v2.1 CR-008/009/010/011 committed locally on feat/agent-erp-v2 (unpushed) — clean 12.25 enterprise site, User list rendering fix, 8 local accounts and fresh 12.25 test suite verified
-last_updated: 2026-12-25
+current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Editable Inventory Control, Enterprise Four-Role Authorization & Clean 12.25 Enterprise Site (CR-001–012, Route 2)
+current_task: v2.1 CR-008/009/010 committed locally (ee932e9, 57efd82, 51bcc06); CR-011 (clean 12.25 enterprise site & User list fix) + CR-012 (Scheme A unified Purchase/Sales Invoice menus & red-letter return verification) local implementation, automated gates, live end-to-end verification, and Orca browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner trial and commit decision
+last_updated: 2026-12-26
 updated_by: Antigravity (Gemini Neon XHigh)
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-26 CR-012 方案 A（采销红字账务合并进「采购发票 / 销售发票」，保留实物退货入口）完成全链路验收
+
+- **分工回执**：
+  - **后端核查与回归测试 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_fbd2ab74eecd` / `ctx_bf0566a13716` / `structworker_ee290fe5-3806-4e63-8653-26aa663afd06`）。全面审计 [workbench.py](../apps/erpnext_zh/erpnext_zh/workbench.py)、[printing.py](../apps/erpnext_zh/erpnext_zh/printing.py)、[enterprise_roles.py](../apps/hardware_erp/hardware_erp/enterprise_roles.py)、[approval.py](../apps/hardware_erp/hardware_erp/approval.py)、[business_api.py](../apps/hardware_erp/hardware_erp/business_api.py) 与 `agent_service`，确认生产 Python 代码对红字发票（`is_return=1`）权限、审批、打印与查询零缺口，并在 [test_workbench.py](../scripts/test_workbench.py)、[test_enterprise_roles.py](../scripts/test_enterprise_roles.py)、[test_business_api.py](../scripts/test_business_api.py)、[test_agent_batchB.py](../agent_service/tests/test_agent_batchB.py) 补齐四套后端回归单测。
+  - **导航配置与全链路集成验收（协调者）**：完成 [workbench_catalog.json](../apps/erpnext_zh/erpnext_zh/workbench_catalog.json) 移除 `purchase-credit`（「采购退货账务」）与 `sales-credit`（「销售贷项」）并放开 `purchase-invoice` / `sales-invoice` 默认筛选（`filters: {}`），保留 `purchase-return` / `sales-return`；重建 Phase 0 镜像并完成实站红字发票闭环演练与 Orca 浏览器实测。
+- **实站演练同步顺手根治的关联缺陷**：实测从默认业务公司新建 `Purchase Invoice` 时，捕获 CR-011 停用英文演示仓 `Stores` 后 `Stock Settings.default_warehouse` 与 2,525 条 `Item Default.default_warehouse` 仍指向已停用 `Stores` 导致默认带仓报错；已在实站及 [cleanup-and-seed-1225.py](../scripts/cleanup-and-seed-1225.py) 同步全部切换至启用的 `主仓库`。
+- **实测结果（全部退出 0，隐私扫描 CLEAN）**：
+  - **离线全量门禁**：`unittest` **134 passed**、`pytest` **179 passed**（1 条 Starlette 弃用警告）、`node --test` **35/35 passed**、`git diff --check` 0 告警。
+  - **本地实站红字发票闭环演练（演练单据已自动清理归零）**：`finance_purchase_lead` 创建正常采购发票并批准 → 由原单创建红字借项通知单（`is_return=1`, `update_stock=0`）并批准 → 统一采购发票列表同时返回正常单与红字单，且 `finance_purchase_lead` 提交 `update_stock=1` 仍被硬拒；`director` 创建正常销售发票与红字贷项通知单并批准，统一销售发票列表同时返回两张单据；随后重跑 [validate-enterprise-site.py](../scripts/validate-enterprise-site.py) 确认 12.25 站点状态 100% 完好。
+  - **Orca 真实浏览器实测（`http://localhost:8080`，控制台 0 报错）**：左侧「采购管理」为 4 项（`采购订单 / 采购入库 / 采购发票 / 采购退货`），「销售管理」为 5 项（`销售报价 / 销售订单 / 销售出库 / 销售发票 / 销售退货`）；点击「采购发票 / 销售发票」均无隐藏筛选（`filters: []`），点击「采购退货 / 销售退货」仍正确带出 `is_return = 1` 与「从原单办理退货」引导。
 
 ### 2026-12-25 v2.1 CR-011（本地业务站清理旧测试数据、修复「用户」列表渲染崩溃根因、净化角色/用户/权限页、新增本地独立管理员账号与重建 12.25 全链路测试用例）完成验收
 
