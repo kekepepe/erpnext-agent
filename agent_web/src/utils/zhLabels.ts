@@ -16,7 +16,15 @@ const OPERATOR_ZH: Record<string, string> = {
   system: "系统自动",
 };
 
-const ROLE_ZH: Record<string, string> = {
+export const ROLE_LABELS: Record<string, string> = {
+  enterprise_director: "企业主管",
+  企业主管: "企业主管",
+  enterprise_finance_purchase: "财务与采购负责人",
+  财务与采购负责人: "财务与采购负责人",
+  enterprise_warehouse: "仓库负责人",
+  仓库负责人: "仓库负责人",
+  enterprise_clerk: "业务员",
+  业务员: "业务员",
   sales_clerk: "销售经办",
   sales_manager: "销售经理",
   purchase_clerk: "采购经办",
@@ -33,6 +41,8 @@ const ROLE_ZH: Record<string, string> = {
   R1库存经办: "库存经办",
   R1业务负责人: "业务负责人",
 };
+
+const ROLE_ZH = ROLE_LABELS;
 
 const ACTION_ZH: Record<string, string> = {
   ALERT_SCAN_EXECUTED: "执行主动预警巡检",

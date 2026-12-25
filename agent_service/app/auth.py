@@ -15,6 +15,10 @@ import httpx
 from .erp.port import ErpAdapterError
 
 ROLE_PRIORITY = (
+    ("企业主管", "enterprise_director"),
+    ("财务与采购负责人", "enterprise_finance_purchase"),
+    ("仓库负责人", "enterprise_warehouse"),
+    ("业务员", "enterprise_clerk"),
     ("System Manager", "system_manager"),
     ("R1业务负责人", "director"),
     ("R1销售经理", "sales_manager"),
@@ -34,7 +38,7 @@ def map_erp_roles_to_primary(roles: list[str]) -> str:
 
 
 ROLE_NAMES = {code: name for name, code in ROLE_PRIORITY}
-ADMIN_ROLES = {"System Manager", "R1业务负责人"}
+ADMIN_ROLES = {"企业主管", "财务与采购负责人", "System Manager", "R1业务负责人"}
 ActorContext = dict[str, Any]
 CURRENT_ACTOR_CONTEXT: ContextVar[ActorContext | None] = ContextVar("actor", default=None)
 

@@ -8,10 +8,10 @@ from .registry import (DOC_ROLES, L4_NATIVE_ONLY_ACTIONS, PURCHASE, SALES,
 
 def _defaults(role):
     overrides = {}
-    if role in {"R1销售经办", "R1采购经办", "R1库存经办"}:
+    if role in {"业务员", "R1销售经办", "R1采购经办", "R1库存经办"}:
         overrides["run_analysis_sandbox"] = {
             "enabled": False, "requireConfirm": False,
-            "dataScopeNote": "默认仅向经理、业务负责人与系统管理员开放，可按需开启",
+            "dataScopeNote": "经办岗位默认关闭，可由管理员按需开启",
         }
     return {
         "zhLabel": "系统管理员" if role == "System Manager" else role.removeprefix("R1"), "canonicalRole": role, "roleCode": dict(ROLE_PRIORITY)[role],
@@ -101,7 +101,8 @@ def document_roles(doc_type, tool_id):
     if doc_type in ("purchase_order", "sales_order") and tool_id in {
         "prepare_draft", "validate_draft", "create_draft", "update_draft", "search_documents"
     }:
-        return PURCHASE if doc_type == "purchase_order" else SALES
+        roles = PURCHASE if doc_type == "purchase_order" else SALES
+        return roles | {"仓库负责人"} if tool_id == "search_documents" else roles
     return DOC_ROLES.get(doc_type, set())
 
 

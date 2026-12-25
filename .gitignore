@@ -14,6 +14,8 @@ agent_web/dist/
 # Local secrets, keys, databases, and site backup material must never enter the repository.
 .env.*
 !.env.example
+phase0/*.local.json
+phase0/local-*.json
 site_config.json
 common_site_config.json
 *.sql

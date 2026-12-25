@@ -7,9 +7,22 @@ CATALOG = json.loads(Path(__file__).with_name("workbench_catalog.json").read_tex
 
 PRICE_TIERS = json.loads(Path(__file__).with_name("price_tiers.json").read_text())
 
+SETTINGS_ALLOWED_ROLES = frozenset({"System Manager", "企业主管", "财务与采购负责人"})
+STATEMENT_ENTERPRISE_ROLES = frozenset({"企业主管", "财务与采购负责人", "业务员"})
+ENTERPRISE_ROLE_PRIORITY = ("企业主管", "财务与采购负责人", "仓库负责人", "业务员")
+
+
 def _is_english():
     lang = getattr(getattr(frappe, "local", None), "lang", None) or "zh"
     return str(lang).lower().startswith("en")
+
+
+def _resolve_enterprise_role_label(roles):
+    role_set = set(roles or ())
+    for role_name in ENTERPRISE_ROLE_PRIORITY:
+        if role_name in role_set:
+            return role_name
+    return ""
 
 
 def allowed_catalog():
@@ -17,10 +30,11 @@ def allowed_catalog():
 
     groups = []
     roles = set(frappe.get_roles())
+    statement_roles = STATEMENT_ENTERPRISE_ROLES.union(ALLOWED_ROLES)
     use_en = _is_english()
     can_manage_imports = frappe.has_permission("Data Import", "create")
     for group in CATALOG:
-        if group["id"] == "settings" and "System Manager" not in frappe.get_roles():
+        if group["id"] == "settings" and not SETTINGS_ALLOWED_ROLES.intersection(roles):
             continue
         items = []
         for source in group["items"]:
@@ -28,7 +42,7 @@ def allowed_catalog():
             if use_en and item.get("label_en"):
                 item["label"] = item["label_en"]
             if item.get("route") == "/statement-invoice":
-                if not ALLOWED_ROLES.intersection(roles):
+                if not statement_roles.intersection(roles):
                     continue
             elif "page" in item:
                 if not (frappe.has_permission("Item", "read") and frappe.has_permission("Warehouse", "read")):
@@ -99,5 +113,11 @@ def get_context():
                                        order_by="modified desc", page_length=3):
                 recent.append(dict(doc, doctype=dt, label=frappe._(dt)))
     recent.sort(key=lambda doc: str(doc["modified"]), reverse=True)
-    return dict(user=frappe.session.user, groups=groups, recent=recent[:12], price_tiers=PRICE_TIERS,
-                can_view_actions=bool(frappe.has_permission("Workflow Action", "read")))
+    return dict(
+        user=frappe.session.user,
+        groups=groups,
+        recent=recent[:12],
+        price_tiers=PRICE_TIERS,
+        can_view_actions=bool(frappe.has_permission("Workflow Action", "read")),
+        enterprise_role_label=_resolve_enterprise_role_label(frappe.get_roles()),
+    )

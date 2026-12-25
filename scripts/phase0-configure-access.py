@@ -181,6 +181,18 @@ def configure(api,config,apply):
             if not api.get_doc('Workflow Action Master',action):
                 if not apply: raise ValueError('Missing Workflow Action '+action)
                 api.insert('Workflow Action Master',{'workflow_action_name':action});changes.append('Workflow Action:'+action)
+        current_wf=api.get_doc('Workflow',wanted['workflow_name'])
+        enterprise_roles={'业务员','仓库负责人','财务与采购负责人','企业主管'}
+        synthetic_markers=(repr(config['company']),repr('Phase Zero Hardware Trading Demo'))
+        preserved_enterprise=[
+            dict(state=t['state'],action=t['action'],next_state=t['next_state'],allowed=t['allowed'],
+                 condition=t.get('condition') or '',allow_self_approval=t.get('allow_self_approval',0))
+            for t in (current_wf.get('transitions') or [])
+            if t.get('allowed') in enterprise_roles
+            and not any(marker in (t.get('condition') or '') for marker in synthetic_markers)
+        ] if current_wf else []
+        if preserved_enterprise:
+            wanted=dict(wanted,transitions=wanted['transitions']+preserved_enterprise)
         ensure('Workflow',wanted['workflow_name'],wanted)
     audit=api.get_doc('Log Settings','Log Settings')
     retained={'Version','Comment','Permission Log'}

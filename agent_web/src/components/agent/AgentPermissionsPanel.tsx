@@ -40,6 +40,10 @@ interface AgentPermissionsPanelProps {
 }
 
 const CANONICAL_ROLE_ORDER = [
+  "enterprise_director",
+  "enterprise_finance_purchase",
+  "enterprise_warehouse",
+  "enterprise_clerk",
   "sales_clerk",
   "sales_manager",
   "purchase_clerk",
@@ -48,6 +52,24 @@ const CANONICAL_ROLE_ORDER = [
   "director",
   "system_manager",
 ];
+
+const CANONICAL_ROLE_ALIASES: Record<string, string> = {
+  企业主管: "enterprise_director",
+  财务与采购负责人: "enterprise_finance_purchase",
+  仓库负责人: "enterprise_warehouse",
+  业务员: "enterprise_clerk",
+};
+
+const ENTERPRISE_ROLE_SUBTITLES: Record<string, string> = {
+  enterprise_director: "销售审批 · 全系统权限 · 库存直改",
+  企业主管: "销售审批 · 全系统权限 · 库存直改",
+  enterprise_finance_purchase: "采购与财务审批 · 全系统权限 · 库存只读",
+  财务与采购负责人: "采购与财务审批 · 全系统权限 · 库存只读",
+  enterprise_warehouse: "仓储入出库与锁仓管理",
+  仓库负责人: "仓储入出库与锁仓管理",
+  enterprise_clerk: "采销日常业务处理 · 库存只读",
+  业务员: "采销日常业务处理 · 库存只读",
+};
 
 const PRESET_SENSITIVE_FIELDS = [
   "costPrice",
@@ -108,7 +130,21 @@ function getRoleSortIndex(rolePolicy: AgentRolePolicy): number {
   const byCode = CANONICAL_ROLE_ORDER.indexOf(rolePolicy.roleCode);
   if (byCode !== -1) return byCode;
   const byCanonical = CANONICAL_ROLE_ORDER.indexOf(rolePolicy.canonicalRole);
-  return byCanonical === -1 ? 99 : byCanonical;
+  if (byCanonical !== -1) return byCanonical;
+  const alias = CANONICAL_ROLE_ALIASES[rolePolicy.canonicalRole] || CANONICAL_ROLE_ALIASES[rolePolicy.roleCode];
+  if (alias) {
+    const byAlias = CANONICAL_ROLE_ORDER.indexOf(alias);
+    if (byAlias !== -1) return byAlias;
+  }
+  return 99;
+}
+
+function getRoleSubtitle(rolePolicy: AgentRolePolicy): string {
+  return (
+    ENTERPRISE_ROLE_SUBTITLES[rolePolicy.roleCode] ||
+    ENTERPRISE_ROLE_SUBTITLES[rolePolicy.canonicalRole] ||
+    ""
+  );
 }
 
 function getRoleKey(rolePolicy: AgentRolePolicy): string {
@@ -776,7 +812,11 @@ export const AgentPermissionsPanel: React.FC<AgentPermissionsPanelProps> = ({
               <div className="tag-strip" style={{ marginTop: 6 }}>
                 {effectiveRoles.length > 0 ? (
                   effectiveRoles.map((roleCode) => (
-                    <span key={roleCode} className="badge brand">
+                    <span
+                      key={roleCode}
+                      className="badge brand"
+                      title={ENTERPRISE_ROLE_SUBTITLES[roleCode] || undefined}
+                    >
                       {formatRoleName(roleCode)}
                     </span>
                   ))
@@ -1547,6 +1587,7 @@ export const AgentPermissionsPanel: React.FC<AgentPermissionsPanelProps> = ({
                 {sortedRoles.map((rolePolicy) => {
                   const key = getRoleKey(rolePolicy);
                   const active = key === getRoleKey(selectedRolePolicy);
+                  const subtitle = getRoleSubtitle(rolePolicy);
                   return (
                     <button
                       key={key}
@@ -1555,8 +1596,31 @@ export const AgentPermissionsPanel: React.FC<AgentPermissionsPanelProps> = ({
                       aria-selected={active}
                       className={`perm-role-tab ${active ? "active" : ""}`}
                       onClick={() => handleSelectRoleTab(rolePolicy)}
+                      style={
+                        subtitle
+                          ? {
+                              display: "inline-flex",
+                              flexDirection: "column",
+                              alignItems: "flex-start",
+                              gap: 2,
+                              textAlign: "left",
+                            }
+                          : undefined
+                      }
                     >
                       <span>{rolePolicy.zhLabel || formatRoleName(key)}</span>
+                      {subtitle && (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 400,
+                            opacity: active ? 0.85 : 0.78,
+                            lineHeight: 1.25,
+                          }}
+                        >
+                          {subtitle}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1567,6 +1631,11 @@ export const AgentPermissionsPanel: React.FC<AgentPermissionsPanelProps> = ({
                 <div className="perm-section-title">
                   岗位全局约束 — {selectedRolePolicy.zhLabel || formatRoleName(selectedRolePolicy.canonicalRole)}
                 </div>
+                {getRoleSubtitle(selectedRolePolicy) && (
+                  <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: -6 }}>
+                    岗位职责边界：{getRoleSubtitle(selectedRolePolicy)}
+                  </div>
+                )}
 
                 <div className="perm-constraints-grid">
                   <div className="perm-constraint-card">

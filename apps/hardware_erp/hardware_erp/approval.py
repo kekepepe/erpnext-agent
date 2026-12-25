@@ -9,6 +9,7 @@ from frappe.model.workflow import get_workflow, is_transition_condition_satisfie
 from .rules import fingerprint, require_transition
 
 P0_COMPANY = 'Phase Zero Hardware Trading Demo'
+R1_COMPANY = 'R1合成发布验证公司'
 MAKERS = {
     'Purchase Order': 'R1采购经办', 'Sales Order': 'R1销售经办',
     'Payment Entry': 'R1财务经办', 'Purchase Invoice': 'R1财务经办',
@@ -27,7 +28,7 @@ def deny(message):
 
 
 def context(doc):
-    if doc.doctype == "Stock Entry" and doc.company not in (P0_COMPANY, "R1合成发布验证公司"):
+    if doc.doctype == "Stock Entry" and doc.company not in (P0_COMPANY, R1_COMPANY):
         from .inventory_control import is_direct_adjustment
         if is_direct_adjustment(doc):
             return None
@@ -62,6 +63,9 @@ def context(doc):
 
 
 def check_before_validation(doc, method=None):
+    if doc.company not in (P0_COMPANY, R1_COMPANY):
+        from .enterprise_roles import validate_enterprise_approval
+        return validate_enterprise_approval(doc, method)
     ctx = context(doc)
     if ctx is None:
         return
@@ -111,6 +115,9 @@ def validate_actor(doc, ctx):
 
 
 def check_transition(doc, method=None):
+    if doc.company not in (P0_COMPANY, R1_COMPANY):
+        from .enterprise_roles import validate_enterprise_approval
+        return validate_enterprise_approval(doc, method)
     # Executes after native amount calculation for submit, before auto-state mapping.
     ctx = context(doc)
     if ctx is not None:

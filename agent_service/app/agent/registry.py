@@ -7,15 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from ..auth import ADMIN_ROLES, ROLE_NAMES
 
 ALL = set(ROLE_NAMES.values())
-SALES = {"R1销售经办", "R1销售经理"} | ADMIN_ROLES
-PURCHASE = {"R1采购经办", "R1采购经理"} | ADMIN_ROLES
-FULFILLMENT = SALES | {"R1库存经办"}
+SALES = {"业务员", "R1销售经办", "R1销售经理"} | ADMIN_ROLES
+PURCHASE = {"业务员", "R1采购经办", "R1采购经理"} | ADMIN_ROLES
+FULFILLMENT = SALES | {"仓库负责人", "R1库存经办"}
 TRADING = SALES | PURCHASE
 MAKERS = TRADING - {"R1业务负责人"}
 DOC_ROLES = {
     "quotation": SALES, "sales_order": FULFILLMENT,
-    "purchase_order": PURCHASE | {"R1库存经办"},
-    "screenshot_purchase": PURCHASE | {"R1库存经办"}, "shipment": FULFILLMENT,
+    "purchase_order": PURCHASE | {"仓库负责人", "R1库存经办"},
+    "screenshot_purchase": PURCHASE | {"仓库负责人", "R1库存经办"}, "shipment": FULFILLMENT,
     "computer_use_artifact": ALL,
 }
 L4_NATIVE_ONLY_ACTIONS = tuple(

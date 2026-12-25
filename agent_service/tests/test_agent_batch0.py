@@ -62,7 +62,7 @@ def test_catalog_and_policy_contract(client):
     for action in data["l4NativeOnly"]:
         r = client.put(POLICY + "/director", json={"toolOverrides": {action["action"]: True}}, headers=ADMIN)
         assert r.status_code == 422 and r.json()["detail"]["code"] == "L4_ACTION_FORBIDDEN"
-    assert len(data["roles"]) == 7
+    assert len(data["roles"]) == 11
     assert client.get(POLICY, headers={"X-Role": "system_manager", "X-Operator": "admin"}).status_code == 200
     for r in (client.get(POLICY, headers=SALES), client.put(POLICY + "/director", headers=SALES, json={})):
         assert r.status_code == 403 and r.json()["detail"]["code"] == "ADMIN_REQUIRED"
@@ -320,3 +320,43 @@ def test_analytics_defaults(client, role, enabled):
     data = client.get(ME, headers={"X-Operator": "fixture", "X-Role": role}).json()["data"]
     assert is_permitted(data, "query_erp_report")
     assert is_permitted(data, "run_analysis_sandbox") is enabled
+
+
+@pytest.mark.parametrize("role,code,admin", [
+    ("企业主管", "enterprise_director", True),
+    ("财务与采购负责人", "enterprise_finance_purchase", True),
+    ("仓库负责人", "enterprise_warehouse", False),
+    ("业务员", "enterprise_clerk", False),
+])
+def test_enterprise_permissions(client, role, code, admin):
+    headers = {"X-Operator": "demo", "X-Role": code}
+    data = client.get(ME, headers=headers).json()["data"]
+    actor = data["actor"]
+    assert actor["role"] == code and actor["isAdmin"] is admin
+    assert map_erp_roles_to_primary([role] + (["System Manager"] if admin else [])) == code
+    policies = client.get(POLICY, headers=ADMIN).json()["data"]["roles"]
+    assert next(p for p in policies if p["roleCode"] == code)["zhLabel"] == role
+    assert client.get(POLICY, headers=headers).status_code == (200 if admin else 403)
+    if admin:
+        assert data["summary"]["permittedToolsCount"] == 36
+    elif role == "业务员":
+        assert all(is_permitted(data, tool) for tool in ("resolve_price", "suggest_restock", "create_draft"))
+        assert not is_permitted(data, "run_analysis_sandbox")
+    else:
+        assert all(is_permitted(data, tool) for tool in ("get_stock", "get_shipments", "get_backorders"))
+        assert not is_permitted(data, "create_draft") and not is_permitted(data, "calculate_quote")
+    store = client.app.state.store
+    for dt in ("purchase_order", "screenshot_purchase"):
+        scoped = evaluate_effective_permissions(actor, store, {}, {"docType": dt})
+        assert is_permitted(scoped, "search_documents")
+    limited = evaluate_effective_permissions(actor, store, {"readOnly": True}, {"docType": "quotation"})
+    assert not is_permitted(limited, "create_draft")
+    denied = evaluate_effective_permissions(actor, store, {}, {"allowedRoles": ["R1销售经理"]})
+    assert denied["summary"]["permittedToolsCount"] == 0
+
+
+def test_unmapped_finance_role(client):
+    assert map_erp_roles_to_primary(["R1财务经办"]) == "unmapped"
+    actor = {"authenticated": True, "canonicalRoles": ["R1财务经办"]}
+    data = evaluate_effective_permissions(actor, client.app.state.store)
+    assert data["summary"]["permittedToolsCount"] == 0
