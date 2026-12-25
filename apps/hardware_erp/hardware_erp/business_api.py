@@ -724,6 +724,44 @@ def _add_inventory_fields(rows, warehouses=None, companies=None):
                 r[target] = format_quantity(sum(values))
 
 
+def _add_order_reservations(rows, base):
+    """Read only visible SO lines. Missing access or an unavailable SRE table is unknown, never zero."""
+    import frappe
+
+    if not rows:
+        return
+    dt = "Stock Reservation Entry"
+    filters = {"voucher_type": "Sales Order", "voucher_no": ["in", sorted({r["salesOrderId"] for r in rows})],
+               "docstatus": 1, "status": ["in", ["Reserved", "Partially Delivered"]]}
+    locked = {}
+    try:
+        readable = frappe.has_permission(dt, "read")
+        if readable:
+            fields = ["voucher_no", "voucher_detail_no", "reserved_qty", "delivered_qty", "warehouse"]
+            locations = {(r["salesOrderId"], r["salesOrderLineId"]): r["warehouse"] for r in rows}
+            for entry in _read_pages(dt, filters, fields):
+                key = entry.get("voucher_no"), entry.get("voucher_detail_no")
+                if key not in locations or (entry.get("warehouse") and entry["warehouse"] != locations[key]):
+                    continue
+                reserved = _known_qty(entry.get("reserved_qty"))
+                delivered = _known_qty(entry.get("delivered_qty") or 0)
+                if reserved is None or delivered is None:
+                    readable = False
+                    break
+                locked[key] = locked.get(key, Decimal(0)) + max(Decimal(0), reserved - delivered)
+    except Exception:
+        # Older sites may lack the DocType or reject a paged read. Discard any partial totals.
+        readable = False
+    for row in rows:
+        if not readable or not row["salesOrderLineId"]:
+            base["complete"] = False
+            row.update(ownLockedQty=None, unreservedDemandQty=None)
+            continue
+        own = locked.get((row["salesOrderId"], row["salesOrderLineId"]), Decimal(0))
+        row.update(ownLockedQty=format_quantity(own),
+                   unreservedDemandQty=format_quantity(max(Decimal(0), Decimal(row["demandQty"]) - own)))
+
+
 def _read_business(action, operator, args):
     import frappe
 
@@ -774,6 +812,13 @@ def _read_business(action, operator, args):
                          "stockUom": b.get("stock_uom"), "basis": basis, "asOf": base["asOf"], "source": "erpnext",
                          **{k: format_quantity(v) if v is not None else None for k, v in quantities.items()}})
         _add_inventory_fields(rows, set(visible), companies)
+        for row in rows:
+            if row.get("freeAvailableQty") is not None:
+                basis = "实际现存、硬锁仓与扣除硬锁仓及未覆盖出库草稿后的自由可发库存"
+                row.update(actualAvailableQty=row["freeAvailableQty"], basis=basis)
+                if row["inTransitQty"] is not None:
+                    row["projectedAvailableQty"] = format_quantity(Decimal(row["freeAvailableQty"]) +
+                                                                   Decimal(row["inTransitQty"]))
         return {**base, "rows": rows, "basis": basis, "coverage": f"授权仓库 {len(visible)} 个，库存 {len(rows)} 行"}
 
     if action == "documents":
@@ -850,7 +895,8 @@ def _read_business(action, operator, args):
                     continue
                 if qty <= sent:
                     continue
-                row.update(salesOrderId=name, quantity=format_quantity(qty), deliveredQty=format_quantity(sent),
+                row.update(salesOrderId=name, salesOrderLineId=item.get("name"),
+                           quantity=format_quantity(qty), deliveredQty=format_quantity(sent),
                            backorderQty=format_quantity(qty - sent), demandQty=format_quantity(qty - sent))
             else:
                 order = item.get("against_sales_order")
@@ -859,6 +905,8 @@ def _read_business(action, operator, args):
                 row.update(shipmentId=name, salesOrderId=order, orderLineId=item.get("so_detail"),
                            shippedQty=format_quantity(qty) if qty is not None else None)
             rows.append(row)
+    if action == "backorders":
+        _add_order_reservations(rows, base)
     if action == "documents":
         offset = (page - 1) * size
         total = len(rows)
@@ -1444,8 +1492,9 @@ def validate_quotation_payload(body) -> None:
 
 def serialize_quotation(doc) -> dict:
     lines = []
-    for row in (doc.get("items") or []):
+    for i, row in enumerate(doc.get("items") or [], 1):
         lines.append({
+            "lineNo": int(getattr(row, "idx", None) or i), "lineId": row.get("name"),
             "productId": row.item_code, "warehouseId": row.get("warehouse"),
             "productName": row.get("item_name") or row.item_code,
             "englishName": row.get("custom_trade_name_en") or "",
@@ -1597,9 +1646,10 @@ def _serialize_trade(kind, doc):
     status = int(doc.docstatus)
     version = str(doc.modified)
     lines = []
-    for r in doc.get("items") or []:
+    for i, r in enumerate(doc.get("items") or [], 1):
         shipped = format_quantity(r.get("delivered_qty" if sales else "received_qty") or 0)
-        lines.append({"lineId": r.get("name"), "productId": r.get("item_code"), "productName": r.get("item_name"),
+        lines.append({"lineNo": int(getattr(r, "idx", None) or i), "lineId": r.get("name"),
+                      "productId": r.get("item_code"), "productName": r.get("item_name"),
                       "englishName": r.get("custom_trade_name_en") or "", "uom": r.get("uom"),
                       "quantity": format_quantity(r.get("qty")), "rate": format_quantity(r.get("rate")),
                       "amount": format_quantity(r.get("amount")), "warehouseId": r.get("warehouse"),
@@ -1607,7 +1657,7 @@ def _serialize_trade(kind, doc):
     return {"id": doc.name, "orderType": kind, "companyId": doc.company, "version": version, "revision": version,
             "docstatus": status, "status": ("draft", "submitted", "cancelled")[status],
             "partnerId": doc.get("customer" if sales else "supplier"),
-            "partnerName": doc.get("customer_name" if sales else "supplier_name"),
+            "partnerName": doc.get("customer_name" if sales else "supplier_name") or doc.get("customer" if sales else "supplier"),
             "currency": doc.get("currency"), "grandTotal": format_quantity(doc.get("grand_total")),
             "transactionDate": str(doc.get("transaction_date")),
             "deliveryDate": str(doc.get("delivery_date" if sales else "schedule_date")), "lines": lines}

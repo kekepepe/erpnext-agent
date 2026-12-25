@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
-import { formatOperatorName } from "../utils/zhLabels";
+import { formatAiAnalysisStatus, formatOperatorName, formatRecommendationLabel } from "../utils/zhLabels";
 import { DocLink } from "./DocLink";
 import type {
   ChatQuotationResult,
@@ -57,6 +57,15 @@ const STAGE_LABELS: Record<string, { text: string; tone: string }> = {
   pending_manager: { text: "待经理复核（已锁定）", tone: "brand" },
   confirmed: { text: "已正式确认", tone: "ok" },
 };
+
+function formatMarginPctDisplay(val?: string | null): { text: string; isPending: boolean } {
+  if (val === null || val === undefined) return { text: "待核实", isPending: true };
+  const s = String(val).trim();
+  if (!s || s.toLowerCase() === "null" || s.toLowerCase() === "undefined") {
+    return { text: "待核实", isPending: true };
+  }
+  return { text: s.endsWith("%") ? s : `${s}%`, isPending: false };
+}
 
 export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
   activeResult,
@@ -354,6 +363,66 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
         <div className="agent-workbench-hint">
           提示：在「AI 对话中枢」中可先做零写入试算与人工确认保存草稿，再回到此处执行完整行内编辑、经理复核与正式定稿。
         </div>
+        {(activeResult.draftSaveResult || activeResult.aiAnalysisResult) && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10, marginBottom: 12 }}>
+            {activeResult.draftSaveResult && (
+              <div className={`alert-box ${activeResult.draftSaveResult.saved ? "ok" : "err"}`} style={{ margin: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                  <strong>ERP 草稿保存状态</strong>
+                  <span className={`badge ${activeResult.draftSaveResult.saved ? "ok" : "danger"}`}>
+                    {activeResult.draftSaveResult.saved ? "已保存" : "未保存"}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                  <div>
+                    单号：<strong>{activeResult.draftSaveResult.erpDocId || q.id}</strong>
+                    {activeResult.draftSaveResult.readBackVerified ? "（ERP 回读确认）" : ""}
+                  </div>
+                  {activeResult.draftSaveResult.message && <div>{activeResult.draftSaveResult.message}</div>}
+                </div>
+              </div>
+            )}
+            {activeResult.aiAnalysisResult && (
+              <div
+                className={`alert-box ${
+                  activeResult.aiAnalysisResult.status === "completed" && !activeResult.aiAnalysisResult.pendingVerification
+                    ? "ok"
+                    : "warn"
+                }`}
+                style={{ margin: 0 }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                  <strong>AI 风险分析状态</strong>
+                  <span
+                    className={`badge ${
+                      activeResult.aiAnalysisResult.status === "completed" && !activeResult.aiAnalysisResult.pendingVerification
+                        ? "ok"
+                        : "warn"
+                    }`}
+                  >
+                    {formatAiAnalysisStatus(activeResult.aiAnalysisResult.status)}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                  {activeResult.aiAnalysisResult.status === "failed" ? (
+                    <strong>ERP 草稿已保存，请勿重复创建；AI 分析暂不可用，请人工核对单据</strong>
+                  ) : activeResult.aiAnalysisResult.message ? (
+                    <div>{activeResult.aiAnalysisResult.message}</div>
+                  ) : activeResult.aiAnalysisResult.pendingVerification || activeResult.aiAnalysisResult.status === "pending_verification" ? (
+                    <div>部分关键业务依据缺失，AI 结论已标记为「待人工核实」，请人工核对后再决定。</div>
+                  ) : (
+                    <div>已完成价格、库存与毛利风控核验。</div>
+                  )}
+                  {activeResult.aiAnalysisResult.missingEvidence && activeResult.aiAnalysisResult.missingEvidence.length > 0 && (
+                    <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
+                      待核实依据：{activeResult.aiAnalysisResult.missingEvidence.join("、")}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {activeResult.rejectReason && isDraft && (
           <div className="alert-box err" style={{ marginBottom: 12 }}>
             <strong>经理退回意见：</strong>
@@ -696,37 +765,61 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
             </div>
           )}
 
-          {activeResult.approvalMode === 2 && activeResult.advisory && (
-            <div className="advisory-card">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span
-                  className={`badge ${
-                    activeResult.advisory.recommendation === "APPROVE"
-                      ? "ok"
-                      : activeResult.advisory.recommendation === "REJECT"
-                        ? "danger"
-                        : "warn"
-                  }`}
-                >
-                  Agent 建议：{activeResult.advisory.recommendationLabel}
-                </span>
-                <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                  预估整单毛利率：<strong>{activeResult.advisory.estimatedMarginPct}%</strong>
-                </span>
-              </div>
-              <p style={{ margin: "8px 0", fontSize: 13 }}>{activeResult.advisory.summary}</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                {(activeResult.advisory.checks || []).map((ck) => (
-                  <div key={ck.code} style={{ fontSize: 12.5 }}>
-                    <span className={`badge ${ck.level}`} style={{ marginRight: 6 }}>
-                      {ck.title}
-                    </span>
-                    <span style={{ color: "var(--text-secondary)" }}>{ck.detail}</span>
-                  </div>
-                ))}
-              </div>
+          {activeResult.approvalMode === 2 && activeResult.aiAnalysisResult?.status === "failed" && !activeResult.advisory && (
+            <div className="alert-box warn" style={{ marginTop: 10 }}>
+              <strong>ERP 草稿已保存，请勿重复创建；AI 分析暂不可用，请人工核对单据</strong>
             </div>
           )}
+
+          {activeResult.approvalMode === 2 && activeResult.advisory && (() => {
+            const adv = activeResult.advisory;
+            const isPendingVerif =
+              adv.recommendation === "PENDING_VERIFICATION" ||
+              Boolean(adv.pendingVerification) ||
+              activeResult.aiAnalysisResult?.status === "pending_verification";
+            const badgeTone = isPendingVerif
+              ? "warn"
+              : adv.recommendation === "APPROVE"
+                ? "ok"
+                : adv.recommendation === "REJECT"
+                  ? "danger"
+                  : "warn";
+            const recLabel = adv.recommendationLabel || formatRecommendationLabel(adv.recommendation);
+            const margin = formatMarginPctDisplay(adv.estimatedMarginPct);
+            return (
+              <div className="advisory-card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className={`badge ${badgeTone}`}>
+                    Agent 建议：{recLabel}
+                  </span>
+                  <span style={{ fontSize: 12.5, color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    预估整单毛利率：
+                    {margin.isPending ? (
+                      <span className="badge warn">待核实</span>
+                    ) : (
+                      <strong>{margin.text}</strong>
+                    )}
+                  </span>
+                </div>
+                {adv.summary && <p style={{ margin: "8px 0", fontSize: 13 }}>{adv.summary}</p>}
+                {adv.missingEvidence && adv.missingEvidence.length > 0 && (
+                  <div style={{ fontSize: 12.2, color: "var(--warn)", marginBottom: 6 }}>
+                    缺失依据（待人工核实）：{adv.missingEvidence.join("、")}
+                  </div>
+                )}
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {(adv.checks || []).map((ck) => (
+                    <div key={ck.code} style={{ fontSize: 12.5 }}>
+                      <span className={`badge ${ck.level}`} style={{ marginRight: 6 }}>
+                        {ck.title}
+                      </span>
+                      <span style={{ color: "var(--text-secondary)" }}>{ck.detail}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {activeResult.approvalMode === 3 && (
             <>
@@ -736,16 +829,27 @@ export const QuotationArtifactCard: React.FC<QuotationArtifactCardProps> = ({
               <div className="decision-grid">
                 {(activeResult.decisionOptions || []).map((opt) => {
                   const chosen = activeResult.selectedOptionId === opt.id;
+                  const margin = formatMarginPctDisplay(opt.estimatedMarginPct);
+                  const isPending =
+                    activeResult.advisory?.recommendation === "PENDING_VERIFICATION" ||
+                    activeResult.aiAnalysisResult?.status === "pending_verification";
                   return (
                     <div key={opt.id} className={`decision-card ${chosen ? "selected" : ""}`}>
                       <div>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                           <strong style={{ fontSize: 13.5, lineHeight: 1.4 }}>{opt.title}</strong>
-                          <span className={`badge ${opt.recommended ? "ok" : ""}`}>{opt.tag}</span>
+                          <span className={`badge ${opt.recommended ? (isPending ? "warn" : "ok") : ""}`}>{opt.tag}</span>
                         </div>
-                        <div style={{ fontSize: 13.5, margin: "8px 0" }}>
-                          合计 <strong style={{ color: "var(--brand)" }}>¥{opt.grandTotal}</strong> · 预估毛利{" "}
-                          <strong>{opt.estimatedMarginPct}%</strong>
+                        <div style={{ fontSize: 13.5, margin: "8px 0", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span>
+                            合计 <strong style={{ color: "var(--brand)" }}>¥{opt.grandTotal}</strong>
+                          </span>
+                          <span>· 预估毛利</span>
+                          {margin.isPending ? (
+                            <span className="badge warn">待核实</span>
+                          ) : (
+                            <strong>{margin.text}</strong>
+                          )}
                         </div>
                         <div style={{ fontSize: 12.2, color: "var(--text-secondary)", lineHeight: 1.55 }}>
                           <div>交期：{opt.deliveryImpact}</div>

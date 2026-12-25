@@ -14,7 +14,9 @@ from .sessions import forbidden, invalid, now_iso, uid
 LABELS = {
     "impaCode": "IMPA码", "shortName": "简名", "taxInclusiveRate": "含税单价",
     "reservedStockQty": "锁仓数量", "unsettledOutQty": "已出库未核算",
-    "unsettledInQty": "已入库未核算", "freeAvailableQty": "可用数量",
+    "unsettledInQty": "已入库未核算", "freeAvailableQty": "仓内自由库存",
+    "salesOrderLineId": "原订单行", "ownLockedQty": "本单已锁仓", "unreservedDemandQty": "未锁仓需求",
+    "remainingFreeAfterFill": "分配后剩余自由库存",
     "baseNetTotal": "本位币未税净额", "docstatus": "单据状态码", "isReturn": "是否退货", "partnerName": "往来单位名称", "partnerGroup": "往来单位组",
     "itemGroup": "商品组", "paidAmount": "付款额", "amount": "金额", "outstanding": "未结金额", "invoiced": "已开票金额",
     "balanceQty": "结存数量", "inQty": "入库数量", "outQty": "出库数量", "receivedQty": "已收数量", "pendingQty": "待处理数量",
@@ -35,12 +37,13 @@ LABELS = {
     "minStockQty": "安全库存", "threshold": "预警阈值", "expectedReshipDate": "预计补发日",
     "before": "原值", "after": "新值", "count": "行数", "companyId": "公司",
 }
-NUMERIC = {k for k in LABELS if k.endswith("Qty")} | {"taxInclusiveRate", "quantity", "grandTotal", "baseNetTotal", "count", "amount", "paidAmount", "invoiced", "outstanding"}
+NUMERIC = {k for k in LABELS if k.endswith("Qty")} | {"remainingFreeAfterFill", "taxInclusiveRate", "quantity", "grandTotal", "baseNetTotal", "count", "amount", "paidAmount", "invoiced", "outstanding"}
 SOURCES = {"synthetic": "演练数据", "erpnext": "ERPNext", "assistant_ledger": "助手台账", "merged": "合并核对"}
 KINDS = {"query_erp_report": ("analytics", "受控业务报表"), "get_backorders": ("backorders", "欠货明细"), "get_stock": ("stock", "分仓库存"),
          "get_shipments": ("shipments", "发货批次"), "search_documents": ("documents", "授权单据"),
          "list_alerts": ("alerts", "已有预警"), "lookup_tracking": ("tracking", "物流关联")}
-STOCK = {"reservedStockQty", "unsettledOutQty", "unsettledInQty", "freeAvailableQty",
+STOCK = {"ownLockedQty", "unreservedDemandQty", "remainingFreeAfterFill",
+         "reservedStockQty", "unsettledOutQty", "unsettledInQty", "freeAvailableQty",
          "actualQty", "reservedQty", "actualAvailableQty", "inTransitQty", "projectedAvailableQty",
          "availableQty", "fulfillableQty", "shortageQty"}
 OPS = {"gt": gt, "gte": ge, "lt": lt, "lte": le, "eq": eq, "ne": ne}
@@ -64,9 +67,9 @@ def hidden_columns(blocked):
         denied.update(STOCK)
         denied.add("amount")
     if denied & {"quantity", "demandQty", "deliveredQty", "backorderQty"}:
-        denied.update({"quantity", "demandQty", "deliveredQty", "backorderQty", "fulfillableQty", "shortageQty"})
+        denied.update({"unreservedDemandQty", "remainingFreeAfterFill", "quantity", "demandQty", "deliveredQty", "backorderQty", "fulfillableQty", "shortageQty"})
     if denied & {"salesOrderId", "sourceOrderIds", "docId"}:
-        denied.update({"salesOrderId", "sourceOrderIds", "docId", "sourceRowIds"})
+        denied.update({"salesOrderLineId", "salesOrderId", "sourceOrderIds", "docId", "sourceRowIds"})
     return denied
 
 
@@ -150,20 +153,39 @@ def calculate_shortage(demand, stock, warehouse=""):
                 "productName": lines[0].get("productName"), "uom": lines[0].get("uom"),
                 "sourceOrderIds": list(dict.fromkeys(r.get("salesOrderId") for r in lines)),
                 "sourceRowIds": [r["rowId"] for r in lines]}
-        if (not sku or not wh or len(entries) != 1 or entries[0].get("actualAvailableQty") is None
-                or not entries[0].get("stockUom") or len(set(item["sourceRowIds"])) != len(lines)
-                or any(r.get("uom") != entries[0]["stockUom"] or r.get("demandQty") is None for r in lines)):
+        if any((demand["source"] == "erpnext" or r.get("source") == "erpnext" or "ownLockedQty" in r)
+               and r.get("ownLockedQty") in (None, "") for r in lines):
+            pending.append({**item, "reason": "本单锁仓归属待核实，未估算缺口"})
+            continue
+        snapshot = entries[0] if len(entries) == 1 else {}
+        pool = snapshot.get("freeAvailableQty")
+        if pool is None:
+            pool = snapshot.get("actualAvailableQty")
+        if (not sku or not wh or pool in (None, "")
+                or not snapshot.get("stockUom") or len(set(item["sourceRowIds"])) != len(lines)
+                or any(r.get("uom") != snapshot["stockUom"] or r.get("demandQty") is None for r in lines)):
             pending.append({**item, "reason": "库存、原单行或单位待核实"})
             continue
-        need = sum(decimal(r["demandQty"]) for r in lines)
-        available = decimal(entries[0]["actualAvailableQty"])
-        fill = min(need, max(Decimal(0), available))
-        rows.append({**item, "demandQty": fmt(need), "availableQty": fmt(available),
-                     "fulfillableQty": fmt(fill), "shortageQty": fmt(need - fill)})
+        # A reservation may cover only its own line in its original warehouse.
+        need = own = Decimal(0)
+        for line in lines:
+            qty = decimal(line["demandQty"])
+            locked = decimal(line.get("ownLockedQty", 0)) if wh == line.get("warehouse") else Decimal(0)
+            need += qty
+            own += min(qty, max(Decimal(0), locked))
+        # Allocate the single Bin snapshot once, after capping each line's credit.
+        unreserved = need - own
+        free = max(Decimal(0), decimal(pool))
+        free_fill = min(unreserved, free)
+        fill = own + free_fill
+        rows.append({**item, "demandQty": fmt(need), "ownLockedQty": fmt(own),
+                     "unreservedDemandQty": fmt(unreserved), "freeAvailableQty": fmt(free),
+                     "availableQty": fmt(own + free), "fulfillableQty": fmt(fill),
+                     "shortageQty": fmt(need - fill), "remainingFreeAfterFill": fmt(free - free_fill)})
     warnings = list(demand["warnings"]) + list(stock["warnings"])
     if pending:
-        warnings.append(f"有 {len(pending)} 组库存或单位未知，未估算缺口。")
-    scope = f'{demand["coverage"]} · 核对仓库 {warehouse or "按原单分仓"} · 按商品汇总，现存减占用，不含在途'
+        warnings.append(f"有 {len(pending)} 组锁仓归属、库存或单位未知，未估算缺口。")
+    scope = f'{demand["coverage"]} · 核对仓库 {warehouse or "按原单分仓"} · 按商品汇总，先用本单锁仓，再分配仓内自由库存，不含在途'
     source = demand["source"] if stock["source"] == demand["source"] else "merged"
     return table("shortage", "欠货与库存缺口核对", rows, source, scope, as_of=stock["asOf"],
                  pendingRows=pending, warnings=warnings, complete=not pending and stock["complete"] and demand["complete"],
@@ -430,7 +452,7 @@ def _read(box, name, params, perms):
         scope += " · " + "、".join(visible)
     extra = {k: snapshot[k] for k in ("total", "page", "pageSize", "hasMore") if k in snapshot}
     warnings = list(snapshot.get("warnings", []))
-    if name == "get_stock" and (not rows or any(r.get("actualAvailableQty") is None for r in rows)
+    if name == "get_stock" and (not rows or any(r.get("freeAvailableQty") is None and r.get("actualAvailableQty") is None for r in rows)
             or set(params["skus"]) - {r.get("sku") for r in rows}):
         warnings.append("部分库存快照缺失或实际可发未知，不按零估算。")
     return table(kind, title, rows, source, scope, as_of=snapshot["asOf"], complete=snapshot["complete"] and not warnings,
@@ -446,6 +468,9 @@ def export_file(box, data, params):
     fields = params["fields"]
     fields_of(data, fields)
     columns = [col for col in data["columns"] if not fields or col["key"] in fields]
+    if data["kind"] == "shortage" and params["format"] == "pdf" and not fields:
+        # SKU is also productId. The page header already shows the source and snapshot time.
+        columns = [col for col in columns if col["key"] not in {"productId", "source", "asOf"}]
     export_id, ext = uid("exp"), params["format"]
     meta = {"exportId": export_id, "filename": f'{data["title"]}.{ext}', "format": ext,
             "downloadUrl": "/api/v2/agent/exports/" + export_id, "rowCount": len(data["rows"]),

@@ -18,7 +18,9 @@ from ..security import SecretVault
 from ..storage import AgentStore, utc_now_iso
 from ..templates.quotation_pdf import render_quotation_pdf
 from ..templates.quotation_xlsx import render_quotation_xlsx
-from .approval_engine import MODE_LABELS, build_approval_analysis, compute_human_diff
+from .approval_engine import (
+    MODE_LABELS, build_approval_analysis, compute_human_diff, draft_results, finish_draft, start_draft,
+)
 
 
 def _find_customer_from_text(text: str, customers: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -149,17 +151,18 @@ def _compose_quotation_response(
     qid = saved["erpQuotationId"]
     mode = int(pkg.get("approvalMode", 1))
     warnings: list[str] = []
-    for ln in erp_doc.get("lines") or []:
+    for idx, ln in enumerate(erp_doc.get("lines") or [], 1):
         if ln.get("belowMinimumSale"):
-            warnings.append(f"第{ln['lineNo']}行 {ln['productId']} 低于最低售价参考 ¥{ln.get('minimumSaleRate')}")
+            warnings.append(f"第{ln.get('lineNo') or idx}行 {ln.get('productId', '')} 低于最低售价参考 ¥{ln.get('minimumSaleRate')}")
         if ln.get("uomWarning"):
             warnings.append(ln["uomWarning"])
         if ln.get("stockShortage"):
             warnings.append(
-                f"第{ln['lineNo']}行 {ln['productId']} 需求 {ln.get('stockQtyRequired', ln['quantity'])}{ln.get('stockUom', ln['uom'])}，超过当前现货 {ln.get('stockQty')}"
+                f"第{ln.get('lineNo') or idx}行 {ln.get('productId', '')} 需求 {ln.get('stockQtyRequired', ln.get('quantity'))}{ln.get('stockUom', ln.get('uom', ''))}，超过当前现货 {ln.get('stockQty')}"
             )
 
     return {
+        **draft_results(erp_doc, pkg),
         "recordId": saved["id"],
         "erpQuotationId": qid,
         "erpMode": erp_mode,
@@ -291,6 +294,7 @@ def run_quotation_walking_skeleton(
     valid_till = options["defaults"].get("validTill", "")
 
     matched_lines: list[dict[str, Any]] = []
+    quotes = {}
     unmatched_items: list[dict[str, Any]] = []
 
     for entry in raw_items_to_match:
@@ -344,6 +348,7 @@ def run_quotation_walking_skeleton(
             posting_date=tx_date,
             uom=uom or None,
         )
+        quotes[selected_pid, quote.get("uom") or uom] = quote
         selected_price = quote["selected"]
         matched_lines.append(
             {
@@ -374,6 +379,7 @@ def run_quotation_walking_skeleton(
             quantity="10",
             posting_date=tx_date,
         )
+        quotes[fallback_prod["id"], fallback_prod["uom"]] = quote
         matched_lines.append(
             {
                 "productId": fallback_prod["id"],
@@ -413,18 +419,7 @@ def run_quotation_walking_skeleton(
         payload=draft_payload,
     )
 
-    # Evaluate 3-mode approval analysis (None => auto-route; 1/2/3 => explicit mode)
-    analysis = build_approval_analysis(
-        erp_doc,
-        requested_mode=requested_approval_mode if requested_approval_mode in (1, 2, 3) else None,
-        unmatched_count=len(unmatched_items),
-    )
-    approval_mode = analysis["approvalMode"]
-    erp_doc["approvalMode"] = approval_mode
-    policy = store.get_approval_policy()
-
-    xlsx_path, pdf_path = _render_all_templates(erp_doc, export_dir)
-
+    erp_doc = start_draft(erp_doc, "quotation")
     existing_rec = store.get_quotation_record(erp_doc["id"])
     record_id = existing_rec["id"] if existing_rec else f"AQ-{uuid.uuid4().hex[:10].upper()}"
     saved = store.save_quotation_record(
@@ -434,16 +429,43 @@ def run_quotation_walking_skeleton(
             "customerId": erp_doc["customerId"],
             "customerName": erp_doc["customerName"],
             "priceList": erp_doc.get("priceList", ""),
-            "approvalMode": approval_mode,
+            "approvalMode": 1,
             "status": erp_doc["status"],
             "parseMode": parse_mode,
             "sourceMessage": f"[{file_source_label}] {message}".strip() if file_source_label else message,
             "payload": erp_doc,
-            "exportXlsxPath": str(xlsx_path),
+            "exportXlsxPath": "",
             "createdBy": operator,
         }
     )
 
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action="create_quotation_draft",
+        target_type="Quotation",
+        target_id=erp_doc["id"],
+        status="OK",
+        detail={
+            "draftSaveResult": erp_doc["draftSaveResult"],
+            "recordId": record_id,
+            "parseMode": parse_mode,
+            "requestedApprovalMode": requested_approval_mode,
+            "unmatchedCount": len(unmatched_items),
+            "lineCount": len(erp_doc["lines"]),
+            "grandTotal": erp_doc["grandTotal"],
+        },
+    )
+
+    analysis, xlsx_path, pdf_path = finish_draft(
+        erp_doc, analyze=build_approval_analysis, render=_render_all_templates, export_dir=export_dir,
+        requested_mode=requested_approval_mode, unmatched_count=len(unmatched_items),
+        products=products, matches=matched_lines, quotes=quotes,
+    )
+    saved = store.save_quotation_record({**saved, "payload": erp_doc, "approvalMode": analysis["approvalMode"],
+                                      "exportXlsxPath": xlsx_path, "exportPdfPath": pdf_path})
+    policy = store.get_approval_policy()
+    approval_mode = analysis["approvalMode"]
     existing_pkg = store.get_approval_package(erp_doc["id"])
     ai_original = existing_pkg["aiOriginal"] if existing_pkg else copy.deepcopy(erp_doc)
     pkg = store.save_approval_package(
@@ -459,23 +481,6 @@ def run_quotation_walking_skeleton(
             "selectedOptionId": existing_pkg.get("selectedOptionId", "") if existing_pkg else "",
             "exportPdfPath": str(pdf_path),
         }
-    )
-
-    store.record_audit(
-        operator=operator,
-        role=role,
-        action="create_quotation_draft",
-        target_type="Quotation",
-        target_id=erp_doc["id"],
-        status="OK",
-        detail={
-            "recordId": record_id,
-            "parseMode": parse_mode,
-            "approvalMode": approval_mode,
-            "unmatchedCount": len(unmatched_items),
-            "lineCount": len(erp_doc["lines"]),
-            "grandTotal": erp_doc["grandTotal"],
-        },
     )
 
     reply_lines = [
@@ -523,13 +528,10 @@ def update_quotation_draft_flow(
         quotation_id=erp_id,
         payload=payload,
     )
+    updated_doc = start_draft(updated_doc, "quotation")
     requested_mode = payload.get("approvalMode")
     if requested_mode not in (1, 2, 3):
         requested_mode = prev_pkg["approvalMode"] if prev_pkg else existing["approvalMode"]
-
-    analysis = build_approval_analysis(updated_doc, requested_mode=int(requested_mode))
-    updated_doc["approvalMode"] = analysis["approvalMode"]
-    xlsx_path, pdf_path = _render_all_templates(updated_doc, export_dir)
 
     # Alias flywheel write-back whenever human edits/confirms a line with rawText
     aliases_written = _persist_aliases_from_lines(
@@ -543,11 +545,51 @@ def update_quotation_draft_flow(
     human_diff = compute_human_diff(ai_original, updated_doc)
     policy = store.get_approval_policy()
 
+    saved = store.save_quotation_record(
+        {
+            "id": existing["id"],
+            "erpQuotationId": erp_id,
+            "customerId": updated_doc["customerId"],
+            "customerName": updated_doc["customerName"],
+            "priceList": updated_doc.get("priceList", ""),
+            "approvalMode": 1,
+            "status": updated_doc["status"],
+            "parseMode": existing["parseMode"],
+            "sourceMessage": existing["sourceMessage"],
+            "payload": updated_doc,
+            "exportXlsxPath": "",
+            "createdBy": existing["createdBy"],
+            "confirmedBy": "",
+            "confirmedAt": "",
+        }
+    )
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action="update_quotation_draft",
+        target_type="Quotation",
+        target_id=erp_id,
+        status="OK",
+        detail={
+            "draftSaveResult": updated_doc["draftSaveResult"],
+            "revision": updated_doc.get("revision"),
+            "diffCount": len(human_diff),
+            "aliasesWritten": aliases_written,
+            "requestedApprovalMode": requested_mode,
+            "grandTotal": updated_doc["grandTotal"],
+        },
+    )
+    analysis, xlsx_path, pdf_path = finish_draft(
+        updated_doc, analyze=build_approval_analysis, render=_render_all_templates, export_dir=export_dir,
+        requested_mode=requested_mode,
+    )
+    saved = store.save_quotation_record({**saved, "payload": updated_doc, "approvalMode": analysis["approvalMode"],
+                                      "exportXlsxPath": xlsx_path, "exportPdfPath": pdf_path})
     # Preserve frozen decision options when applying an option/switching mode;
     # regenerate fresh baseline options & clear selection only on manual human edits.
     effective_options = (
         preserve_decision_options
-        if preserve_decision_options is not None and len(preserve_decision_options) > 0
+        if preserve_decision_options and updated_doc["aiAnalysisResult"]["status"] != "failed"
         else analysis["decisionOptions"]
     )
     effective_selected_opt = (
@@ -556,24 +598,6 @@ def update_quotation_draft_flow(
         else ""
     )
 
-    saved = store.save_quotation_record(
-        {
-            "id": existing["id"],
-            "erpQuotationId": erp_id,
-            "customerId": updated_doc["customerId"],
-            "customerName": updated_doc["customerName"],
-            "priceList": updated_doc.get("priceList", ""),
-            "approvalMode": analysis["approvalMode"],
-            "status": updated_doc["status"],
-            "parseMode": existing["parseMode"],
-            "sourceMessage": existing["sourceMessage"],
-            "payload": updated_doc,
-            "exportXlsxPath": str(xlsx_path),
-            "createdBy": existing["createdBy"],
-            "confirmedBy": "",
-            "confirmedAt": "",
-        }
-    )
     pkg = store.save_approval_package(
         {
             "quotationId": erp_id,
@@ -592,21 +616,6 @@ def update_quotation_draft_flow(
             "rejectReason": updated_doc.get("rejectReason", ""),
             "exportPdfPath": str(pdf_path),
         }
-    )
-    store.record_audit(
-        operator=operator,
-        role=role,
-        action="update_quotation_draft",
-        target_type="Quotation",
-        target_id=erp_id,
-        status="OK",
-        detail={
-            "revision": updated_doc.get("revision"),
-            "diffCount": len(human_diff),
-            "aliasesWritten": aliases_written,
-            "approvalMode": analysis["approvalMode"],
-            "grandTotal": updated_doc["grandTotal"],
-        },
     )
     return _compose_quotation_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
 
@@ -663,9 +672,9 @@ def apply_decision_option_flow(
         raise ErpAdapterError(422, "OPTION_NOT_FOUND", f"未找到决策方案：{selected_option_id}")
 
     new_lines = copy.deepcopy(doc["lines"])
-    overrides_by_no = {ov["lineNo"]: ov for ov in (option.get("lineOverrides") or [])}
-    for ln in new_lines:
-        ov = overrides_by_no.get(ln["lineNo"])
+    overrides_by_no = {ov.get("lineNo") or i: ov for i, ov in enumerate(option.get("lineOverrides") or [], 1)}
+    for i, ln in enumerate(new_lines, 1):
+        ov = overrides_by_no.get(ln.get("lineNo") or i)
         if ov:
             ln["quantity"] = ov["quantity"]
             ln["uom"] = ov["uom"]

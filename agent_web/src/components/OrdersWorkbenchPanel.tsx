@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
 import { useSession } from "../state/session";
-import { formatOperatorName, formatParseMode } from "../utils/zhLabels";
+import { formatAiAnalysisStatus, formatOperatorName, formatParseMode, formatRecommendationLabel } from "../utils/zhLabels";
 import { DocLink } from "./DocLink";
 import type {
   AmendmentPreview,
@@ -28,6 +28,15 @@ Customer A
 2. Cr-V Ratchet Combination Wrench 14mm - 15 pcs (Polybag packing)`;
 
 const SAMPLE_PO_CHAT = "向温州恒固紧固件厂采购 500件 M8x30内六角螺栓 和 1000件 M8六角螺母";
+
+function formatOrderMarginDisplay(val?: string | null): { text: string; isPending: boolean } {
+  if (val === null || val === undefined) return { text: "待核实", isPending: true };
+  const s = String(val).trim();
+  if (!s || s.toLowerCase() === "null" || s.toLowerCase() === "undefined") {
+    return { text: "待核实", isPending: true };
+  }
+  return { text: s.endsWith("%") ? s : `${s}%`, isPending: false };
+}
 
 interface OrdersWorkbenchPanelProps {
   initialOrderType?: "sales_order" | "purchase_order";
@@ -452,6 +461,67 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
             </p>
           ) : (
             <>
+              {(active.draftSaveResult || active.aiAnalysisResult) && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 10, marginBottom: 12 }}>
+                  {active.draftSaveResult && (
+                    <div className={`alert-box ${active.draftSaveResult.saved ? "ok" : "err"}`} style={{ margin: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                        <strong>ERP 草稿保存状态</strong>
+                        <span className={`badge ${active.draftSaveResult.saved ? "ok" : "danger"}`}>
+                          {active.draftSaveResult.saved ? "已保存" : "未保存"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                        <div>
+                          单号：<strong>{active.draftSaveResult.erpDocId || active.erpOrderId}</strong>
+                          {active.draftSaveResult.readBackVerified ? "（ERP 回读确认）" : ""}
+                        </div>
+                        {active.draftSaveResult.message && <div>{active.draftSaveResult.message}</div>}
+                      </div>
+                    </div>
+                  )}
+                  {active.aiAnalysisResult && (
+                    <div
+                      className={`alert-box ${
+                        active.aiAnalysisResult.status === "completed" && !active.aiAnalysisResult.pendingVerification
+                          ? "ok"
+                          : "warn"
+                      }`}
+                      style={{ margin: 0 }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                        <strong>AI 风险分析状态</strong>
+                        <span
+                          className={`badge ${
+                            active.aiAnalysisResult.status === "completed" && !active.aiAnalysisResult.pendingVerification
+                              ? "ok"
+                              : "warn"
+                          }`}
+                        >
+                          {formatAiAnalysisStatus(active.aiAnalysisResult.status)}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                        {active.aiAnalysisResult.status === "failed" ? (
+                          <strong>ERP 草稿已保存，请勿重复创建；AI 分析暂不可用，请人工核对单据</strong>
+                        ) : active.aiAnalysisResult.message ? (
+                          <div>{active.aiAnalysisResult.message}</div>
+                        ) : active.aiAnalysisResult.pendingVerification || active.aiAnalysisResult.status === "pending_verification" ? (
+                          <div>部分关键依据缺失，AI 结论已标为「待人工核实」，请人工核对单据。</div>
+                        ) : (
+                          <div>已完成单据风险分析。</div>
+                        )}
+                        {active.aiAnalysisResult.missingEvidence && active.aiAnalysisResult.missingEvidence.length > 0 && (
+                          <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
+                            待核实依据：{active.aiAnalysisResult.missingEvidence.join("、")}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {active.suggestedProfile && active.orderType === "sales_order" && (
                 <div className="alert-box warn" style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <span>识别到新客户表格版式，可一键保存为该客户专属解析模板（Profile），下次秒级精确解析。</span>
@@ -688,6 +758,86 @@ export const OrdersWorkbenchPanel: React.FC<OrdersWorkbenchPanelProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* AI Risk Advisory Card (V22-REQ-03: Honest Pending Verification & Null-Safe Margin) */}
+              {active.advisory && (() => {
+                const adv = active.advisory;
+                const isPendingVerif =
+                  adv.recommendation === "PENDING_VERIFICATION" ||
+                  Boolean(adv.pendingVerification) ||
+                  active.aiAnalysisResult?.status === "pending_verification";
+                const badgeTone = isPendingVerif
+                  ? "warn"
+                  : adv.recommendation === "APPROVE"
+                    ? "ok"
+                    : adv.recommendation === "REJECT"
+                      ? "danger"
+                      : "warn";
+                const recLabel = adv.recommendationLabel || formatRecommendationLabel(adv.recommendation);
+                const margin = formatOrderMarginDisplay(adv.estimatedMarginPct);
+                const showMargin = active.orderType === "sales_order" || adv.estimatedMarginPct !== undefined;
+                return (
+                  <div className="advisory-card" style={{ marginTop: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span className={`badge ${badgeTone}`}>
+                        AI 风险分析：{recLabel}
+                      </span>
+                      {showMargin && (
+                        <span style={{ fontSize: 12.5, color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          预估整单毛利率：
+                          {margin.isPending ? (
+                            <span className="badge warn">待核实</span>
+                          ) : (
+                            <strong>{margin.text}</strong>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    {adv.summary && <p style={{ margin: "8px 0", fontSize: 13 }}>{adv.summary}</p>}
+                    {adv.missingEvidence && adv.missingEvidence.length > 0 && (
+                      <div style={{ fontSize: 12.2, color: "var(--warn)", marginBottom: 6 }}>
+                        缺失依据（待人工核实）：{adv.missingEvidence.join("、")}
+                      </div>
+                    )}
+                    {(adv.checks || []).length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        {(adv.checks || []).map((ck) => (
+                          <div key={ck.code} style={{ fontSize: 12.5 }}>
+                            <span className={`badge ${ck.level}`} style={{ marginRight: 6 }}>
+                              {ck.title}
+                            </span>
+                            <span style={{ color: "var(--text-secondary)" }}>{ck.detail}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {(active.decisionOptions || []).length > 0 && active.approvalMode === 3 && (
+                      <div className="decision-grid" style={{ marginTop: 10 }}>
+                        {active.decisionOptions.map((opt) => {
+                          const optMargin = formatOrderMarginDisplay(opt.estimatedMarginPct);
+                          return (
+                            <div key={opt.id} className="decision-card">
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                                <strong style={{ fontSize: 13 }}>{opt.title}</strong>
+                                <span className={`badge ${opt.recommended ? (isPendingVerif ? "warn" : "ok") : ""}`}>{opt.tag}</span>
+                              </div>
+                              <div style={{ fontSize: 13, margin: "6px 0", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                <span>合计 <strong>¥{opt.grandTotal}</strong></span>
+                                <span>· 预估毛利</span>
+                                {optMargin.isPending ? <span className="badge warn">待核实</span> : <strong>{optMargin.text}</strong>}
+                              </div>
+                              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                                <div>交期：{opt.deliveryImpact}</div>
+                                <div>风险：{opt.riskNote}</div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Configurable 2-stage / 1-stage Approval Footer */}
               <div className={`approval-bar ${isConfirmed ? "confirmed" : ""}`} data-agent-field="order-confirm-bar">

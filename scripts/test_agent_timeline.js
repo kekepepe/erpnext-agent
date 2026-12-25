@@ -1244,7 +1244,7 @@ test('CR-008 · 静态与标签契约：zhLabels 库存锁仓纯中文字段映�
     reservedStockQty: '锁仓数量',
     unsettledOutQty: '已出库未核算',
     unsettledInQty: '已入库未核算',
-    freeAvailableQty: '可用数量',
+    freeAvailableQty: '仓内自由库存',
   };
   for (const [key, expectedZh] of Object.entries(expectedFields)) {
     assert.equal(FIELD_ZH[key], expectedZh, `FIELD_ZH.${key} must equal ${expectedZh}`);
@@ -1415,4 +1415,96 @@ test('CR-012 · 采销发票合并红字冲账入口且保留采购退货与销�
   assert.ok(purchaseIds.includes('purchase-return') && salesIds.includes('sales-return'));
   assert.deepEqual(catalog.find(g => g.id === 'purchase').items.find(i => i.id === 'purchase-invoice').filters, {});
   assert.deepEqual(catalog.find(g => g.id === 'sales').items.find(i => i.id === 'sales-invoice').filters, {});
+});
+
+test('v2.2 · V22-REQ-02 锁仓归属与缺口核算纯中文标签映射（zhLabels + timelineModel 零英文裸露）', async () => {
+  const {
+    FIELD_ZH,
+    RESULT_METRIC_ZH,
+    formatFieldLabel,
+    formatResultMetricLabel,
+    formatAgentToolStatus,
+    formatRecommendationLabel,
+    formatAiAnalysisStatus,
+  } = await loadZhLabels();
+  const {
+    RESULT_FIELD_ZH,
+    formatResultFieldZh,
+    formatToolStatusZh,
+    formatRecommendationZh,
+  } = await loadTimelineModel();
+  const HAS_ASCII_ENGLISH = /[A-Za-z]/;
+
+  const expectedLabels = {
+    salesOrderLineId: '原订单行',
+    ownLockedQty: '本单已锁仓',
+    unreservedDemandQty: '未锁仓需求',
+    freeAvailableQty: '仓内自由库存',
+    remainingFreeAfterFill: '分配后剩余自由库存',
+  };
+
+  for (const [key, expectedZh] of Object.entries(expectedLabels)) {
+    assert.equal(FIELD_ZH[key], expectedZh, `zhLabels FIELD_ZH.${key} must equal ${expectedZh}`);
+    assert.equal(RESULT_METRIC_ZH[key], expectedZh, `zhLabels RESULT_METRIC_ZH.${key} must equal ${expectedZh}`);
+    assert.equal(formatFieldLabel(key), expectedZh);
+    assert.equal(formatResultMetricLabel(key), expectedZh);
+    assert.equal(RESULT_FIELD_ZH[key], expectedZh, `timelineModel RESULT_FIELD_ZH.${key} must equal ${expectedZh}`);
+    assert.equal(formatResultFieldZh(key), expectedZh);
+    assert.equal(HAS_ASCII_ENGLISH.test(expectedZh), false);
+  }
+
+  for (const code of ['PENDING_VERIFICATION', 'pending_verification']) {
+    assert.equal(formatAgentToolStatus(code), '待人工核实');
+    assert.equal(formatRecommendationLabel(code), '待人工核实');
+    assert.equal(formatAiAnalysisStatus(code), '待人工核实');
+    assert.equal(formatToolStatusZh(code), '待人工核实');
+    assert.equal(formatRecommendationZh(code), '待人工核实');
+  }
+});
+
+test('v2.2 · V22-REQ-03 草稿保存与 AI 风险分析解耦展示、缺失毛利率显示待核实及 PENDING_VERIFICATION 严禁绿标', () => {
+  const apiSrc = fs.readFileSync(path.join(ROOT, 'agent_web/src/types/api.ts'), 'utf8');
+  assert.ok(apiSrc.includes('export interface DraftSaveResult'), 'api.ts must define DraftSaveResult');
+  assert.ok(apiSrc.includes('export interface AiAnalysisResult'), 'api.ts must define AiAnalysisResult');
+  assert.ok(apiSrc.includes('"PENDING_VERIFICATION"'), 'ApprovalAdvisory.recommendation must include PENDING_VERIFICATION');
+  assert.ok(apiSrc.includes('estimatedMarginPct?: string | null;'), 'ApprovalAdvisory.estimatedMarginPct must allow null');
+  assert.ok(apiSrc.includes('estimatedMarginPct: string | null;'), 'DecisionOption.estimatedMarginPct must allow null');
+  assert.ok(apiSrc.includes('pendingVerification?: boolean;'), 'ApprovalAdvisory must include optional pendingVerification');
+  assert.ok(apiSrc.includes('missingEvidence?: string[];'), 'ApprovalAdvisory must include optional missingEvidence');
+  assert.ok(apiSrc.includes('draftSaveResult?: DraftSaveResult;'), 'Result types must include optional draftSaveResult');
+  assert.ok(apiSrc.includes('aiAnalysisResult?: AiAnalysisResult;'), 'Result types must include optional aiAnalysisResult');
+
+  for (const rel of [
+    'agent_web/src/components/QuotationArtifactCard.tsx',
+    'agent_web/src/components/OrdersWorkbenchPanel.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.ok(src.includes('ERP 草稿保存状态'), `${rel} must display ERP draft save status section`);
+    assert.ok(src.includes('AI 风险分析状态'), `${rel} must display AI risk analysis status section`);
+    assert.ok(
+      src.includes('ERP 草稿已保存，请勿重复创建；AI 分析暂不可用，请人工核对单据'),
+      `${rel} must show explicit duplicate-creation guard when AI analysis fails`,
+    );
+    assert.ok(src.includes('PENDING_VERIFICATION'), `${rel} must handle PENDING_VERIFICATION`);
+    assert.ok(src.includes('待核实'), `${rel} must display 待核实 when margin is null/missing`);
+    assert.equal(src.includes('{activeResult.advisory.estimatedMarginPct}%'), false, `${rel} must not interpolate nullable estimatedMarginPct directly`);
+    assert.equal(src.includes('{opt.estimatedMarginPct}%'), false, `${rel} must not interpolate nullable option estimatedMarginPct directly`);
+  }
+
+  // V22-REQ-01 static checks on hardware_inventory.js & workbench.css
+  const invSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js'),
+    'utf8',
+  );
+  const cssSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/public/css/workbench.css'),
+    'utf8',
+  );
+  assert.ok(invSrc.includes('hardware_erp.inventory_control.adjust_inventory_stock'));
+  assert.ok(invSrc.includes('expected_item_modified'));
+  assert.ok(invSrc.includes('confirm_zero_stock'));
+  assert.ok(invSrc.includes('STOCK_CONFLICT'));
+  assert.ok(invSrc.includes('ITEM_CONFLICT'));
+  assert.ok(cssSrc.includes('.hw-inv-btn-adjust'));
+  assert.ok(cssSrc.includes('.hw-inv-adjust-delta'));
 });

@@ -67,6 +67,59 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  function parseStrictNonNegativeQty(raw) {
+    if (raw === null || raw === undefined) return null;
+    const text = String(raw).trim();
+    if (!text) return null;
+    if (!/^[+]?(?:\d+\.?\d*|\.\d+)$/.test(text)) return null;
+    const n = Number(text);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
+  function extractErrorInfo(err, resp) {
+    const parts = [];
+    let code = "";
+    const inspect = obj => {
+      if (!obj || typeof obj !== "object") return;
+      if (!code && typeof obj.error_code === "string" && obj.error_code) code = obj.error_code;
+      if (!code && typeof obj.code === "string" && obj.code) code = obj.code;
+      if (typeof obj.message === "string" && obj.message.trim()) parts.push(obj.message.trim());
+      if (obj.message && typeof obj.message === "object") inspect(obj.message);
+      if (typeof obj._server_messages === "string" && obj._server_messages.trim()) {
+        try {
+          const arr = JSON.parse(obj._server_messages);
+          if (Array.isArray(arr)) {
+            for (const item of arr) {
+              if (typeof item === "string") {
+                try {
+                  const parsed = JSON.parse(item);
+                  if (parsed && typeof parsed.message === "string") parts.push(parsed.message);
+                  if (!code && parsed && typeof parsed.error_code === "string") code = parsed.error_code;
+                } catch (_e) {
+                  parts.push(item);
+                }
+              }
+            }
+          }
+        } catch (_e) {
+          parts.push(obj._server_messages);
+        }
+      }
+      if (typeof obj.exc === "string" && obj.exc.trim()) parts.push(obj.exc.trim());
+    };
+    inspect(resp);
+    inspect(err);
+    inspect(err?.responseJSON);
+    inspect(err?.xhr?.responseJSON);
+    const joined = parts.join("\n");
+    if (!code) {
+      const m = joined.match(/\b(STOCK_CONFLICT|ITEM_CONFLICT|ZERO_STOCK_CONFIRM_REQUIRED|STOCK_ADJUSTMENT_SEPARATED|INVENTORY_EDIT_FORBIDDEN)\b/);
+      if (m) code = m[1];
+    }
+    const cleanText = parts.find(p => p && !p.startsWith("Traceback")) || "";
+    return {code, text: cleanText, raw: joined};
+  }
+
   function roundFixed(val, digits = 2) {
     const n = Number(val);
     if (!Number.isFinite(n)) return 0;
@@ -404,6 +457,13 @@
           this.startEditRow(editBtn.dataset.rowId);
           return;
         }
+        const adjustBtn = e.target.closest("[data-action='adjust-stock']");
+        if (adjustBtn) {
+          if (!this.canManageLedger() || !this.canAdjustStock()) return;
+          const row = this.findRow(adjustBtn.dataset.rowId);
+          if (row) this.openAdjustStockDialog(row);
+          return;
+        }
         const cancelBtn = e.target.closest("[data-action='cancel-row']");
         if (cancelBtn) {
           this.editingRowId = null;
@@ -428,12 +488,11 @@
       this.$tbody.addEventListener("input", e => {
         const tr = e.target.closest("tr.is-editing");
         if (!tr) return;
-        if (e.target.matches("[data-field='qty'], [data-field='tax_inclusive_rate']")) {
-          const qtyInput = tr.querySelector("[data-field='qty']");
+        if (e.target.matches("[data-field='tax_inclusive_rate']")) {
           const rateInput = tr.querySelector("[data-field='tax_inclusive_rate']");
           const amtCell = tr.querySelector(".hw-inv-live-amount");
           if (amtCell) {
-            const qtyVal = qtyInput ? qtyInput.value : amtCell.dataset.baseQty;
+            const qtyVal = amtCell.dataset.baseQty;
             const rateVal = rateInput ? rateInput.value : 0;
             amtCell.textContent = fmtMoney(calcAmount(qtyVal, rateVal));
           }
@@ -657,7 +716,7 @@
       });
 
       // Sticky compact action column at the very right
-      cols.push(`<col style="width:112px" />`);
+      cols.push(`<col style="width:136px" />`);
       ths.push(`<th class="hw-inv-col-actions text-center">${esc(T("操作", "Actions"))}</th>`);
 
       this.$colgroup.innerHTML = cols.join("");
@@ -746,9 +805,14 @@
       }).join("");
 
       const readonlyActionTip = T("仅管理员、主管与仓库负责人可编辑商品库存", "Only administrators, directors and warehouse managers can edit inventory");
+      const stockLockTip = T("仅管理员、主管与仓库负责人可调整库存数量", "Only administrators, directors and warehouse managers can adjust stock quantities");
+      const canStock = this.canManageLedger() && this.canAdjustStock();
       const editBtnHtml = canEdit
         ? `<button type="button" class="btn btn-xs btn-default hw-inv-row-btn" data-action="edit-row" data-row-id="${esc(row.row_id)}">${esc(T("编辑", "Edit"))}</button>`
         : `<button type="button" class="btn btn-xs btn-default hw-inv-row-btn hw-inv-btn-locked" disabled title="${esc(readonlyActionTip)}">${esc(T("🔒 编辑", "🔒 Edit"))}</button>`;
+      const adjustBtnHtml = canStock
+        ? `<button type="button" class="btn btn-xs btn-default hw-inv-row-btn hw-inv-btn-adjust" data-action="adjust-stock" data-row-id="${esc(row.row_id)}">${esc(T("调库", "Adjust Stock"))}</button>`
+        : `<button type="button" class="btn btn-xs btn-default hw-inv-row-btn hw-inv-btn-locked" disabled title="${esc(stockLockTip)}">${esc(T("🔒 调库", "🔒 Adjust"))}</button>`;
 
       return `
         <tr data-row-id="${esc(row.row_id)}">
@@ -769,7 +833,7 @@
           <td class="text-right">${this.renderLockCell(row, "in")}</td>
           <td class="text-right">${this.renderLockCell(row, "available")}</td>
           ${tierCells}
-          <td class="hw-inv-col-actions text-center">${editBtnHtml}</td>
+          <td class="hw-inv-col-actions text-center"><div class="hw-inv-row-actions">${editBtnHtml}${adjustBtnHtml}</div></td>
         </tr>
       `;
     }
@@ -781,13 +845,17 @@
       const canStock = this.canAdjustStock();
       const saving = String(this.savingRowId) === String(row.row_id);
       const readonlyAttr = ok => (ok ? "" : " readonly disabled");
-      const qtyReadonlyTip = T("仅主管与仓库负责人可修改库存数量", "Only directors and warehouse managers can modify stock quantities");
+      const qtyReadonlyTip = canStock
+        ? T("行内编辑仅维护商品资料与价格，调整库存数量请点右侧“调库”", "Inline edit only updates item details and prices; use Adjust Stock to change quantity")
+        : T("仅主管与仓库负责人可修改库存数量", "Only directors and warehouse managers can modify stock quantities");
+      const qtyHintText = canStock
+        ? T("调库请点右侧“调库”", "Use Adjust Stock")
+        : T("仅主管/仓管可改", "Director/WH only");
       const uomOptions = buildUomOptionsHtml(this.state.counting_uoms, this.state.all_uoms, row.uom || "件");
       const prices = row.prices || {};
 
-      const qtyHtml = canStock
-        ? `<input type="number" class="hw-inv-input text-right" data-field="qty" min="0" step="any" value="${esc(fmtQty(row.qty))}" />`
-        : `<div class="hw-inv-locked-qty" title="${esc(qtyReadonlyTip)}" data-readonly-reason="${esc(qtyReadonlyTip)}"><span>${esc(fmtQty(row.qty))}</span><span aria-hidden="true">🔒</span></div><span class="hw-inv-rate-hint" title="${esc(qtyReadonlyTip)}">${esc(T("仅主管/仓管可改", "Director/WH only"))}</span>`;
+      // V22-REQ-01: Inline edit never renders an editable qty input to prevent accidental stock changes
+      const qtyHtml = `<div class="hw-inv-locked-qty hw-inv-readonly-qty" title="${esc(qtyReadonlyTip)}" data-readonly-reason="${esc(qtyReadonlyTip)}"><span>${esc(fmtQty(row.qty))}</span>${canStock ? "" : `<span aria-hidden="true">🔒</span>`}</div><span class="hw-inv-rate-hint hw-inv-readonly-hint" title="${esc(qtyReadonlyTip)}">${esc(qtyHintText)}</span>`;
 
       const tierInputs = tiers.map((tier, idx) => {
         const v = prices[tier.name];
@@ -850,14 +918,6 @@
       }
 
       const caps = this.state.capabilities || {};
-      const canStock = this.canAdjustStock();
-      const qtyInput = tr.querySelector("[data-field='qty']");
-      const qtyVal = canStock && qtyInput ? parseDecimal(qtyInput.value) : null;
-      if (qtyVal !== null && qtyVal < 0) {
-        frappe.show_alert({message: T("库存数量不能为负数。", "Quantity cannot be negative."), indicator: "red"});
-        return;
-      }
-
       const prices = {};
       if (caps.can_edit_price) {
         tr.querySelectorAll("[data-price-tier]").forEach(input => {
@@ -867,6 +927,7 @@
         });
       }
 
+      // V22-REQ-01: Inline save strictly edits item metadata & prices only; never sends qty or stock adjustment flags
       const payload = {
         is_new: false,
         company: this.state.filters.company || this.state.company,
@@ -880,12 +941,11 @@
         model: getVal("model").trim(),
         brand: getVal("brand").trim(),
         item_group: row.item_group || "",
-        qty: canStock ? (qtyVal !== null ? qtyVal : 0) : null,
         uom: getVal("uom") || row.uom || "件",
         tax_inclusive_rate: taxRateVal,
         prices,
         clear_blank_prices: Boolean(caps.can_edit_price),
-        submit_stock_adjustment: true,
+        expected_item_modified: row.item_modified || "",
       };
 
       this.savingRowId = rowId;
@@ -896,6 +956,17 @@
           args: {payload: JSON.stringify(payload)},
         });
         const result = resp?.message || {};
+        if (result.error_code === "ITEM_CONFLICT") {
+          this.editingRowId = null;
+          this.savingRowId = null;
+          frappe.msgprint({
+            title: T("商品资料冲突，已刷新", "Item Conflict Refreshed"),
+            indicator: "orange",
+            message: esc(T("商品资料版本已更新，已阻止覆盖，已为您刷新最新数据，请核对后重新编辑。", "Item details were updated by another user. Overwrite was blocked and the latest data has been refreshed. Please review and try again.")),
+          });
+          this.load();
+          return;
+        }
         if (result.row) {
           const idx = this.state.rows.findIndex(r => String(r.row_id) === String(rowId));
           if (idx >= 0) this.state.rows[idx] = result.row;
@@ -910,12 +981,27 @@
         this.renderTableBody();
         this.notifySaveResult(result);
       } catch (err) {
+        const errInfo = extractErrorInfo(err);
         this.savingRowId = null;
+        const isItemConflict = errInfo.code === "ITEM_CONFLICT"
+          || errInfo.raw.includes("ITEM_CONFLICT")
+          || errInfo.raw.includes("已被他人更新")
+          || Number(err?.status || err?.httpStatus || err?.responseJSON?.http_status_code) === 409;
+        if (isItemConflict) {
+          this.editingRowId = null;
+          frappe.msgprint({
+            title: T("商品资料冲突，已刷新", "Item Conflict Refreshed"),
+            indicator: "orange",
+            message: esc(T("商品资料版本已更新，已阻止覆盖，已为您刷新最新数据，请核对后重新编辑。", "Item details were updated by another user. Overwrite was blocked and the latest data has been refreshed. Please review and try again.")),
+          });
+          this.load();
+          return;
+        }
         this.renderTableBody();
         frappe.msgprint({
           title: T("保存失败", "Save Failed"),
           indicator: "red",
-          message: esc(err?.message || T("保存商品库存行失败，请检查权限与填写数据。", "Failed to save inventory row.")),
+          message: esc(errInfo.text || err?.message || T("保存商品库存行失败，请检查权限与填写数据。", "Failed to save inventory row.")),
         });
       }
     }
@@ -1022,10 +1108,10 @@
             fieldname: "qty",
             label: T("数量", "Quantity"),
             fieldtype: "Float",
-            default: 0,
+            default: "",
             read_only: canStock ? 0 : 1,
             description: canStock
-              ? T("填写大于 0 的期初数量将自动生成合规库存入账单据", "Positive opening qty creates a compliant stock voucher")
+              ? T("留空则仅建商品资料，不自动生成期初库存入账单据", "Leave blank to create item details only without generating an opening stock entry")
               : T("仅主管与仓库负责人可录入或修改库存数量", "Only directors and warehouse managers can edit stock quantity"),
           },
           {fieldname: "uom_html", fieldtype: "HTML"},
@@ -1045,9 +1131,11 @@
           if (!this.canManageLedger() || !this.state.capabilities.can_create_item) return;
           const uomSelect = dialog.$wrapper.find(".hw-inv-dlg-uom")[0];
           const uom = uomSelect ? uomSelect.value : "件";
-          const qtyVal = canStock ? (parseDecimal(values.qty) ?? 0) : 0;
+          const rawQtyInput = dialog.fields_dict?.qty?.$input ? dialog.fields_dict.qty.$input.val() : values.qty;
+          const qtyBlank = rawQtyInput === "" || rawQtyInput === null || rawQtyInput === undefined || String(rawQtyInput).trim() === "";
+          const qtyVal = canStock ? (qtyBlank ? null : parseDecimal(rawQtyInput)) : null;
           const rateVal = parseDecimal(values.tax_inclusive_rate) ?? 0;
-          if (qtyVal < 0 || rateVal < 0) {
+          if ((qtyVal !== null && qtyVal < 0) || rateVal < 0) {
             frappe.msgprint(T("数量与含税单价不能为负数。", "Quantity and tax-inclusive rate cannot be negative."));
             return;
           }
@@ -1210,6 +1298,280 @@
         },
       });
       dialog.show();
+    }
+
+    async openAdjustStockDialog(row) {
+      if (!this.canManageLedger() || !this.canAdjustStock()) {
+        frappe.show_alert({
+          message: T("当前账号无调整库存数量权限。", "Your account has no permission to adjust stock quantities."),
+          indicator: "orange",
+        });
+        return;
+      }
+
+      const company = this.state.filters.company || this.state.company || "";
+      let latest = {...row};
+      try {
+        const snapResp = await frappe.call({
+          method: "hardware_erp.inventory_control.get_inventory_grid",
+          args: {
+            filters: JSON.stringify({
+              company,
+              warehouse: row.warehouse,
+              item_code: row.item_code,
+              include_zero: 1,
+              include_disabled: 1,
+              page: 1,
+              page_size: 1,
+            }),
+          },
+        });
+        const snapRows = snapResp?.message?.rows;
+        if (Array.isArray(snapRows) && snapRows.length > 0) {
+          const exact = snapRows.find(r => r.item_code === row.item_code && r.warehouse === row.warehouse) || snapRows[0];
+          if (exact) {
+            latest = exact;
+            const idx = this.state.rows.findIndex(r => String(r.row_id) === String(row.row_id));
+            if (idx >= 0) {
+              this.state.rows[idx] = exact;
+              this.renderKpiStrip();
+              this.renderTableBody();
+            }
+          }
+        }
+      } catch (_err) {
+        // Keep current row snapshot if refresh fails; backend optimistic lock still blocks stale adjustments
+      }
+
+      const baselineQty = parseDecimal(latest.qty) ?? 0;
+      const reservedQty = parseDecimal(latest.reserved_stock_qty) ?? 0;
+      const unsettledOutQty = parseDecimal(latest.unsettled_out_qty) ?? 0;
+      const freeAvailableQty = parseDecimal(latest.free_available_qty) ?? 0;
+      const binModified = latest.bin_modified || "";
+      const whLabel = latest.warehouse_name || latest.warehouse || "";
+      const itemLabel = latest.item_name || latest.item_code || "";
+      const reasonOptions = [
+        {label: T("盘点盈亏", "Stock Count Variance"), value: "盘点盈亏"},
+        {label: T("破损报废", "Damage or Scrap"), value: "破损报废"},
+        {label: T("期初补录", "Opening Entry"), value: "期初补录"},
+        {label: T("错账更正", "Ledger Correction"), value: "错账更正"},
+        {label: T("其他", "Other"), value: "其他"},
+      ];
+
+      const dialog = new frappe.ui.Dialog({
+        title: `${T("库存数量调整", "Adjust Stock Quantity")} — ${itemLabel}`,
+        fields: [
+          {fieldname: "baseline_html", fieldtype: "HTML"},
+          {
+            fieldname: "target_qty",
+            label: T("目标库存数量", "Target Stock Quantity"),
+            fieldtype: "Data",
+            reqd: 1,
+            default: fmtQty(baselineQty),
+            description: T("请输入调整后的最终现存数量，不允许留空或负数", "Enter final stock quantity; blank or negative values are not allowed"),
+          },
+          {fieldname: "delta_preview_html", fieldtype: "HTML"},
+          {
+            fieldname: "adjustment_reason",
+            label: T("调整原因", "Adjustment Reason"),
+            fieldtype: "Select",
+            reqd: 1,
+            options: reasonOptions,
+            default: "盘点盈亏",
+          },
+          {
+            fieldname: "adjustment_note",
+            label: T("调整说明备注", "Adjustment Note"),
+            fieldtype: "Small Text",
+            description: T("选填；选择“其他”原因时必须填写说明", "Optional; required when reason is Other"),
+          },
+        ],
+        primary_action_label: T("确认调整库存", "Confirm Stock Adjustment"),
+        primary_action: async values => {
+          if (!this.canManageLedger() || !this.canAdjustStock()) return;
+          const rawTarget = dialog.fields_dict?.target_qty?.$input
+            ? dialog.fields_dict.target_qty.$input.val()
+            : values.target_qty;
+          const targetQty = parseStrictNonNegativeQty(rawTarget);
+          if (targetQty === null) {
+            frappe.msgprint({
+              title: T("目标数量无效", "Invalid Target Quantity"),
+              indicator: "red",
+              message: esc(T("请输入有效的目标库存数量，不允许留空", "Please enter a valid target stock quantity; blank values are not allowed")),
+            });
+            return;
+          }
+          const delta = roundFixed(targetQty - baselineQty, 4);
+          if (Math.abs(delta) < 1e-9) {
+            frappe.show_alert({
+              message: T("目标数量与当前实时现存一致，无需调整", "Target quantity matches current stock; no adjustment needed"),
+              indicator: "orange",
+            });
+            return;
+          }
+          const reason = String(values.adjustment_reason || "").trim();
+          if (!reason) {
+            frappe.msgprint(T("请选择调整原因。", "Please select an adjustment reason."));
+            return;
+          }
+          const note = String(values.adjustment_note || "").trim();
+          if (reason === "其他" && !note) {
+            frappe.msgprint(T("调整原因选择“其他”时必须填写调整说明备注。", "Adjustment note is required when reason is Other."));
+            return;
+          }
+
+          const submitAdjustment = async confirmZero => {
+            const payload = {
+              company,
+              warehouse: latest.warehouse,
+              item_code: latest.item_code,
+              target_qty: targetQty,
+              expected_qty: baselineQty,
+              expected_bin_modified: binModified,
+              adjustment_reason: reason,
+              adjustment_note: note,
+              confirm_zero_stock: Boolean(confirmZero),
+              submit_stock_adjustment: true,
+            };
+            try {
+              if (dialog.disable_primary_action) dialog.disable_primary_action();
+              const resp = await frappe.call({
+                method: "hardware_erp.inventory_control.adjust_inventory_stock",
+                args: {payload: JSON.stringify(payload)},
+              });
+              const result = resp?.message || {};
+              if (result.error_code === "STOCK_CONFLICT") {
+                dialog.hide();
+                frappe.msgprint({
+                  title: T("库存发生并发变更", "Stock Concurrency Conflict"),
+                  indicator: "orange",
+                  message: esc(T("库内现存已发生变化，已阻止覆盖，已为您刷新最新库存，请核对后重新调整。", "Current stock has changed on the server. Overwrite was blocked and the latest inventory has been refreshed. Please review and try again.")),
+                });
+                this.load();
+                return;
+              }
+              dialog.hide();
+              this.notifySaveResult(result);
+              this.load();
+            } catch (err) {
+              const errInfo = extractErrorInfo(err);
+              const isStockConflict = errInfo.code === "STOCK_CONFLICT"
+                || errInfo.raw.includes("STOCK_CONFLICT")
+                || errInfo.raw.includes("库存已更新")
+                || errInfo.raw.includes("库存已发生变化")
+                || errInfo.raw.includes("现存已发生变化")
+                || Number(err?.status || err?.httpStatus || err?.responseJSON?.http_status_code) === 409;
+              if (isStockConflict) {
+                dialog.hide();
+                frappe.msgprint({
+                  title: T("库存发生并发变更", "Stock Concurrency Conflict"),
+                  indicator: "orange",
+                  message: esc(T("库内现存已发生变化，已阻止覆盖，已为您刷新最新库存，请核对后重新调整。", "Current stock has changed on the server. Overwrite was blocked and the latest inventory has been refreshed. Please review and try again.")),
+                });
+                this.load();
+                return;
+              }
+              if (dialog.enable_primary_action) dialog.enable_primary_action();
+              frappe.msgprint({
+                title: T("调库失败", "Stock Adjustment Failed"),
+                indicator: "red",
+                message: esc(errInfo.text || err?.message || T("库存数量调整失败，请检查权限与当前库存状态。", "Failed to adjust stock quantity. Check permissions and current stock status.")),
+              });
+            }
+          };
+
+          if (baselineQty > 0 && targetQty === 0) {
+            const confirmHtml = `
+              <div class="hw-inv-zero-confirm">
+                <div class="hw-inv-zero-confirm-title">${esc(T("高危操作：确认清零库存", "High-Risk Action: Confirm Zero Stock"))}</div>
+                <p>${esc(T("即将把以下仓库商品的当前现存数量全部清零出库：", "You are about to clear all current stock to zero for:"))}</p>
+                <ul>
+                  <li>${esc(T("仓库", "Warehouse"))}：<b>${esc(whLabel)}</b></li>
+                  <li>${esc(T("商品名称", "Item Name"))}：<b>${esc(itemLabel)}</b>（${esc(latest.item_code || "")}）</li>
+                  <li>${esc(T("当前实时现存数量", "Current Live Stock"))}：<b>${esc(fmtQty(baselineQty))}</b></li>
+                  <li>${esc(T("本次将全量出库清零", "Full outbound quantity to zero"))}：<b>-${esc(fmtQty(baselineQty))}</b></li>
+                </ul>
+                <p class="hw-inv-zero-confirm-warn">${esc(T("此操作会立即生成出库单据并将库存清零，请核对仓库与商品无误后再确认。", "This will immediately create an outbound stock entry and clear inventory to zero. Verify warehouse and item before confirming."))}</p>
+              </div>
+            `;
+            frappe.confirm(confirmHtml, () => submitAdjustment(true));
+            return;
+          }
+
+          await submitAdjustment(false);
+        },
+      });
+
+      const baselineWrap = dialog.fields_dict?.baseline_html?.$wrapper;
+      if (baselineWrap) {
+        baselineWrap.html(`
+          <div class="hw-inv-adjust-baseline">
+            <div class="hw-inv-adjust-meta">
+              <span>${esc(T("仓库", "Warehouse"))}：<b>${esc(whLabel)}</b></span>
+              <span>${esc(T("商品名称", "Item Name"))}：<b>${esc(itemLabel)}</b>（${esc(latest.item_code || "")}）</span>
+            </div>
+            <div class="hw-inv-adjust-kpis">
+              <div class="hw-inv-modal-card"><span>${esc(T("当前实时现存", "Current Stock"))}</span><b>${esc(fmtQty(baselineQty))}</b></div>
+              <div class="hw-inv-modal-card is-lock"><span>${esc(T("已锁仓数量", "Locked Qty"))}</span><b>${esc(fmtQty(reservedQty))}</b></div>
+              <div class="hw-inv-modal-card is-out"><span>${esc(T("未核算已出库", "Unsettled Out"))}</span><b>${esc(fmtQty(unsettledOutQty))}</b></div>
+              <div class="hw-inv-modal-card is-ok"><span>${esc(T("自由可用数量", "Free Available"))}</span><b>${esc(fmtQty(freeAvailableQty))}</b></div>
+            </div>
+          </div>
+        `);
+      }
+
+      const targetInput = dialog.fields_dict?.target_qty?.$input;
+      if (targetInput && targetInput.attr) {
+        targetInput.attr("inputmode", "decimal");
+      }
+
+      const previewWrap = dialog.fields_dict?.delta_preview_html?.$wrapper;
+      const updateDeltaPreview = () => {
+        if (!previewWrap) return;
+        const raw = targetInput ? targetInput.val() : (dialog.get_value ? dialog.get_value("target_qty") : "");
+        const targetQty = parseStrictNonNegativeQty(raw);
+        if (targetQty === null) {
+          previewWrap.html(`
+            <div class="hw-inv-adjust-delta is-danger">
+              <strong>${esc(T("实时差额预览", "Live Delta Preview"))}</strong>
+              <div>${esc(T("请输入有效的目标库存数量，不允许留空", "Please enter a valid target stock quantity; blank values are not allowed"))}</div>
+            </div>
+          `);
+          return;
+        }
+        const delta = roundFixed(targetQty - baselineQty, 4);
+        let cls = "is-zero";
+        let detail = `${esc(T("调前", "Before"))} ${esc(fmtQty(baselineQty))} → ${esc(T("调后", "After"))} ${esc(fmtQty(targetQty))}（${esc(T("目标数量与当前实时现存一致，无需调整", "Target quantity matches current stock; no adjustment needed"))}）`;
+        if (delta > 0) {
+          cls = "is-up";
+          detail = `${esc(T("调前", "Before"))} <b>${esc(fmtQty(baselineQty))}</b> → ${esc(T("调后", "After"))} <b>${esc(fmtQty(targetQty))}</b>（${esc(T("增加", "Increase"))} <b>+${esc(fmtQty(delta))}</b>）`;
+        } else if (delta < 0) {
+          cls = baselineQty > 0 && targetQty === 0 ? "is-danger" : "is-down";
+          detail = `${esc(T("调前", "Before"))} <b>${esc(fmtQty(baselineQty))}</b> → ${esc(T("调后", "After"))} <b>${esc(fmtQty(targetQty))}</b>（${esc(T("减少", "Decrease"))} <b>-${esc(fmtQty(Math.abs(delta)))}</b>）`;
+        }
+        const warnings = [];
+        if (baselineQty > 0 && targetQty === 0) {
+          warnings.push(`<div class="hw-inv-adjust-warn is-danger">${esc(T("高危提醒：当前现存将被全部清零出库，提交前需二次确认", "High risk: all current stock will be cleared to zero and requires confirmation"))}</div>`);
+        }
+        if (targetQty < reservedQty + unsettledOutQty) {
+          warnings.push(`<div class="hw-inv-adjust-warn">${esc(T("注意：目标数量低于当前已锁仓与未核算已出库之和", "Warning: target quantity is below locked plus unsettled outbound quantity"))}（${esc(fmtQty(reservedQty + unsettledOutQty))}）</div>`);
+        }
+        previewWrap.html(`
+          <div class="hw-inv-adjust-delta ${cls}">
+            <strong>${esc(T("实时差额预览", "Live Delta Preview"))}</strong>
+            <div>${detail}</div>
+            ${warnings.join("")}
+          </div>
+        `);
+      };
+      if (targetInput && targetInput.on) {
+        targetInput.on("input change", updateDeltaPreview);
+      }
+      dialog.show();
+      if (targetInput && String(targetInput.val() ?? "").trim() === "") {
+        targetInput.val(fmtQty(baselineQty));
+      }
+      updateDeltaPreview();
     }
 
     openLockDetailsDialog(row) {

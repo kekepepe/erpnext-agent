@@ -30,7 +30,7 @@ ZERO = Decimal(0)
 ITEM_KEYS = dict(impa_code="custom_impa_code", item_name="item_name", short_name="custom_trade_short_name",
                  english_name="custom_trade_name_en", specification="custom_trade_specification",
                  model="custom_trade_model", brand="brand", uom="stock_uom", item_group="item_group")
-ITEM_FIELDS = ["name", *ITEM_KEYS.values(), "custom_tax_rate", "custom_tax_inclusive_rate",
+ITEM_FIELDS = ["name", "modified", *ITEM_KEYS.values(), "custom_tax_rate", "custom_tax_inclusive_rate",
                "custom_tax_price_set", "custom_trade_reference_cost", "disabled", "valuation_method"]
 
 
@@ -162,7 +162,7 @@ def _require(doctype, permission="read", doc=None):
 def _require_inventory_manager(company=None):
     mode = resolve_inventory_edit_mode(company=company)
     if mode == "readonly":
-        frappe.local.response["error_code"] = "INVENTORY_EDIT_FORBIDDEN"
+        frappe.local.response.update(http_status_code=403, error_code="INVENTORY_EDIT_FORBIDDEN")
         frappe.throw("当前岗位无权新增或编辑商品库存，仅管理员、主管与仓库负责人可操作。", frappe.PermissionError)
     return mode
 
@@ -300,7 +300,7 @@ def _bins(warehouses, codes, lock=False):
     if not warehouses or not codes:
         return {}
     b = frappe.qb.DocType("Bin")
-    q = (frappe.qb.from_(b).select(b.item_code, b.warehouse, b.actual_qty, b.valuation_rate)
+    q = (frappe.qb.from_(b).select(b.item_code, b.warehouse, b.actual_qty, b.valuation_rate, b.modified)
          .where(b.warehouse.isin(list(warehouses)) & b.item_code.isin(list(codes))))
     return {(r.warehouse, r.item_code): r for r in _query(q, lock)}
 
@@ -438,6 +438,7 @@ def _row(item, warehouse, bin_row, activity):
     metrics = compute_stock_control_metrics(bin_row.get("actual_qty"), **activity)
     price, source = resolve_rate(item, bin_row.get("valuation_rate"))
     return dict(row_id=f"{warehouse}::{item['name']}", warehouse=warehouse, item_code=item["name"],
+                item_modified=str(item.get("modified") or ""), bin_modified=str(bin_row.get("modified") or ""),
                 **{key: item.get(field) or "" for key, field in ITEM_KEYS.items()},
                 tax_rate=number(item.get("custom_tax_rate") or DEFAULT_TAX_RATE),
                 tax_inclusive_rate=price, rate_source=source,
@@ -595,7 +596,17 @@ def _require_adjustment(company=None):
     return mode
 
 
-def _stock_voucher(item, company, wh, delta, valuation_rate, submit):
+def _inventory_error(code, message, status=422, **details):
+    frappe.local.response.update(http_status_code=status, error_code=code, **details)
+    # Frappe's exception handler also reads the status from the exception itself.
+    try:
+        frappe.throw(message, frappe.ValidationError)
+    except frappe.ValidationError as exc:
+        exc.http_status_code = status
+        raise
+
+
+def _stock_voucher(item, company, wh, delta, valuation_rate, submit, remarks=None):
     mode = _require_adjustment(company)
     direct = mode == "director_direct" and company not in SYNTHETIC
     purpose = "Material Receipt" if delta > 0 else "Material Issue"
@@ -606,7 +617,7 @@ def _stock_voucher(item, company, wh, delta, valuation_rate, submit):
     else:
         line.update(s_warehouse=wh)
     doc = frappe.get_doc(dict(doctype="Stock Entry", company=company, purpose=purpose,
-                              stock_entry_type=purpose, items=[line]))
+                              stock_entry_type=purpose, items=[line], remarks=remarks))
     try:
         if direct:
             doc.flags.inventory_direct = _DIRECT
@@ -632,6 +643,8 @@ def save_inventory_row(payload):
     # Legacy roles are scoped to synthetic companies, even for metadata-only edits.
     _require_inventory_manager(company)
     new = _flag(p.get("is_new"))
+    if not new and p.get("qty") not in (None, ""):
+        _inventory_error("STOCK_ADJUSTMENT_SEPARATED", "商品资料维护与库存数量调整已分离，请使用独立「调库」功能调整库存。")
     code = str(p.get("item_code") or "").strip()
     if new:
         _require("Item", "create")
@@ -645,13 +658,13 @@ def save_inventory_row(payload):
         item = frappe.get_doc("Item", code, for_update=True)
         if not item.is_stock_item:
             frappe.throw("请选择库存商品。")
-    balance, delta = {}, ZERO
-    if p.get("qty") not in (None, ""):
-        if not new:
-            balance = _bins([wh], [code], lock=True).get((wh, code), {})
-        delta = _validated(p["qty"], "库存数量") - number(balance.get("actual_qty"))
-        if delta:
-            _require_adjustment(company)
+        expected = p.get("expected_item_modified")
+        if expected and str(item.modified) != expected:
+            _inventory_error("ITEM_CONFLICT", "该商品资料已被他人更新，请刷新后重试。", 409,
+                             current_item_modified=str(item.modified))
+    opening_qty = _validated(p.get("qty"), "期初库存数量") if new else ZERO
+    if opening_qty:
+        _require_adjustment(company)
     for key, field in ITEM_KEYS.items():
         if key in p and (key != "item_group" or p[key]):
             item.set(field, str(p[key] or "").strip())
@@ -667,15 +680,76 @@ def save_inventory_row(payload):
     else:
         item.save()
     _save_prices(item, p.get("prices"), _flag(p.get("clear_blank_prices")), currency)
+    result_filter = dict(company=company, warehouse=wh, item_code=item.name, include_disabled=1)
+    if not new:
+        result = inventory_grid(result_filter, report=True)
+        return dict(row=result["rows"][0], stock_voucher=None, message="商品资料已保存。")
     voucher = None
-    if delta:
-        rate, source = resolve_rate(item, balance.get("valuation_rate"))
-        valuation = (tax_exclusive_from_inclusive(rate) if source == "custom" else
-                     number(balance.get("valuation_rate") or item.get("custom_trade_reference_cost")))
-        voucher = _stock_voucher(item, company, wh, delta, valuation, _flag(p.get("submit_stock_adjustment")))
-    result = inventory_grid(dict(company=company, warehouse=wh, item_code=item.name, include_disabled=1), report=True)
+    if opening_qty:
+        voucher = _stock_voucher(item, company, wh, opening_qty, _valuation(item, {}),
+                                 _flag(p.get("submit_stock_adjustment")))
+    result = inventory_grid(result_filter, report=True)
     return dict(row=result["rows"][0], stock_voucher=voucher,
                 message="商品已保存" + ("，" + voucher["status_label"] if voucher else "。"))
+
+
+def _valuation(item, balance):
+    rate, source = resolve_rate(item, balance.get("valuation_rate"))
+    return (tax_exclusive_from_inclusive(rate) if source == "custom" else
+            number(balance.get("valuation_rate") or item.get("custom_trade_reference_cost")))
+
+
+@whitelist(methods=["POST"])
+def adjust_inventory_stock(payload):
+    _require_inventory_manager()
+    p = _payload(payload)
+    wh, code = p.get("warehouse"), p.get("item_code")
+    if not isinstance(wh, str) or not wh.strip() or not isinstance(code, str) or not code.strip():
+        _inventory_error("INVALID_STOCK_ITEM", "请选择有效的仓库与库存商品。")
+    company, _, _, _ = _scope(p.get("company"), wh)
+    _require_adjustment(company)
+    _require("Item", "read", code)
+    if p.get("target_qty") is None or not str(p["target_qty"]).strip():
+        _inventory_error("INVALID_TARGET_QTY", "请输入有效的目标库存数量，不允许留空。")
+    if p.get("expected_qty") is None or not str(p["expected_qty"]).strip():
+        _inventory_error("EXPECTED_QTY_REQUIRED", "缺少打开时的库存数量，请刷新后重试。")
+    try:
+        target = nonnegative(p["target_qty"], "目标库存数量")
+    except ValueError as exc:
+        _inventory_error("INVALID_TARGET_QTY", str(exc))
+    try:
+        expected = nonnegative(p["expected_qty"], "打开时的库存数量")
+    except ValueError as exc:
+        _inventory_error("INVALID_EXPECTED_QTY", str(exc))
+    reason = p["adjustment_reason"].strip() if isinstance(p.get("adjustment_reason"), str) else ""
+    note = p["adjustment_note"].strip() if isinstance(p.get("adjustment_note"), str) else ""
+    if not reason:
+        _inventory_error("ADJUSTMENT_REASON_REQUIRED", "请填写库存调整原因。")
+    if reason == "其他" and not note:
+        _inventory_error("ADJUSTMENT_NOTE_REQUIRED", "选择其他原因时，请填写库存调整备注。")
+    item = frappe.get_doc("Item", code, for_update=True)
+    if not item.is_stock_item or _flag(item.get("disabled")):
+        _inventory_error("INVALID_STOCK_ITEM", "请选择启用的库存商品。")
+    balance = _bins([wh], [code], lock=True).get((wh, code), {})
+    current = number(balance.get("actual_qty"))
+    modified = str(balance.get("modified") or "")
+    version = p.get("expected_bin_modified")
+    if current != expected or (version and modified and modified != version):
+        _inventory_error("STOCK_CONFLICT",
+                         f"库存已更新，打开时数量为 {expected:f}，最新现存数量为 {current:f}，请刷新后重试。", 409,
+                         conflict=dict(current_qty=float(current), expected_qty=float(expected), bin_modified=modified))
+    delta = target - current
+    if not delta:
+        _inventory_error("NO_STOCK_CHANGE", "目标库存与当前现存一致，无需调整。")
+    if current > 0 and target == 0 and not _flag(p.get("confirm_zero_stock")):
+        _inventory_error("ZERO_STOCK_CONFIRM_REQUIRED", "将库存清零属于高危操作，请完成清零二次确认后再提交。")
+    remarks = f"库存调整原因：{reason}，备注：{note}，数量：{current:f} → {target:f}，差额：{delta:+f}"
+    voucher = _stock_voucher(item, company, wh, delta, _valuation(item, balance),
+                             _flag(p.get("submit_stock_adjustment")), remarks=remarks)
+    result = inventory_grid(dict(company=company, warehouse=wh, item_code=code), report=True)
+    return dict(row=result["rows"][0], stock_voucher=voucher, message="库存调整" + voucher["status_label"] + "。",
+                adjustment=dict(reason=reason, note=note, before_qty=float(current),
+                                after_qty=float(target), delta=float(delta)))
 
 
 def _snapshot(key, *, lock=False, exclude=None, outbound_only=False):

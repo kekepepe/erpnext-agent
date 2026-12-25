@@ -211,6 +211,82 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(self.site.local.response["error_code"], "INVENTORY_EDIT_FORBIDDEN")
             self.site.get_doc.return_value.save.assert_not_called()
 
+    def test_metadata_save_is_isolated_and_versioned(self):
+        self.site.get_roles.return_value = ["企业主管"]
+        item = self.site.get_doc.return_value
+        item.is_stock_item, item.modified, item.name = True, "v2", "A"
+        row = inv._row(dict(name="A", modified="v2"), "W", dict(actual_qty=7, modified="b2"), inv._empty())
+        self.assertEqual((row["item_modified"], row["bin_modified"]), ("v2", "b2"))
+        payload = dict(warehouse="W", item_code="A", item_name="更新")
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", [])), patch.object(inv, "_stock_voucher") as post, \
+                patch.object(inv, "inventory_grid", return_value={"rows": [row]}), patch.object(inv, "_save_prices"):
+            for qty in (10, 0, "7"):
+                with self.assertRaisesRegex(ValueError, "已分离"):
+                    inv.save_inventory_row(dict(payload, qty=qty))
+                self.assertEqual(self.site.local.response["error_code"], "STOCK_ADJUSTMENT_SEPARATED")
+                self.assertEqual(self.site.local.response["http_status_code"], 422)
+            with self.assertRaisesRegex(ValueError, "他人更新"):
+                inv.save_inventory_row(dict(payload, expected_item_modified="v1"))
+            self.site.get_doc.assert_called_once_with("Item", "A", for_update=True)
+            self.assertEqual(self.site.local.response, dict(error_code="ITEM_CONFLICT", http_status_code=409,
+                                                           current_item_modified="v2"))
+            item.save.assert_not_called()
+            result = inv.save_inventory_row(dict(payload, expected_item_modified="v2"))
+            self.assertIsNone(result["stock_voucher"])
+            self.assertEqual(result["row"]["qty"], 7)
+            item.save.assert_called_once()
+            item.set.assert_called_with("item_name", "更新")
+            for qty in ("", None):
+                inv.save_inventory_row(dict(payload, qty=qty, is_new=True))
+            post.assert_not_called()
+            item.get.return_value = None
+            post.return_value = dict(status_label="已过账")
+            inv.save_inventory_row(dict(payload, qty=10, is_new=True))
+            self.assertEqual(post.call_args.args[3], 10)
+
+    def test_adjustment_guards_and_native_audit(self):
+        self.site.get_roles.return_value = ["企业主管"]
+        item = Record(name="A", is_stock_item=1, stock_uom="件")
+        doc = MagicMock(doctype="Stock Entry", docstatus=0)
+        doc.submit.side_effect = lambda: setattr(doc, "docstatus", 1)
+        self.site.get_doc.side_effect = lambda dt, *a, **kw: item if dt == "Item" else doc
+        payload = dict(warehouse="W", item_code="A", target_qty=0, expected_qty=7,
+                       adjustment_reason=" 盘亏 ", adjustment_note="测试")
+        balance = {("W", "A"): dict(actual_qty=7, modified="b2", valuation_rate=1)}
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", [])), \
+                patch.object(inv, "_bins", return_value=balance) as bins, \
+                patch.object(inv, "inventory_grid", return_value={"rows": [{"qty": 0}]}):
+            for changes, code in [
+                *[(dict(target_qty=x), "INVALID_TARGET_QTY") for x in ("", None, -1, "NaN", " ")],
+                *[(dict(expected_qty=x), "EXPECTED_QTY_REQUIRED") for x in ("", None)],
+                (dict(expected_qty=-1), "INVALID_EXPECTED_QTY"),
+                (dict(adjustment_reason="  "), "ADJUSTMENT_REASON_REQUIRED"),
+                (dict(adjustment_reason="其他", adjustment_note=" "), "ADJUSTMENT_NOTE_REQUIRED"),
+                (dict(expected_qty=10), "STOCK_CONFLICT"),
+                (dict(expected_bin_modified="b1"), "STOCK_CONFLICT"),
+                (dict(target_qty=7), "NO_STOCK_CHANGE"),
+                ({}, "ZERO_STOCK_CONFIRM_REQUIRED"),
+            ]:
+                with self.subTest(changes=changes), self.assertRaises(ValueError) as err:
+                    inv.adjust_inventory_stock({**payload, **changes})
+                response = self.site.local.response
+                self.assertEqual(response["error_code"], code)
+                self.assertEqual(response["http_status_code"], 409 if code == "STOCK_CONFLICT" else 422)
+                self.assertEqual(err.exception.http_status_code, response["http_status_code"])
+                if code == "STOCK_CONFLICT":
+                    self.assertEqual(response["conflict"], dict(current_qty=7, expected_qty=changes.get("expected_qty", 7),
+                                                                bin_modified="b2"))
+            doc.insert.assert_not_called()
+            result = inv.adjust_inventory_stock(dict(payload, confirm_zero_stock=True, expected_bin_modified="b2"))
+            bins.assert_called_with(["W"], ["A"], lock=True)
+            doc.insert.assert_called_once()
+            doc.submit.assert_called_once()
+            voucher = self.site.get_doc.call_args.args[0]
+            self.assertEqual(voucher["purpose"], "Material Issue")
+            self.assertEqual(voucher["items"][0]["qty"], 7)
+            self.assertRegex(voucher["remarks"], "盘亏.*测试.*7 → 0.*-7")
+            self.assertEqual(result["adjustment"], dict(reason="盘亏", note="测试", before_qty=7, after_qty=0, delta=-7))
+
     def test_direct_adjustment_token_not_forgeable(self):
         self.site.get_roles.return_value = ["企业主管"]
         doc = Record(doctype="Stock Entry", purpose="Material Receipt", docstatus=0, company="C",

@@ -17,7 +17,7 @@ from typing import Any
 
 from ..erp.port import ErpAdapter, ErpAdapterError
 from ..storage import AgentStore, utc_now_iso
-from .approval_engine import build_approval_analysis
+from .approval_engine import build_approval_analysis, draft_results, finish_draft, start_draft
 from .order_flow import _render_order_templates
 
 URGENT_PATTERN = re.compile(r"(加急|紧急|急单|特急|立刻|马上|urgent|asap|rush|expedite)", re.IGNORECASE)
@@ -81,11 +81,14 @@ def _detect_urgency(payload: dict[str, Any], extra_texts: list[str] | None = Non
     return bool(URGENT_PATTERN.search(joined))
 
 
-def _compute_inventory_commitments(store: AgentStore) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+def _compute_inventory_commitments(store: AgentStore, free_basis=frozenset()) -> tuple[dict[str, Decimal | None], dict[str, Decimal]]:
     """Return (committed_by_product, on_order_by_product) in stock UOM using exact Decimal."""
     # Track per (so_id, product_id) committed qty so SO remaining and backorder pool never double-count
     so_committed_pairs: dict[tuple[str, str], Decimal] = {}
     on_order: dict[str, Decimal] = {}
+    # On a free-stock basis a lock has already been subtracted. Only charge its uncovered demand.
+    covered = {}
+    unknown = set()
 
     screenshots = store.list_screenshot_purchases(limit=200)
     received_po_ids = {
@@ -124,11 +127,17 @@ def _compute_inventory_commitments(store: AgentStore) -> tuple[dict[str, Decimal
                 conv = _to_dec(ln.get("conversionFactor"), "1")
                 if conv <= 0:
                     conv = Decimal("1")
-                rem = _to_dec(ln.get("remainingQty"), ln.get("quantity") or "0")
+                rem = (_to_dec(ln["remainingQty"]) if ln.get("remainingQty") not in (None, "") else
+                       _to_dec(ln.get("quantity")) - _to_dec(ln.get("deliveredQty", ln.get("shippedQty"))))
                 rem_stock = max(Decimal("0"), rem * conv)
                 if rem_stock > 0:
                     key = (oid, pid)
-                    so_committed_pairs[key] = max(so_committed_pairs.get(key, Decimal("0")), rem_stock)
+                    so_committed_pairs[key] = so_committed_pairs.get(key, Decimal(0)) + rem_stock
+                    if pid in free_basis:
+                        if ln.get("ownLockedQty") in (None, "") and stage != "draft":
+                            unknown.add(key)
+                        own = max(Decimal(0), _to_dec(ln.get("ownLockedQty")))
+                        covered[key] = covered.get(key, Decimal(0)) + min(rem_stock, own)
         elif otype == "purchase_order":
             if oid in received_po_ids or stage in ("cancelled", "closed", "received"):
                 continue
@@ -147,11 +156,18 @@ def _compute_inventory_commitments(store: AgentStore) -> tuple[dict[str, Decimal
         bo_qty = _to_dec(bo.get("backorderQty"), "0")
         if pid and bo_qty > 0:
             key = (so_id, pid)
+            if pid in free_basis and key not in so_committed_pairs:
+                if bo.get("ownLockedQty") in (None, ""):
+                    unknown.add(key)
+                covered[key] = min(bo_qty, max(Decimal(0), _to_dec(bo.get("ownLockedQty"))))
             so_committed_pairs[key] = max(so_committed_pairs.get(key, Decimal("0")), bo_qty)
 
-    committed: dict[str, Decimal] = {}
-    for (_, pid), qty in so_committed_pairs.items():
-        committed[pid] = committed.get(pid, Decimal("0")) + qty
+    committed: dict[str, Decimal | None] = {}
+    for key, qty in so_committed_pairs.items():
+        pid = key[1]
+        committed[pid] = committed.get(pid, Decimal(0)) + qty - covered.get(key, Decimal(0))
+    for _, pid in unknown:
+        committed[pid] = None
 
     return committed, on_order
 
@@ -209,7 +225,8 @@ def scan_alerts_flow(
     options = erp.get_order_options(operator=operator, role=role, order_type="purchase_order")
     products = options.get("products") or []
     suppliers_by_id = {s["id"]: s for s in (options.get("suppliers") or [])}
-    committed_map, on_order_map = _compute_inventory_commitments(store)
+    free_basis = {p["id"] for p in products if p.get("freeAvailableQty") not in (None, "")}
+    committed_map, on_order_map = _compute_inventory_commitments(store, free_basis)
 
     for prod in products:
         pid = prod["id"]
@@ -223,7 +240,13 @@ def scan_alerts_flow(
         if not eligible:
             continue
 
-        stock_qty = _to_dec(prod.get("stockQty"), "0")
+        field = "freeAvailableQty" if pid in free_basis else "stockQty"
+        if prod.get(field) in (None, "") or committed_map.get(pid, 0) is None:
+            # Lack of evidence neither justifies buying nor resolving an existing alert.
+            active_fingerprints.add(f"low_stock:{pid}")
+            continue
+        stock_qty = _to_dec(prod[field])
+        stock_label = "自由库存" if pid in free_basis else "现存"
         on_order_qty = on_order_map.get(pid, Decimal("0"))
         committed_qty = committed_map.get(pid, Decimal("0"))
         available_qty = stock_qty + on_order_qty - committed_qty
@@ -263,7 +286,7 @@ def scan_alerts_flow(
 
         title = f"[{tag_str}低库存] {prod['label']} ({pid})"
         msg = (
-            f"可用库存 {_fmt_qty(available_qty)}{prod['uom']}（现存 {_fmt_qty(stock_qty)} + 在途 {_fmt_qty(on_order_qty)} - 已占 {_fmt_qty(committed_qty)}）"
+            f"可用库存 {_fmt_qty(available_qty)}{prod['uom']}（{stock_label} {_fmt_qty(stock_qty)} + 在途 {_fmt_qty(on_order_qty)} - 已占 {_fmt_qty(committed_qty)}）"
             f"已低于安全阈值 {_fmt_qty(threshold)}{prod['uom']}（日均销 {_fmt_qty(avg_daily)}、货期 {lead_days} 天）。"
             f"建议立即向 {pref_sup_name} 补货 {_fmt_qty(suggested_qty)}{prod['uom']}。"
         )
@@ -284,6 +307,7 @@ def scan_alerts_flow(
                 "abcClass": abc,
                 "isFrequentlyUsed": is_freq,
                 "stockQty": _fmt_qty(stock_qty),
+                "stockBasis": field,
                 "onOrderQty": _fmt_qty(on_order_qty),
                 "committedQty": _fmt_qty(committed_qty),
                 "availableQty": _fmt_qty(available_qty),
@@ -614,17 +638,9 @@ def draft_po_from_alert_flow(
         idempotency_key=f"alert-po-{alert_id}-{uuid.uuid4().hex[:6]}",
         payload=po_payload,
     )
-    analysis = build_approval_analysis(
-        erp_doc,
-        requested_mode=approval_mode if approval_mode in (1, 2, 3) else 2,
-        unmatched_count=0,
-    )
-    erp_doc["approvalMode"] = analysis["approvalMode"]
-    policy = store.get_approval_policy()
-
-    xlsx_path, pdf_path = _render_order_templates(erp_doc, export_dir)
+    erp_doc = start_draft(erp_doc, "purchase_order")
     rec_id = f"AO-{uuid.uuid4().hex[:10].upper()}"
-    store.save_order_record(
+    saved = store.save_order_record(
         {
             "id": rec_id,
             "orderType": "purchase_order",
@@ -633,7 +649,7 @@ def draft_po_from_alert_flow(
             "partnerName": erp_doc["partnerName"],
             "externalPoNo": erp_doc.get("externalPoNo", ""),
             "currency": erp_doc.get("currency", "CNY"),
-            "approvalMode": analysis["approvalMode"],
+            "approvalMode": 1,
             "status": erp_doc["status"],
             "parseMode": "alert_one_click_po",
             "profileId": "",
@@ -641,12 +657,31 @@ def draft_po_from_alert_flow(
             "sourceAttachmentPath": "",
             "sourceMessage": po_payload["remarks"],
             "payload": erp_doc,
-            "exportXlsxPath": str(xlsx_path),
-            "exportPdfPath": str(pdf_path),
+            "exportXlsxPath": "",
+            "exportPdfPath": "",
             "createdBy": operator,
         }
     )
-    store.save_order_approval_package(
+    store.link_alert_action(alert_id, erp_doc["id"])
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action="ALERT_DRAFT_PO_CREATED",
+        target_type="PurchaseOrder",
+        target_id=erp_doc["id"],
+        status="success",
+        detail={"draftSaveResult": erp_doc["draftSaveResult"], "alertId": alert_id, "productId": pid,
+                "quantity": eff_qty, "supplierId": eff_supplier},
+    )
+
+    analysis, xlsx_path, pdf_path = finish_draft(
+        erp_doc, analyze=build_approval_analysis, render=_render_order_templates, export_dir=export_dir,
+        requested_mode=approval_mode, products=[prod],
+    )
+    saved = store.save_order_record({**saved, "payload": erp_doc, "approvalMode": analysis["approvalMode"],
+                                      "exportXlsxPath": xlsx_path, "exportPdfPath": pdf_path})
+    policy = store.get_approval_policy()
+    pkg = store.save_order_approval_package(
         {
             "orderId": erp_doc["id"],
             "orderType": "purchase_order",
@@ -662,22 +697,15 @@ def draft_po_from_alert_flow(
         }
     )
 
-    store.link_alert_action(alert_id, erp_doc["id"])
-    store.record_audit(
-        operator=operator,
-        role=role,
-        action="ALERT_DRAFT_PO_CREATED",
-        target_type="PurchaseOrder",
-        target_id=erp_doc["id"],
-        status="success",
-        detail={"alertId": alert_id, "productId": pid, "quantity": eff_qty, "supplierId": eff_supplier},
-    )
-
     # Re-scan immediately so onOrderQty updates and auto-resolves alert if ATP > threshold
-    scan_res = scan_alerts_flow(operator=operator, role=role, erp=erp, store=store)
+    try:
+        scan_res = scan_alerts_flow(operator=operator, role=role, erp=erp, store=store)
+    except Exception:
+        scan_res = {"summary": build_alert_summary(store), "warning": "预警刷新暂不可用，请稍后重新扫描。"}
     updated_alert = store.get_alert(alert_id)
 
     return {
+        **draft_results(erp_doc, pkg),
         "alert": updated_alert,
         "purchaseOrder": {
             "erpOrderId": erp_doc["id"],
@@ -694,6 +722,7 @@ def draft_po_from_alert_flow(
             f"已为低库存预警 {alert_id} 一键草拟采购单 {erp_doc['id']}"
             f"（向 {erp_doc['partnerName']} 采购 {prod['label']} {eff_qty}{prod['uom']}，合计 ¥{erp_doc['grandTotal']}）。"
             + ("在途补货已满足安全阈值，预警已自动解除！" if (updated_alert and updated_alert["status"] == "resolved") else "")
+            + scan_res.get("warning", "")
         ),
     }
 

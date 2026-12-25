@@ -16,7 +16,9 @@ from ..matching.sku_matcher import match_inquiry_item
 from ..security import SecretVault
 from ..storage import AgentStore, utc_now_iso
 from ..templates.order_templates import render_order_pdf, render_order_xlsx
-from .approval_engine import MODE_LABELS, build_approval_analysis, compute_human_diff
+from .approval_engine import (
+    MODE_LABELS, build_approval_analysis, compute_human_diff, draft_results, finish_draft, start_draft,
+)
 from .quotation_flow import _extract_clauses_locally, _find_customer_from_text, _persist_aliases_from_lines
 
 
@@ -101,6 +103,7 @@ def _compose_order_response(
     oid = saved["erpOrderId"]
     mode = int(pkg.get("approvalMode", 2))
     return {
+        **draft_results(doc, pkg),
         "recordId": saved["id"],
         "orderType": saved["orderType"],
         "erpOrderId": oid,
@@ -355,16 +358,7 @@ def create_order_flow(
         payload=order_payload,
     )
 
-    analysis = build_approval_analysis(
-        erp_doc,
-        requested_mode=requested_approval_mode if requested_approval_mode in (1, 2, 3) else None,
-        unmatched_count=len(unmatched_items),
-    )
-    erp_doc["approvalMode"] = analysis["approvalMode"]
-    policy = store.get_approval_policy()
-
-    xlsx_path, pdf_path = _render_order_templates(erp_doc, export_dir)
-
+    erp_doc = start_draft(erp_doc, order_type)
     existing_rec = store.get_order_record(erp_doc["id"])
     rec_id = existing_rec["id"] if existing_rec else f"AO-{uuid.uuid4().hex[:10].upper()}"
     saved = store.save_order_record(
@@ -376,7 +370,7 @@ def create_order_flow(
             "partnerName": erp_doc["partnerName"],
             "externalPoNo": erp_doc.get("externalPoNo", ""),
             "currency": erp_doc.get("currency", "CNY"),
-            "approvalMode": analysis["approvalMode"],
+            "approvalMode": 1,
             "status": erp_doc["status"],
             "parseMode": parse_mode,
             "profileId": matched_profile_id,
@@ -384,12 +378,38 @@ def create_order_flow(
             "sourceAttachmentPath": saved_attachment_path,
             "sourceMessage": message,
             "payload": erp_doc,
-            "exportXlsxPath": str(xlsx_path),
-            "exportPdfPath": str(pdf_path),
+            "exportXlsxPath": "",
+            "exportPdfPath": "",
             "createdBy": operator,
         }
     )
 
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action=f"create_{order_type}_draft",
+        target_type="SalesOrder" if order_type == "sales_order" else "PurchaseOrder",
+        target_id=erp_doc["id"],
+        status="OK",
+        detail={
+            "draftSaveResult": erp_doc["draftSaveResult"],
+            "parseMode": parse_mode,
+            "profileId": matched_profile_id,
+            "externalPoNo": external_po_no,
+            "lineCount": len(erp_doc["lines"]),
+            "unmatchedCount": len(unmatched_items),
+            "grandTotal": erp_doc["grandTotal"],
+        },
+    )
+
+    analysis, xlsx_path, pdf_path = finish_draft(
+        erp_doc, analyze=build_approval_analysis, render=_render_order_templates, export_dir=export_dir,
+        requested_mode=requested_approval_mode, unmatched_count=len(unmatched_items),
+        products=products, matches=matched_lines,
+    )
+    saved = store.save_order_record({**saved, "payload": erp_doc, "approvalMode": analysis["approvalMode"],
+                                      "exportXlsxPath": xlsx_path, "exportPdfPath": pdf_path})
+    policy = store.get_approval_policy()
     existing_pkg = store.get_order_approval_package(erp_doc["id"])
     ai_original = existing_pkg["aiOriginal"] if existing_pkg else copy.deepcopy(erp_doc)
     pkg = store.save_order_approval_package(
@@ -406,23 +426,6 @@ def create_order_flow(
             "selectedOptionId": "",
             "amendmentHistory": existing_pkg.get("amendmentHistory", []) if existing_pkg else [],
         }
-    )
-
-    store.record_audit(
-        operator=operator,
-        role=role,
-        action=f"create_{order_type}_draft",
-        target_type="SalesOrder" if order_type == "sales_order" else "PurchaseOrder",
-        target_id=erp_doc["id"],
-        status="OK",
-        detail={
-            "parseMode": parse_mode,
-            "profileId": matched_profile_id,
-            "externalPoNo": external_po_no,
-            "lineCount": len(erp_doc["lines"]),
-            "unmatchedCount": len(unmatched_items),
-            "grandTotal": erp_doc["grandTotal"],
-        },
     )
 
     kind_cn = "固定中英对照销售单" if order_type == "sales_order" else "采购订单"
@@ -465,13 +468,10 @@ def update_order_draft_flow(
     prev_pkg = store.get_order_approval_package(erp_id)
 
     updated_doc = erp.update_order_draft(operator=operator, role=role, order_id=erp_id, payload=payload)
+    updated_doc = start_draft(updated_doc, existing["orderType"])
     req_mode = payload.get("approvalMode")
     if req_mode not in (1, 2, 3):
         req_mode = prev_pkg["approvalMode"] if prev_pkg else existing["approvalMode"]
-
-    analysis = build_approval_analysis(updated_doc, requested_mode=int(req_mode))
-    updated_doc["approvalMode"] = analysis["approvalMode"]
-    xlsx_path, pdf_path = _render_order_templates(updated_doc, export_dir)
 
     if updated_doc["orderType"] == "sales_order":
         _persist_aliases_from_lines(
@@ -491,13 +491,29 @@ def update_order_draft_flow(
             "partnerId": updated_doc["partnerId"],
             "partnerName": updated_doc["partnerName"],
             "externalPoNo": updated_doc.get("externalPoNo", ""),
-            "approvalMode": analysis["approvalMode"],
+            "approvalMode": 1,
             "status": updated_doc["status"],
             "payload": updated_doc,
-            "exportXlsxPath": str(xlsx_path),
-            "exportPdfPath": str(pdf_path),
+            "exportXlsxPath": "",
+            "exportPdfPath": "",
         }
     )
+    store.record_audit(
+        operator=operator,
+        role=role,
+        action=f"update_{updated_doc['orderType']}_draft",
+        target_type="SalesOrder" if updated_doc["orderType"] == "sales_order" else "PurchaseOrder",
+        target_id=erp_id,
+        status="OK",
+        detail={"draftSaveResult": updated_doc["draftSaveResult"], "revision": updated_doc.get("revision"),
+                "diffCount": len(human_diff), "grandTotal": updated_doc["grandTotal"]},
+    )
+    analysis, xlsx_path, pdf_path = finish_draft(
+        updated_doc, analyze=build_approval_analysis, render=_render_order_templates, export_dir=export_dir,
+        requested_mode=req_mode,
+    )
+    saved = store.save_order_record({**saved, "payload": updated_doc, "approvalMode": analysis["approvalMode"],
+                                      "exportXlsxPath": xlsx_path, "exportPdfPath": pdf_path})
     pkg = store.save_order_approval_package(
         {
             "orderId": erp_id,
@@ -512,15 +528,6 @@ def update_order_draft_flow(
             "selectedOptionId": payload.get("selectedOptionId", prev_pkg.get("selectedOptionId", "") if prev_pkg else ""),
             "amendmentHistory": prev_pkg.get("amendmentHistory", []) if prev_pkg else [],
         }
-    )
-    store.record_audit(
-        operator=operator,
-        role=role,
-        action=f"update_{updated_doc['orderType']}_draft",
-        target_type="SalesOrder" if updated_doc["orderType"] == "sales_order" else "PurchaseOrder",
-        target_id=erp_id,
-        status="OK",
-        detail={"revision": updated_doc["revision"], "diffCount": len(human_diff), "grandTotal": updated_doc["grandTotal"]},
     )
     return _compose_order_response(saved=saved, pkg=pkg, erp_mode=erp.mode_name)
 

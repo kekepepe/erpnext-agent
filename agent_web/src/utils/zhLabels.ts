@@ -291,8 +291,16 @@ export const FIELD_ZH: Record<string, string> = {
   unsettled_out_qty: "已出库未核算",
   unsettledInQty: "已入库未核算",
   unsettled_in_qty: "已入库未核算",
-  freeAvailableQty: "可用数量",
-  free_available_qty: "可用数量",
+  salesOrderLineId: "原订单行",
+  sales_order_line_id: "原订单行",
+  ownLockedQty: "本单已锁仓",
+  own_locked_qty: "本单已锁仓",
+  unreservedDemandQty: "未锁仓需求",
+  unreserved_demand_qty: "未锁仓需求",
+  freeAvailableQty: "仓内自由库存",
+  free_available_qty: "仓内自由库存",
+  remainingFreeAfterFill: "分配后剩余自由库存",
+  remaining_free_after_fill: "分配后剩余自由库存",
   projectedAvailableQty: "预计可用数量",
   projected_available_qty: "预计可用数量",
   warehouseName: "仓库名称",
@@ -451,11 +459,39 @@ const AGENT_TOOL_STATUS_ZH: Record<string, string> = {
   forbidden: "无权限拦截",
   unavailable: "服务不可用",
   conflict: "版本冲突",
-  pending_verification: "待核实",
+  pending_verification: "待人工核实",
+  PENDING_VERIFICATION: "待人工核实",
   cancelled: "已取消",
   failed: "执行失败",
   error: "执行失败",
 };
+
+export const ADVISORY_RECOMMENDATION_ZH: Record<string, string> = {
+  APPROVE: "建议通过",
+  REVIEW: "建议复核",
+  REJECT: "建议驳回",
+  PENDING_VERIFICATION: "待人工核实",
+  pending_verification: "待人工核实",
+};
+
+export const AI_ANALYSIS_STATUS_ZH: Record<string, string> = {
+  completed: "已完成",
+  pending_verification: "待人工核实",
+  PENDING_VERIFICATION: "待人工核实",
+  failed: "分析暂不可用",
+};
+
+export function formatRecommendationLabel(recommendation?: string | null): string {
+  if (!recommendation) return "待人工核实";
+  const raw = recommendation.trim();
+  return ADVISORY_RECOMMENDATION_ZH[raw] || ADVISORY_RECOMMENDATION_ZH[raw.toUpperCase()] || "待人工核实";
+}
+
+export function formatAiAnalysisStatus(status?: string | null): string {
+  if (!status) return "待人工核实";
+  const raw = status.trim();
+  return AI_ANALYSIS_STATUS_ZH[raw] || AI_ANALYSIS_STATUS_ZH[raw.toLowerCase()] || "待人工核实";
+}
 
 const WORKING_LINE_STATUS_ZH: Record<string, string> = {
   matched: "已匹配",
@@ -562,7 +598,11 @@ export const RESULT_METRIC_ZH: Record<string, string> = {
   reservedStockQty: "锁仓数量",
   unsettledOutQty: "已出库未核算",
   unsettledInQty: "已入库未核算",
-  freeAvailableQty: "可用数量",
+  salesOrderLineId: "原订单行",
+  ownLockedQty: "本单已锁仓",
+  unreservedDemandQty: "未锁仓需求",
+  freeAvailableQty: "仓内自由库存",
+  remainingFreeAfterFill: "分配后剩余自由库存",
   taxInclusiveRate: "含税单价",
   impaCode: "IMPA码",
   shortName: "简名",

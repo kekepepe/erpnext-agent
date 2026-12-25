@@ -173,6 +173,7 @@ def test_missing_bin_is_pending_and_both_warehouses_reconcile(client, monkeypatc
 
     def incomplete(**kwargs):
         snap = old(**kwargs)
+        snap["rows"][0]["freeAvailableQty"] = None
         snap["rows"][0]["actualAvailableQty"] = None
         return snap
 

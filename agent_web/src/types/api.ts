@@ -168,9 +168,11 @@ export interface AdvisoryCheck {
 }
 
 export interface ApprovalAdvisory {
-  recommendation?: "APPROVE" | "REVIEW" | "REJECT";
+  recommendation?: "APPROVE" | "REVIEW" | "REJECT" | "PENDING_VERIFICATION";
   recommendationLabel?: string;
-  estimatedMarginPct?: string;
+  estimatedMarginPct?: string | null;
+  pendingVerification?: boolean;
+  missingEvidence?: string[];
   routingReason?: string;
   summary?: string;
   checks?: AdvisoryCheck[];
@@ -181,10 +183,28 @@ export interface DecisionOption {
   title: string;
   tag: string;
   grandTotal: string;
-  estimatedMarginPct: string;
+  estimatedMarginPct: string | null;
   deliveryImpact: string;
   riskNote: string;
   recommended: boolean;
+}
+
+export interface DraftSaveResult {
+  saved: boolean;
+  erpDocId: string;
+  docType: "quotation" | "sales_order" | "purchase_order" | string;
+  status: string;
+  readBackVerified?: boolean;
+  message: string;
+}
+
+export interface AiAnalysisResult {
+  status: "completed" | "pending_verification" | "failed" | string;
+  pendingVerification: boolean;
+  missingEvidence?: string[];
+  errorCode?: string;
+  message?: string;
+  analysis?: Record<string, unknown> | null;
 }
 
 export interface UnmatchedInquiryItem {
@@ -221,6 +241,8 @@ export interface ChatQuotationResult {
   quotation: QuotationDoc;
   exportUrl: string;
   exportPdfUrl: string;
+  draftSaveResult?: DraftSaveResult;
+  aiAnalysisResult?: AiAnalysisResult;
 }
 
 export interface QuotationRecordSummary {
@@ -238,6 +260,8 @@ export interface QuotationRecordSummary {
   confirmedBy: string;
   confirmedAt: string;
   updatedAt: string;
+  draftSaveResult?: DraftSaveResult;
+  aiAnalysisResult?: AiAnalysisResult;
 }
 
 export interface SkuAliasRecord {
@@ -348,6 +372,8 @@ export interface OrderResult {
   order: OrderDoc;
   exportUrl: string;
   exportPdfUrl: string;
+  draftSaveResult?: DraftSaveResult;
+  aiAnalysisResult?: AiAnalysisResult;
 }
 
 export interface OrderSummary {
@@ -360,6 +386,8 @@ export interface OrderSummary {
   status: string;
   parseMode: string;
   payload: OrderDoc;
+  draftSaveResult?: DraftSaveResult;
+  aiAnalysisResult?: AiAnalysisResult;
 }
 
 export interface AmendmentPreview {
@@ -570,6 +598,8 @@ export interface AlertDraftPoResult {
   };
   summary: AlertSummary;
   message: string;
+  draftSaveResult?: DraftSaveResult;
+  aiAnalysisResult?: AiAnalysisResult;
 }
 
 // --- v2-Batch 1: Unified Semantic Router & Offline Multi-Format Document Preview ---

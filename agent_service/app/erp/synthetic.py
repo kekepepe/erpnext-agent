@@ -395,7 +395,10 @@ class SyntheticErpAdapter(ErpAdapter):
                    "backorderQty": str(qty - sent)}
 
     def get_backorders(self, *, operator, role, **filters):
-        return self._snapshot(list(self._demo_lines("get_backorders", operator, role, filters)), "欠货")
+        rows = list(self._demo_lines("get_backorders", operator, role, filters))
+        for row in rows:
+            row.update(salesOrderLineId=row["rowId"], ownLockedQty="0", unreservedDemandQty=row["demandQty"])
+        return self._snapshot(rows, "欠货")
 
     def get_shipments(self, *, operator, role, **filters):
         rows = []

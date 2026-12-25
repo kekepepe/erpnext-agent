@@ -136,6 +136,9 @@ class PolicyTests(unittest.TestCase):
                             inventory.save_inventory_row(payload)
                         self.assertEqual(site.local.response["error_code"], "INVENTORY_EDIT_FORBIDDEN")
                 site.local.response = {}
+                with self.assertRaises(PermissionError):
+                    inventory.adjust_inventory_stock("{}")
+                self.assertEqual(site.local.response, dict(http_status_code=403, error_code="INVENTORY_EDIT_FORBIDDEN"))
                 with self.assertRaisesRegex(PermissionError, "当前岗位无权新增或编辑商品库存"):
                     inventory.create_warehouse("测试仓", COMPANY)
                 self.assertEqual(site.local.response["error_code"], "INVENTORY_EDIT_FORBIDDEN")

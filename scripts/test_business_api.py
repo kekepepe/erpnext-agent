@@ -248,6 +248,7 @@ class CrossBusinessReadTests(unittest.TestCase):
         self.visible = {"Company": {"C1"}, "Warehouse": {"W1"}}
         self.calls = []
         self.allowed = True
+        self.sre_allowed = True
 
     def query(self, route, **args):
         def get_list(dt, filters, fields, order_by, limit_start, limit_page_length):
@@ -258,7 +259,8 @@ class CrossBusinessReadTests(unittest.TestCase):
             session=types.SimpleNamespace(user=self.user), whitelist=lambda **kw: lambda fn: fn,
             db=types.SimpleNamespace(get_value=lambda *a: "System User"),
             get_request_header=lambda name: route if name == "X-Business-API-Route" else "",
-            request=types.SimpleNamespace(method="GET", args=args), has_permission=lambda *a, **kw: self.allowed,
+            request=types.SimpleNamespace(method="GET", args=args),
+            has_permission=lambda dt, *a, **kw: self.allowed and (dt != "Stock Reservation Entry" or self.sre_allowed),
             get_list=get_list, get_doc=lambda dt, name: self.docs[name], PermissionError=PermissionError,
             ValidationError=ValueError,
         )
@@ -305,11 +307,11 @@ class CrossBusinessReadTests(unittest.TestCase):
             self.assertIsNone(rows[1][col])
         self.assertEqual(self.query("stock", warehouses="W2")[1]["data"]["rows"], [])
 
-    def test_stock_control_keeps_old_availability_and_adds_new_metrics(self):
+    def test_stock_control_prefers_free_over_bin_reservations(self):
         from hardware_erp import inventory_control as control
 
         self.tables["Warehouse"] = [dict(name="W1", company="C1")]
-        self.tables["Bin"] = [dict(item_code="SKU", warehouse="W1", actual_qty=10, reserved_qty=9, ordered_qty=20)]
+        self.tables["Bin"] = [dict(item_code="SKU", warehouse="W1", actual_qty=10, reserved_qty=10, ordered_qty=20)]
         self.tables["Item"] = [dict(name="SKU", custom_impa_code="T-1", custom_trade_short_name="测试",
                                     custom_tax_inclusive_rate="113")]
         events = control._empty()
@@ -319,11 +321,35 @@ class CrossBusinessReadTests(unittest.TestCase):
         with patch.object(control, "_collect", return_value={("W1", "SKU"): events}):
             row, = self.query("stock")[1]["data"]["rows"]
         self.assertEqual((row["actualAvailableQty"], row["projectedAvailableQty"]), ("1", "21"))
+        self.assertIn("自由可发", row["basis"])
         self.assertEqual((row["impaCode"], row["shortName"], row["taxInclusiveRate"], row["amount"]),
                          ("T-1", "测试", "113", "1130"))
         self.assertEqual((row["reservedStockQty"], row["unsettledOutQty"], row["unsettledInQty"],
                           row["freeAvailableQty"]), ("7", "2", "8", "1"))
         self.assertNotIn("valuation_rate", row)
+
+    def test_backorders_sre_net_per_line_and_no_permission(self):
+        self.tables["Sales Order"] = [dict(name="SO", company="C1", customer="C", docstatus=1,
+                                            transaction_date="2026-12-20")]
+        self.docs["SO"] = dict(items=[dict(name=k, warehouse="W1", item_code="SKU", qty=10, delivered_qty=2)
+                                      for k in ("L1", "L2")])
+        self.tables["Stock Reservation Entry"] = [
+            dict(voucher_no="SO", voucher_detail_no=k, reserved_qty=q, delivered_qty=d)
+            for k, q, d in (("L1", 6, 1), ("L1", 3, 0), ("L1", 1, 2), ("L2", 2, 1), ("L3", 10, 0))]
+        data = self.query("backorders")[1]["data"]
+        self.assertTrue(data["complete"])
+        self.assertEqual([(r["salesOrderLineId"], r["ownLockedQty"], r["unreservedDemandQty"])
+                          for r in data["rows"]], [("L1", "8", "0"), ("L2", "1", "7")])
+        self.assertEqual(self.calls[-1][1], dict(voucher_type="Sales Order", voucher_no=["in", ["SO"]],
+                                                 docstatus=1, status=["in", ["Reserved", "Partially Delivered"]]))
+        self.sre_allowed = False
+        self.calls.clear()
+        data = self.query("backorders")[1]["data"]
+        self.assertFalse(data["complete"])
+        self.assertFalse(any(c[0] == "Stock Reservation Entry" for c in self.calls))
+        for row in data["rows"]:
+            self.assertIsNone(row["ownLockedQty"])
+            self.assertIsNone(row["unreservedDemandQty"])
 
     def test_submitted_lines_only_and_warehouse_filter(self):
         header = dict(name="SO-1", company="C1", customer="C-A", docstatus=1, transaction_date="2026-12-20",
@@ -441,6 +467,9 @@ class TradeDraftTests(unittest.TestCase):
                 path = route+"/DOC-1"
                 draft = self.dispatch("GET", path)[1]["data"]
                 self.assertEqual(draft["grandTotal"], "20")
+                self.assertEqual(draft["lines"][0]["lineNo"], 1)
+                self.assertIn("lineId", draft["lines"][0])
+                self.assertFalse({"costPrice", "minimumSaleRate", "stockQty"} & draft["lines"][0].keys())
                 self.assertEqual((draft["docstatus"], draft["version"], draft["status"]), (0, "r1", "draft"))
                 self.body["lines"][0]["quantity"] = "12"
                 self.assertEqual(self.dispatch("POST", route)[0], 409)

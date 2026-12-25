@@ -151,7 +151,13 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
         return result
 
     def get_backorders(self, *, operator, role, **filters):
-        return self._session_query("get_backorders", "backorders", filters)
+        result = self._session_query("get_backorders", "backorders", filters)
+        for row in result["rows"]:
+            for key in ("salesOrderLineId", "ownLockedQty", "unreservedDemandQty"):
+                row.setdefault(key, None)
+            if row["ownLockedQty"] is None:
+                result["complete"] = False
+        return result
 
     def get_shipments(self, *, operator, role, **filters):
         return self._session_query("get_shipments", "shipments", filters)

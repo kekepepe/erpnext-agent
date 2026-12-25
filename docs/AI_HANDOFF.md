@@ -1,8 +1,8 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Editable Inventory Control, Enterprise Four-Role Authorization & Clean 12.25 Enterprise Site (CR-001–012, Route 2)
-current_task: v2.1 CR-008/009/010 committed locally (ee932e9, 57efd82, 51bcc06); CR-011 (clean 12.25 enterprise site & User list fix) + CR-012 (Scheme A unified Purchase/Sales Invoice menus & red-letter return verification) local implementation, automated gates, live end-to-end verification, and Orca browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner trial and commit decision
+current_phase: v2.2 Reliability & Honesty Hardening (V22-REQ-01/02/03: Separated Stock Adjustment + Own-Lock Shortage Accuracy + Decoupled Honest Approval Analysis)
+current_task: v2.1 CR-008–CR-012 committed locally (ee932e9, 57efd82, 51bcc06, 9737093, 49e061b); v2.2 (V22-REQ-01/02/03) local implementation, automated gates, 12.25 live ERPNext P0 #1/#2/#4 verification, and Orca browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner live trial and commit decision
 last_updated: 2026-12-26
 updated_by: Antigravity (Gemini Neon XHigh)
 ---
@@ -10,6 +10,35 @@ updated_by: Antigravity (Gemini Neon XHigh)
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-26 v2.2（三大 P0 可靠性与诚实性加固：库存调库物理分离与乐观锁、AI 订单自有锁仓缺口精准核算、AI 建单回执与诚实审批分析解耦）完成全链路验收
+
+- **独立版本立项**：按所有者指示新开独立需求文档 [v2.2-产品需求规格说明书.md](./01-需求与设计/v2.2-产品需求规格说明书.md)（完整沿用治理框架与安全红线，不继承 v2.1 历史计划）。
+- **并行分工回执（零模型静默替换）**：
+  - **前端独立 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（`task_42ad1f51dec5` / `ctx_81cd4656c0e0` / `structworker_a0336f9b-4cf6-42cc-af82-1e7d0aa7640d`），严格在授权 9 个文件内完成：[hardware_inventory.js](../apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js)、[workbench.css](../apps/erpnext_zh/erpnext_zh/public/css/workbench.css)、[api.ts](../agent_web/src/types/api.ts)、[zhLabels.ts](../agent_web/src/utils/zhLabels.ts)、[timelineModel.ts](../agent_web/src/components/agent/timelineModel.ts)、[QuotationArtifactCard.tsx](../agent_web/src/components/QuotationArtifactCard.tsx)、[OrdersWorkbenchPanel.tsx](../agent_web/src/components/OrdersWorkbenchPanel.tsx)、[test_ui_i18n.js](../scripts/test_ui_i18n.js)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)。
+  - **后端独立 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_c9ce9c119c8e` / `ctx_b5b1f259a1ff` / `structworker_760b23db-95ab-4c1a-b11e-2100597c989f`），在授权 14 个文件内完成全部后端代码与 23 项新单测后，在最终汇报收尾瞬间触达 Codex 平台周额度上限（`usageLimitReached`），已干净停止调度并由总负责人接管验证收口（零模型替换）：[inventory_control.py](../apps/hardware_erp/hardware_erp/inventory_control.py)、[business_api.py](../apps/hardware_erp/hardware_erp/business_api.py)、[erpnext.py](../agent_service/app/erp/erpnext.py)、[synthetic.py](../agent_service/app/erp/synthetic.py)、[tools_b.py](../agent_service/app/agent/tools_b.py)、[approval_engine.py](../agent_service/app/workflows/approval_engine.py)、[quotation_flow.py](../agent_service/app/workflows/quotation_flow.py)、[order_flow.py](../agent_service/app/workflows/order_flow.py)、[alert_engine.py](../agent_service/app/workflows/alert_engine.py)、[test_inventory_control.py](../scripts/test_inventory_control.py)、[test_enterprise_roles.py](../scripts/test_enterprise_roles.py)、[test_business_api.py](../scripts/test_business_api.py)、[test_agent_batchB.py](../agent_service/tests/test_agent_batchB.py)、[test_v22_reliability.py](../agent_service/tests/test_v22_reliability.py)（新增）。
+  - **集成验收中捕获并现场修正的 1 处交互细节（总负责人）**：Orca 浏览器实测「调库」弹窗首次打开时因 `updateDeltaPreview()` 早于 `dialog.show()` 调用导致默认原数量下误闪红字「不允许留空」；已将 [hardware_inventory.js](../apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js) 调整为 `dialog.show()` 后同步基线值再刷新预览，重建后实测初开精准显示「目标数量与当前实时现存一致，无需调整」。
+- **三项 P0 缺陷核心交付**：
+  1. **V22-REQ-01（商品资料编辑与库存调库物理分离 + 并发冲突锁 + 清零确认）**：行内编辑「数量」列只读（仅提交基础资料与分档价 + `expected_item_modified` 乐观锁），后端 `save_inventory_row` 编辑态拒绝任何 `qty` 字段（`422 STOCK_ADJUSTMENT_SEPARATED`）并校验 `409 ITEM_CONFLICT`；新增专用 `adjust_inventory_stock` 接口与前端独立「调库」弹窗（实时快照基线、事务级 `FOR UPDATE` 校验 `expected_qty`/`expected_bin_modified` 返 `409 STOCK_CONFLICT`、禁止留空或非法值 `422 INVALID_TARGET_QTY`、必填调整原因、清零高危二次确认 `422 ZERO_STOCK_CONFIRM_REQUIRED`、只读岗位继续锁死 `🔒 编辑 / 🔒 调库` + 后端 `403 INVENTORY_EDIT_FORBIDDEN`）。
+  2. **V22-REQ-02（AI 订单自有锁仓归属识别与真实缺口核算）**：`business_api.py` 欠货明细查询基于有效 `Stock Reservation Entry` 返回 `ownLockedQty`、`unreservedDemandQty` 与 `salesOrderLineId`，库存口径对齐 `actualAvailableQty` / `freeAvailableQty`；`tools_b.py` `calculate_shortage` 改为两阶段履约（先扣本单自有锁仓 `ownLockedQty`，仅对未锁余量扣减仓内公共自由库存 `freeAvailableQty`），彻底根治将本单已锁库存误判为缺货的缺陷；前端 `zhLabels.ts` / `timelineModel.ts` 补齐纯中文锁仓与缺口标签。
+  3. **V22-REQ-03（三类单据补齐 `lineNo` + 缺失依据诚实「待核实」 + 建单与 AI 分析解耦）**：`business_api.py` 报价/销售单/采购单序列化统一输出 1-based `lineNo` 与 `lineId`；`approval_engine.py` 补全空安全规范化与三态校验，缺失成本/底价/库存或采购参考价时统一输出 `PENDING_VERIFICATION`、`estimatedMarginPct=None`（前端显示「待核实」且禁用绿标），采购订单不再误套销售 95 折方案或底价话术；`quotation_flow.py` / `order_flow.py` / `alert_engine.py` 先落库 ERP 草稿与审计再在独立异常隔离块运行 AI 分析，解耦返回 `draftSaveResult` 与 `aiAnalysisResult`（分析异常也不崩 500 且明确提示「ERP 草稿已保存，请勿重复创建」）；前端 `QuotationArtifactCard.tsx` 与 `OrdersWorkbenchPanel.tsx` 分栏展示草稿保存状态与 AI 分析状态。
+- **全量实测结果（全部退出 0，零 PII / 密钥泄露）**：
+  - **离线自动化与构建门禁**：
+    - `.venv/bin/python -m unittest discover -s scripts -p 'test_*.py'`：**137 passed**
+    - `.venv-agent/bin/python -m pytest -q agent_service/tests`：**202 passed**（含新增 23 项 `test_v22_reliability.py`，仅 1 条 Starlette 弃用警告）
+    - `node --check apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js`：**0 报错**
+    - `node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`：**38/38 passed**
+    - `npm --prefix agent_web run build`：**55 modules，0 报错**
+    - `git diff --check` 退出 0；全仓隐私与密钥扫描 **CLEAN**。
+  - **本地 12.25 实站端到端复测（Phase 0 `http://localhost:8080` 已重建 + `8096` 在线且保留用户 `MiniMax-M4`）**：
+    - **P0 #1 实测**：临时商品初始库存 `10` → 专口调库 `10 → 7` → 仅改商品名保存（带最新 `item_modified`）库存仍为 `7` 且零 `Stock Entry` 产生；实测命中 `422 STOCK_ADJUSTMENT_SEPARATED`、`409 ITEM_CONFLICT`、`409 STOCK_CONFLICT`、`422 INVALID_TARGET_QTY`（空值）、`422 ZERO_STOCK_CONFIRM_REQUIRED`、`403 INVENTORY_EDIT_FORBIDDEN`（业务员与财务采购负责人）及带二次确认清零成功（临时商品与流水已清理归零）。
+    - **P0 #2 实测**：12.25 锁仓订单 `SAL-ORD-2026-00012`（`1225-IMPA-610101` 需求 `15`、已锁仓 `15`、剩余自由库存 `45`）经实站 `backorders` + `stock` + `calculate_shortage` 实返 `ownLockedQty=15, unreservedDemandQty=0, fulfillableQty=15, shortageQty=0, remainingFreeAfterFill=45`。
+    - **P0 #4 实测**：实站创建报价单、销售订单、采购订单三类草稿均实返 `lineNo=1` 与 `lineId`，经 `build_approval_analysis` 零 `KeyError` 且三者全部如实输出 `PENDING_VERIFICATION`、`estimatedMarginPct=None`，采购单零销售 95 折方案；模拟分析内部异常时 `draftSaveResult.saved=True` 与 `aiAnalysisResult.status="failed"` 完整解耦且带防重提示（3 张临时演练草稿已清理）。
+    - **[validate-enterprise-site.py](../scripts/validate-enterprise-site.py)** 复查：`ok=true`（1 公司 / 4 自定义企业岗位 / 8 账号 / 9 审批流 / 12.25 全部用例完整无污损）。
+  - **Orca 真实浏览器验收（`http://localhost:8080/desk/hardware-inventory`，应用控制台 0 报错）**：
+    - 管理员态：行内「编辑」数量列只读提示「调库请点右侧“调库”」（无 `input[data-field="qty"]`）；点击「调库」弹窗实时展示 `现存 60 / 锁仓 15 / 出库未核算 0 / 可用 45` 及初开中性预览「目标数量与当前实时现存一致，无需调整」，留空拦截、输入 `0` 显示高危清零提醒并弹出二次确认框（测试后取消未改库）；
+    - 只读业务员态：顶部显示「当前岗位仅查看库存」，全部 50 行「🔒 编辑」「🔒 调库」与顶部新增/建仓按钮合计 `102/102` 均为 `disabled` 锁定态。
+  - **待所有者确认**：v2.2 Batch 1（`V22-REQ-01～03`）全部变更仅在本地 `feat/agent-erp-v2` 工作区（未执行 `git commit` / `git push`），请实机体验后决定是否执行本地提交；另已于 2026-12-26 完成「下一步优化 1（五项口径/审批/报价问题代码级复核：`V22-REQ-04～06`）」与「下一步优化 2（首页老板经营看板 15 项可点击穿透指标：`V22-REQ-07`）」的需求规格收编入 [v2.2-产品需求规格说明书.md](./01-需求与设计/v2.2-产品需求规格说明书.md)（标记为 Batch 2，**未动代码，待所有者审阅确认后排期实施**）。
 
 ### 2026-12-26 CR-012 方案 A（采销红字账务合并进「采购发票 / 销售发票」，保留实物退货入口）完成全链路验收
 

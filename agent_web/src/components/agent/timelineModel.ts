@@ -154,11 +154,39 @@ const TOOL_STATUS_ZH: Record<string, string> = {
   forbidden: "无权限拦截",
   unavailable: "服务不可用",
   conflict: "版本冲突",
-  pending_verification: "待核实",
+  pending_verification: "待人工核实",
+  PENDING_VERIFICATION: "待人工核实",
   cancelled: "已取消",
   failed: "执行失败",
   error: "执行失败",
 };
+
+export const RESULT_FIELD_ZH: Record<string, string> = {
+  salesOrderLineId: "原订单行",
+  ownLockedQty: "本单已锁仓",
+  unreservedDemandQty: "未锁仓需求",
+  freeAvailableQty: "仓内自由库存",
+  remainingFreeAfterFill: "分配后剩余自由库存",
+};
+
+export const RECOMMENDATION_ZH: Record<string, string> = {
+  APPROVE: "建议通过",
+  REVIEW: "建议复核",
+  REJECT: "建议驳回",
+  PENDING_VERIFICATION: "待人工核实",
+  pending_verification: "待人工核实",
+};
+
+export function formatResultFieldZh(field?: string | null): string {
+  if (!field) return "";
+  return RESULT_FIELD_ZH[field] || field;
+}
+
+export function formatRecommendationZh(recommendation?: string | null): string {
+  if (!recommendation) return "待人工核实";
+  const raw = recommendation.trim();
+  return RECOMMENDATION_ZH[raw] || RECOMMENDATION_ZH[raw.toUpperCase()] || "待人工核实";
+}
 
 export const BATCH_B_TOOL_ZH: Record<string, string> = {
   search_documents: "筛选单据",
