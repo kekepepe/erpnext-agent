@@ -61,18 +61,24 @@ def normalize_impa(value):
     return code
 
 
-def resolve_inventory_edit_mode(user=None, roles=None):
+def resolve_inventory_edit_mode(user=None, roles=None, *, company=None):
     if roles is None:
         user = user or frappe.session.user
         if user == "Administrator":
             return "director_direct"
         roles = frappe.get_roles(user)
     roles = set(roles)
-    if "财务与采购负责人" in roles and "企业主管" not in roles:
-        return "readonly"
-    if user == "Administrator" or roles & {"企业主管", "System Manager"}:
+    if user == "Administrator" or "企业主管" in roles:
         return "director_direct"
-    if roles & {"仓库负责人", "Stock Manager", "R1库存经办", "R1库存复核"}:
+    if roles & {"财务与采购负责人", "业务员"}:
+        return "readonly"
+    if "仓库负责人" in roles:
+        return "warehouse_manager"
+    if "System Manager" in roles:
+        return "director_direct"
+    if company and company not in SYNTHETIC:
+        return "readonly"
+    if roles & {"Stock Manager", "R1库存经办", "R1库存复核"}:
         return "warehouse_manager"
     return "readonly"
 
@@ -153,6 +159,14 @@ def _require(doctype, permission="read", doc=None):
         frappe.throw(f"当前账号无权操作 {doctype}。", frappe.PermissionError)
 
 
+def _require_inventory_manager(company=None):
+    mode = resolve_inventory_edit_mode(company=company)
+    if mode == "readonly":
+        frappe.local.response["error_code"] = "INVENTORY_EDIT_FORBIDDEN"
+        frappe.throw("当前岗位无权新增或编辑商品库存，仅管理员、主管与仓库负责人可操作。", frappe.PermissionError)
+    return mode
+
+
 def _records(doctype, fields, filters=None, **kw):
     return frappe.get_list(doctype, filters=filters or {}, fields=fields, limit_page_length=0, **kw)
 
@@ -160,7 +174,7 @@ def _records(doctype, fields, filters=None, **kw):
 def _default_company(names):
     default = frappe.db.get_single_value("Global Defaults", "default_company")
     user_default = frappe.defaults.get_user_default("Company")
-    for name in (default, user_default, *names):
+    for name in (user_default, default, *names):
         if name in names and name not in SYNTHETIC:
             return name
     return default if default in names else next(iter(names), None)
@@ -262,6 +276,7 @@ def _scope(company=None, warehouse=None):
 
 @whitelist(methods=["POST"])
 def create_warehouse(warehouse_name, company, parent_warehouse=None):
+    _require_inventory_manager(company)
     _require("Warehouse", "create")
     _require("Company", doc=company)
     name = (warehouse_name or "").strip()
@@ -494,21 +509,28 @@ def inventory_grid(filters, *, report=False):
             return []
         return [r.name for r in _records(dt, ["name"], filters, order_by="name")]
 
-    mode = resolve_inventory_edit_mode()
+    mode = resolve_inventory_edit_mode(company=company)
     if mode == "director_direct" and company in SYNTHETIC:
         mode = "warehouse_manager"
+    can_manage_inventory_ledger = mode != "readonly"
+    hint = {"director_direct": "主管可直接调整库存，保存后立即过账。",
+            "warehouse_manager": "可维护库存，调整单需在仓储流程中确认。",
+            "readonly": "可搜索、筛选和查看明细，仅管理员、主管与仓库负责人可新增或编辑商品库存。"}[mode]
     can = frappe.has_permission
     counts = list(COUNTING_UOMS)
     result.update(counting_uoms=counts, all_uoms=list(dict.fromkeys(counts + options("UOM", {"enabled": 1}))),
                   brands=options("Brand"), item_groups=options("Item Group", {"is_group": 0}),
-                  capabilities=dict(can_create_item=can("Item", "create"), can_edit_item=can("Item", "write"),
-                                    can_edit_price=bool(allowed and (can("Item Price", "create")
-                                                                     or can("Item Price", "write"))),
-                                    can_adjust_stock=mode != "readonly" and can("Stock Entry", "create"),
-                                    inventory_edit_mode=mode, stock_edit_role_mode=mode,
+                  capabilities=dict(can_manage_inventory_ledger=can_manage_inventory_ledger,
+                                    can_create_item=can_manage_inventory_ledger and can("Item", "create"),
+                                    can_edit_item=can_manage_inventory_ledger and can("Item", "write"),
+                                    can_edit_price=can_manage_inventory_ledger and bool(
+                                        allowed and (can("Item Price", "create") or can("Item Price", "write"))),
+                                    can_adjust_stock=can_manage_inventory_ledger and can("Stock Entry", "create"),
+                                    inventory_edit_mode=mode, stock_edit_role_mode=mode, role_hint=hint,
                                     can_direct_adjust_stock=mode == "director_direct" and can("Stock Entry", "submit"),
-                                    can_create_warehouse=can("Warehouse", "create"),
-                                    can_manage_reservation=can(SRE, "create") and can(SRE, "submit"),
+                                    can_create_warehouse=can_manage_inventory_ledger and can("Warehouse", "create"),
+                                    can_manage_reservation=can_manage_inventory_ledger
+                                    and can(SRE, "create") and can(SRE, "submit"),
                                     can_export=can("Stock Ledger Entry", "export")))
     return result
 
@@ -564,20 +586,17 @@ def is_direct_adjustment(doc):
     return (doc.doctype == "Stock Entry" and doc.company not in SYNTHETIC
             and doc.flags.get("inventory_direct") is _DIRECT
             and doc.docstatus in (0, 1) and doc.purpose in ("Material Receipt", "Material Issue")
-            and resolve_inventory_edit_mode() == "director_direct")
+            and resolve_inventory_edit_mode(company=doc.company) == "director_direct")
 
 
-def _require_adjustment():
-    mode = resolve_inventory_edit_mode()
-    if mode == "readonly":
-        frappe.local.response["error_code"] = "INVENTORY_EDIT_FORBIDDEN"
-        frappe.throw("当前岗位无权修改库存数量，仅主管与仓库负责人可调整库存。", frappe.PermissionError)
+def _require_adjustment(company=None):
+    mode = _require_inventory_manager(company)
     _require("Stock Entry", "create")
     return mode
 
 
 def _stock_voucher(item, company, wh, delta, valuation_rate, submit):
-    mode = _require_adjustment()
+    mode = _require_adjustment(company)
     direct = mode == "director_direct" and company not in SYNTHETIC
     purpose = "Material Receipt" if delta > 0 else "Material Issue"
     line = dict(item_code=item.name, qty=float(abs(delta)), conversion_factor=1, stock_uom=item.stock_uom,
@@ -604,11 +623,14 @@ def _stock_voucher(item, company, wh, delta, valuation_rate, submit):
 
 @whitelist(methods=["POST"])
 def save_inventory_row(payload):
+    _require_inventory_manager()
     p = _payload(payload)
     wh = p.get("warehouse")
     if not wh or not isinstance(wh, str):
         frappe.throw("请选择仓库。")
     company, _, currency, _ = _scope(p.get("company"), wh)
+    # Legacy roles are scoped to synthetic companies, even for metadata-only edits.
+    _require_inventory_manager(company)
     new = _flag(p.get("is_new"))
     code = str(p.get("item_code") or "").strip()
     if new:
@@ -629,7 +651,7 @@ def save_inventory_row(payload):
             balance = _bins([wh], [code], lock=True).get((wh, code), {})
         delta = _validated(p["qty"], "库存数量") - number(balance.get("actual_qty"))
         if delta:
-            _require_adjustment()
+            _require_adjustment(company)
     for key, field in ITEM_KEYS.items():
         if key in p and (key != "item_group" or p[key]):
             item.set(field, str(p[key] or "").strip())
@@ -754,7 +776,8 @@ def get_stock_lock_details(item_code, warehouse, company=None):
     if not item_code or not warehouse:
         frappe.throw("请指定商品和仓库。")
     _require("Item", doc=item_code)
-    _, _, _, whs = _scope(company, warehouse)
+    company, _, _, whs = _scope(company, warehouse)
+    can_manage_inventory_ledger = resolve_inventory_edit_mode(company=company) != "readonly"
     summary, events = _snapshot((warehouse, item_code))
     reservations = []
     for r in events["reservations"]:
@@ -766,7 +789,8 @@ def get_stock_lock_details(item_code, warehouse, company=None):
                                  customer=frappe.db.get_value("Sales Order", r.voucher_no, "customer"),
                                  reserved_qty=r.reserved_qty, delivered_qty=r.delivered_qty,
                                  remaining_locked_qty=r.remaining_locked_qty, status=r.status,
-                                 can_cancel=frappe.has_permission(SRE, "cancel", doc=r.sre_name)))
+                                 can_cancel=can_manage_inventory_ledger
+                                 and frappe.has_permission(SRE, "cancel", doc=r.sre_name)))
 
     def documents(*groups):
         results = []
@@ -870,6 +894,9 @@ def manage_sales_order_reservation(sales_order, action="status", items=None, sre
     _require(SRE)
     doc = frappe.get_doc("Sales Order", sales_order, for_update=action != "status")
     _require("Company", doc=doc.company)
+    if (action in ("reserve", "cancel") and doc.company not in SYNTHETIC
+            and resolve_inventory_edit_mode(company=doc.company) == "readonly"):
+        frappe.throw("仅主管和仓库负责人可锁仓或解仓。", frappe.PermissionError)
     if action == "reserve":
         _reserve(doc, frappe.parse_json(items) if isinstance(items, str) else items)
     elif action == "cancel":

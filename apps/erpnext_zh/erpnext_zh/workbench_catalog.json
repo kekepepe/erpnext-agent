@@ -118,12 +118,6 @@
         "page": "hardware-inventory"
       },
       {
-        "id": "product-inventory",
-        "label": "库存状况表－商品库存",
-        "label_en": "Product Inventory Report",
-        "report": "Product Inventory"
-      },
-      {
         "id": "transfer",
         "label": "库存调拨",
         "label_en": "Material Transfer",
@@ -203,13 +197,6 @@
         "label": "商品",
         "label_en": "Item",
         "doctype": "Item",
-        "filters": {}
-      },
-      {
-        "id": "item-group",
-        "label": "商品分类",
-        "label_en": "Item Group",
-        "doctype": "Item Group",
         "filters": {}
       },
       {

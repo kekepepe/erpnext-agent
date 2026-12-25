@@ -1284,3 +1284,102 @@ test('CR-008 · 静态与标签契约：zhLabels 库存锁仓纯中文字段映�
   assert.ok(wbCssSrc.includes('.hw-inv-table') && wbCssSrc.includes('table-layout: fixed;'), 'workbench.css must style .hw-inv-table with table-layout: fixed');
   assert.ok(v2CssSrc.includes('.hw-inv-table') && v2CssSrc.includes('.hw-so-reserve-panel'), 'erp_v2_theme.css must theme .hw-inv-table and .hw-so-reserve-panel');
 });
+
+test('CR-009 · 企业四岗位中文标签映射、优先排序、职责副标题与库存三态权限提示契约', async () => {
+  const { ROLE_LABELS, formatRoleName } = await loadZhLabels();
+  const HAS_CHINESE = /[\u4e00-\u9fff]/;
+  const HAS_ASCII_ENGLISH = /[A-Za-z]/;
+
+  // 1. Both roleCode and canonical Chinese role keys map to pure Chinese labels in zhLabels.ts
+  const enterpriseRolePairs = [
+    ['enterprise_director', '企业主管'],
+    ['enterprise_finance_purchase', '财务与采购负责人'],
+    ['enterprise_warehouse', '仓库负责人'],
+    ['enterprise_clerk', '业务员'],
+  ];
+  for (const [code, zhName] of enterpriseRolePairs) {
+    assert.equal(ROLE_LABELS[code], zhName, `ROLE_LABELS.${code} must equal ${zhName}`);
+    assert.equal(ROLE_LABELS[zhName], zhName, `ROLE_LABELS.${zhName} must equal ${zhName}`);
+    assert.equal(formatRoleName(code), zhName, `formatRoleName(${code}) must equal ${zhName}`);
+    assert.equal(formatRoleName(zhName), zhName, `formatRoleName(${zhName}) must equal ${zhName}`);
+    assert.ok(HAS_CHINESE.test(zhName));
+    assert.equal(HAS_ASCII_ENGLISH.test(zhName), false, `Enterprise role label leaked English: ${zhName}`);
+  }
+
+  // 2. AgentPermissionsPanel.tsx puts the 4 enterprise roles first in CANONICAL_ROLE_ORDER followed by legacy 7 roles
+  const panelSrc = fs.readFileSync(
+    path.join(ROOT, 'agent_web/src/components/agent/AgentPermissionsPanel.tsx'),
+    'utf8',
+  );
+  const orderMatch = panelSrc.match(/const CANONICAL_ROLE_ORDER = \[([\s\S]*?)\];/);
+  assert.ok(orderMatch, 'AgentPermissionsPanel.tsx must define CANONICAL_ROLE_ORDER');
+  const orderedRoles = Array.from(orderMatch[1].matchAll(/"([^"]+)"/g), m => m[1]);
+  assert.deepEqual(
+    orderedRoles,
+    [
+      'enterprise_director',
+      'enterprise_finance_purchase',
+      'enterprise_warehouse',
+      'enterprise_clerk',
+      'sales_clerk',
+      'sales_manager',
+      'purchase_clerk',
+      'purchase_manager',
+      'warehouse_clerk',
+      'director',
+      'system_manager',
+    ],
+    'CANONICAL_ROLE_ORDER must place the 4 enterprise roles first followed by the 7 legacy roles',
+  );
+
+  // 3. Enterprise role responsibility subtitles are present, pure Chinese, and CR-006 connector tab remains intact
+  const subtitleMatch = panelSrc.match(/const ENTERPRISE_ROLE_SUBTITLES[\s\S]*?=\s*\{([\s\S]*?)\};/);
+  assert.ok(subtitleMatch, 'AgentPermissionsPanel.tsx must define ENTERPRISE_ROLE_SUBTITLES');
+  for (const [code, zhName] of enterpriseRolePairs) {
+    assert.ok(subtitleMatch[1].includes(code), `ENTERPRISE_ROLE_SUBTITLES must include ${code}`);
+    assert.ok(subtitleMatch[1].includes(zhName), `ENTERPRISE_ROLE_SUBTITLES must include ${zhName}`);
+  }
+  for (const [, val] of subtitleMatch[1].matchAll(/:\s*"([^"]+)"/g)) {
+    assert.ok(HAS_CHINESE.test(val), `Role subtitle must contain Chinese: ${val}`);
+    assert.equal(HAS_ASCII_ENGLISH.test(val), false, `Role subtitle must not leak English: ${val}`);
+  }
+  assert.ok(panelSrc.includes('外部智能体连接器'), 'CR-006 external connector tab must remain intact');
+
+  // 4. hardware_inventory.js covers all three stock_edit_role_mode states with exact Chinese labels
+  const invSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js'),
+    'utf8',
+  );
+  for (const token of [
+    'director_direct',
+    'warehouse_manager',
+    'readonly',
+    '主管免审直改库存',
+    '仓库负责人 · 可管理库存',
+    '当前岗位仅查看库存',
+  ]) {
+    assert.ok(invSrc.includes(token), `hardware_inventory.js must include ${token}`);
+  }
+});
+
+test('CR-010 · 库存台账保留下载、查询与分档售价，精简导航与新增商品表单', () => {
+  const base = path.join(ROOT, 'apps/erpnext_zh/erpnext_zh');
+  const catalog = JSON.parse(fs.readFileSync(path.join(base, 'workbench_catalog.json'), 'utf8'));
+  const ids = group => catalog.find(g => g.id === group).items.map(item => item.id);
+  assert.equal(ids('stock')[0], 'hardware-inventory');
+  assert.ok(!ids('stock').includes('product-inventory'));
+  assert.ok(!ids('master').includes('item-group'));
+  const src = fs.readFileSync(path.join(base, 'hardware_workbench/page/hardware_inventory/hardware_inventory.js'), 'utf8');
+  assert.match(src, /product_inventory\.product_inventory\.download_inventory/);
+  for (const key of ['company', 'warehouse', 'keyword', 'include_zero', 'include_disabled', 'page', 'page_size']) {
+    assert.ok(src.includes(`this.state.filters.${key}`), key);
+  }
+  const add = src.slice(src.indexOf('openAddItemDialog() {'), src.indexOf('openCreateWarehouseDialog() {'));
+  assert.doesNotMatch(add, /item_group|商品分类|Item Group/);
+  for (const field of ['warehouse', 'impa_code', 'item_name', 'short_name', 'english_name', 'specification',
+                       'model', 'brand', 'qty', 'uom_html', 'tax_inclusive_rate', 'prices_html']) {
+    assert.ok(add.includes(`fieldname: "${field}"`), field);
+  }
+  const css = fs.readFileSync(path.join(base, 'public/css/workbench.css'), 'utf8');
+  assert.match(css, /\.hw-inv-btn-locked:disabled\s*\{[^}]*cursor:\s*not-allowed/);
+});

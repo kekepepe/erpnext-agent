@@ -113,6 +113,95 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inv.resolve_inventory_edit_mode("test", finance), "readonly")
         self.assertEqual(inv.resolve_inventory_edit_mode("test", finance + ["企业主管"]), "director_direct")
 
+    def test_enterprise_grid_and_role_conflicts(self):
+        from hardware_erp.enterprise_roles import permission_spec
+
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", [])), \
+                patch.object(inv, "_records", return_value=[]), patch.object(inv, "report_tiers", return_value=[]), \
+                patch.object(inv, "_prices", return_value={}):
+            for role, mode in (("企业主管", "director_direct"), ("仓库负责人", "warehouse_manager"),
+                               ("业务员", "readonly"), ("财务与采购负责人", "readonly")):
+                self.site.get_roles.return_value = [role, "System Manager"] if role in ("企业主管", "财务与采购负责人") else [role]
+                self.site.has_permission.side_effect = lambda dt, perm: bool(permission_spec(dt, role)[perm])
+                caps = inv.get_inventory_grid({})["capabilities"]
+                self.assertEqual(caps["stock_edit_role_mode"], mode)
+                self.assertTrue(caps["role_hint"])
+                self.assertEqual(caps["can_adjust_stock"], mode != "readonly")
+                self.assertEqual(caps["can_manage_reservation"], mode != "readonly")
+                self.assertEqual(caps["can_direct_adjust_stock"], role == "企业主管")
+                for key in ("can_manage_inventory_ledger", "can_create_item", "can_edit_item", "can_create_warehouse"):
+                    self.assertEqual(caps[key], mode != "readonly")
+                if mode == "readonly":
+                    with self.assertRaises(Forbidden):
+                        inv.save_inventory_row(dict(warehouse="W", item_code="A", qty=2))
+                    self.assertEqual(self.site.local.response["error_code"], "INVENTORY_EDIT_FORBIDDEN")
+                    self.site.get_doc.assert_not_called()
+        self.assertEqual(inv.resolve_inventory_edit_mode("demo", ["System Manager"], company="C"), "director_direct")
+        for roles in (["业务员", "System Manager"], ["财务与采购负责人", "System Manager"], ["R1库存经办"]):
+            self.assertEqual(inv.resolve_inventory_edit_mode("demo", roles, company="C"), "readonly")
+
+    def test_ledger_grid_and_lock_details_with_full_native_permissions(self):
+        events = inv._empty()
+        events["reservations"] = [Record(reservation(), sre_name="SRE1", remaining_locked_qty=60)]
+        whs = [Record(name="W", warehouse_name="测试仓")]
+        with patch.object(inv, "_scope") as scope, patch.object(inv, "_records", return_value=[]), \
+                patch.object(inv, "_price_lists", return_value={"零售价"}), \
+                patch.object(inv, "report_tiers", return_value=[]), patch.object(inv, "_prices", return_value={}), \
+                patch.object(inv, "_snapshot", return_value=({}, events)):
+            for company in ("C", *inv.SYNTHETIC):
+                scope.return_value = (company, [], "CNY", whs)
+                for user, roles, allowed in (("Administrator", [], True), ("demo", ["企业主管"], True),
+                                             ("demo", ["System Manager"], True), ("demo", ["仓库负责人"], True),
+                                             ("demo", ["业务员"], False),
+                                             ("demo", ["财务与采购负责人", "System Manager"], False)):
+                    with self.subTest(company=company, user=user, roles=roles):
+                        self.site.session.user = user
+                        self.site.get_roles.return_value = roles
+                        caps = inv.get_inventory_grid({})["capabilities"]
+                        for key in ("can_manage_inventory_ledger", "can_create_item", "can_edit_item",
+                                    "can_edit_price", "can_adjust_stock", "can_create_warehouse",
+                                    "can_manage_reservation"):
+                            self.assertIs(caps[key], allowed, key)
+                        self.assertIs(caps["can_direct_adjust_stock"], caps["inventory_edit_mode"] == "director_direct")
+                        self.assertTrue(caps["can_export"])
+                        details = inv.get_stock_lock_details("A", "W", company)
+                        self.assertIs(details["reservations"][0]["can_cancel"], allowed)
+            self.site.session.user = "Administrator"
+            self.site.has_permission.side_effect = lambda dt, perm, doc=None: perm == "read"
+            caps = inv.get_inventory_grid({})["capabilities"]
+            self.assertTrue(caps["can_manage_inventory_ledger"])
+            self.assertFalse(any(v for k, v in caps.items() if k.startswith("can_") and k != "can_manage_inventory_ledger"))
+            self.assertFalse(inv.get_stock_lock_details("A", "W")["reservations"][0]["can_cancel"])
+
+    def test_managers_can_create_edit_price_and_create_warehouse(self):
+        self.site.db.exists.return_value = False
+        self.site.db.get_value.return_value = "默认叶子分类"
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", [])), \
+                patch.object(inv, "_insert_warehouse", return_value=Record(name="W", company="C")) as create, \
+                patch.object(inv, "inventory_grid", return_value={"rows": [{"item_code": "A"}]}), \
+                patch.object(inv, "_price_lists", return_value={"零售价"}), \
+                patch.object(inv, "report_tiers", return_value=[dict(name="零售价")]), \
+                patch.object(inv, "_prices", return_value={}):
+            for user, roles in (("Administrator", []), ("demo", ["企业主管"]), ("demo", ["System Manager"]),
+                                ("demo", ["仓库负责人"])):
+                with self.subTest(user=user, roles=roles):
+                    self.site.session.user = user
+                    self.site.get_roles.return_value = roles
+                    item, price = MagicMock(is_stock_item=True), MagicMock()
+                    item.name = "A"
+                    self.site.get_doc.side_effect = [item, item, price]
+                    row = dict(company="C", warehouse="W", item_code="A", item_name="示例")
+                    inv.save_inventory_row(dict(row, is_new=1))
+                    self.assertEqual(self.site.get_doc.call_args.args[0]["item_group"], "默认叶子分类")
+                    item.insert.assert_called_once()
+                    inv.save_inventory_row(dict(row, item_name="更新", prices={"零售价": 12}))
+                    item.set.assert_any_call("item_name", "更新")
+                    item.save.assert_called_once()
+                    price.insert.assert_called_once()
+                    inv.create_warehouse("测试仓", "C")
+                    create.assert_called_once_with("测试仓", "C", None)
+                    create.reset_mock()
+
     def test_403_before_changes(self):
         self.site.get_doc.return_value.is_stock_item = True
         with patch.object(inv, "_scope", return_value=("C", [], "CNY", [])), patch.object(inv, "_bins", return_value={}):
@@ -223,6 +312,13 @@ class InventoryTests(unittest.TestCase):
             inv._reserve(doc, [dict(sales_order_item="L", qty=5)])
             details = native.create_stock_reservation_entries_for_so_items.call_args.kwargs["items_details"]
             self.assertEqual(details[0]["qty_to_reserve"], 5)
+            for role in ("业务员", "财务与采购负责人"):
+                self.site.get_roles.return_value = [role, "System Manager"]
+                self.site.get_doc.return_value = doc
+                for action in ("reserve", "cancel"):
+                    with self.assertRaises(Forbidden):
+                        inv.manage_sales_order_reservation("SO-B", action)
+            self.site.get_roles.return_value = ["仓库负责人"]
             sre = MagicMock()
             self.site.get_doc.side_effect = [doc, sre]
             with patch.object(inv, "_records", return_value=[Record(name="SRE1", warehouse="W")]) as read:

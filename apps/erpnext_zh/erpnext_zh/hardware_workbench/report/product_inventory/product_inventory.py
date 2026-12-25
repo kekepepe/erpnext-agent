@@ -47,10 +47,15 @@ def download_inventory(filters: str):
     from frappe.desk.utils import provide_binary_file
     from xlsxwriter import Workbook
 
-    report = get_report_doc("Product Inventory")
-    frappe.has_permission(report.ref_doctype, "export", throw=True)
-    filters = frappe.parse_json(filters) or {}
-    report_columns, result = execute(filters)
+    frappe.has_permission("Stock Ledger Entry", "export", throw=True)
+    filters = frappe._dict(frappe.parse_json(filters) or {})
+    if filters.to_date and str(filters.to_date) != today():
+        frappe.throw("锁仓及未核算数量仅支持实时查询，请选择今天。")
+    data = inventory_grid(filters, report=True)
+    for row in data["rows"]:
+        for tier in data["price_tiers"]:
+            row[f"tier_{tier['number']}"] = row["prices"][tier["name"]]
+    report_columns, result = columns(data["price_tiers"], data["currency"]), data["rows"]
     output = BytesIO()
     with Workbook(output, {"strings_to_formulas": False, "strings_to_urls": False}) as book:
         sheet = book.add_worksheet("商品库存")

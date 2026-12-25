@@ -1,8 +1,8 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Desk UI Polish & Editable Inventory Control (CR-001–008, Route 2)
-current_task: v2.1 CR-008 (editable warehouse product inventory ledger, dual default warehouses, IMPA code, 13% VAT-inclusive pricing, counting UOMs, tail multi-tier prices, director direct-edit / warehouse-only stock boundary, and Sales Order stock lock + unsettled movement control) local implementation, full automated gates, disposable ERPNext v16 live verification, and browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner review, commit decision, and CR-009 approval
+current_phase: v2.1 Unified Conversational ERP Agent, Governed External Agent Connector, Editable Inventory Control & Enterprise Four-Role Authorization (CR-001–010, Route 2)
+current_task: v2.1 CR-008 committed locally (ee932e9); CR-009 (enterprise 4-role authorization) + CR-010 (pruned redundant menu entries & dual-mode locked Product Inventory ledger) local implementation, full automated gates, live 4-role cross-verification, and Orca browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner trial and commit decision
 last_updated: 2026-12-25
 updated_by: Antigravity (Gemini Neon XHigh)
 ---
@@ -10,6 +10,44 @@ updated_by: Antigravity (Gemini Neon XHigh)
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-25 v2.1 CR-010（移除「基础资料 → 商品分类」与「库存管理 → 库存状况表－商品库存」冗余菜单 + 「商品库存」台账全量双态权限锁控）完成验收
+
+- **分工回执（Orca Orchestration Run `run_64f5dd2caf04`）**：
+  - **指定全栈 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_facacb1f9203` / `ctx_0366cf1f82cd` / `structworker_1367bbc0-14b1-4f0f-a93a-f59efdc40519`），严格在授权 9 个文件内完成：[inventory_control.py](../apps/hardware_erp/hardware_erp/inventory_control.py)、[workbench_catalog.json](../apps/erpnext_zh/erpnext_zh/workbench_catalog.json)、[hardware_inventory.js](../apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js)、[workbench.css](../apps/erpnext_zh/erpnext_zh/public/css/workbench.css)、[test_inventory_control.py](../scripts/test_inventory_control.py)、[test_enterprise_roles.py](../scripts/test_enterprise_roles.py)、[test_ui_i18n.js](../scripts/test_ui_i18n.js)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)、[test_workbench.py](../scripts/test_workbench.py)。
+  - **实站验证中发现并现场修复的缺陷（总负责人完成）**：实测非 `Administrator` 的 4 个企业岗位调用「下载 Excel」时被旧 `Product Inventory` 报表角色名单拦截 `403`；已修复 [product_inventory.py](../apps/erpnext_zh/erpnext_zh/hardware_workbench/report/product_inventory/product_inventory.py) 直接按原生 `Stock Ledger Entry` `export` 权限校验并导出 22 列 Excel，同时在 [enterprise_roles.py](../apps/hardware_erp/hardware_erp/enterprise_roles.py) 为 `仓库负责人` 补齐 `Stock Ledger Entry.export=1` 并重跑 `configure-enterprise-roles.py --apply`。
+- **核心交付**：
+  1. **菜单精简（底层数据与 Excel 导出零破坏）**：从左侧导航栏与工作台卡片移除 `基础资料 → 商品分类` 与 `库存管理 → 库存状况表－商品库存`（「库存管理」首位唯一保留 `商品库存`）；「＋ 新增商品」弹窗去除「商品分类」下拉，后端自动回退默认叶子分类；保留底层 `Item Group` 与 `download_inventory` 22 列 Excel 导出接口。
+  2. **「商品库存」台账全量双态权限锁控（前后端双重强执）**：仅 **管理员（`Administrator`）、主管（`企业主管`）、仓库负责人（`仓库负责人` / 兼容库存角色）** 处于可编辑态；其他所有员工（明确含 `业务员` 及 `财务与采购负责人`）打开「商品库存」可正常搜索、筛选、翻页、查看明细，但 **「🔒 ＋ 新增商品」「🔒 ＋ 新建仓库」与每行「🔒 编辑」按钮显式渲染为锁定禁用态（`disabled` + `.hw-inv-btn-locked`）**、双击行无反应、钻取弹窗不开放释放锁仓，且后端 `save_inventory_row`（无论是否改数量）与 `create_warehouse` 统一硬拒 `403 INVENTORY_EDIT_FORBIDDEN`。
+- **实测结果**：
+  - **自动化回归（全部退出 0）**：`unittest discover -s scripts`（**127 passed**）、`pytest -q agent_service/tests`（**177 passed**，1 条 Starlette 弃用警告）、`node --check hardware_inventory.js`、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**32/32 passed**）、`phase0-validate-workbench.py`（9 角色 PASS）、`git diff --check`（0 告警）；全仓 PII/密钥扫描 **CLEAN**。
+  - **本地隔离实站 API 与 Orca 浏览器四岗位实测（`http://localhost:8080`，控制台 0 报错）**：
+    - 菜单核实：`基础资料` 已无 `商品分类`、`库存管理` 首位唯一 `商品库存`（已无 `库存状况表－商品库存`）；
+    - Excel 22 列实测：`director` / `finance_purchase_lead` / `warehouse_manager` 均返回 `HTTP 200`（22 列精确表头），`sales_purchase_clerk` 正确拦截 `403`；
+    - 四岗位界面与接口实测：`sales_purchase_clerk` 与 `finance_purchase_lead` 均显示「当前岗位仅查看库存」、搜索「扳手」秒出 3339 行、「🔒 ＋ 新增商品」「🔒 ＋ 新建仓库」「🔒 编辑」全部 `disabled` 锁定且双击无触发，直调 `save_inventory_row`（不改数量仅改简名）与 `create_warehouse` 均返 `403`；`director` 与 `warehouse_manager` 全部解锁，主管无分类新建商品自动归入默认叶子分类并直接过账 `Stock Entry(docstatus=1)`（临时演练品已清理停用），「＋ 新增商品」弹窗核实无「商品分类」字段且控制台 0 报错。
+  - **待所有者决策**：CR-009 与 CR-010 目前均已完成本地实测，待您实机体验后决定是否统一或分批执行本地 `git commit`（未推送）。
+
+### 2026-12-25 v2.1 CR-009（企业四岗位权限体系、采销分工审批流、主管免审直改与本地脱敏人员账号初始化）完成验收；CR-008 已本地提交（`ee932e9`）
+
+- **CR-008 本地提交**：已完成提交 `ee932e9`（33 个文件，未推送；保留未追踪 `output/` 样本清单不动）。
+- **CR-009 并行分工回执（Orca Orchestration Run `run_64f5dd2caf04`）**：
+  - **后端 + 四岗位审批守卫 + Agent 权限 Worker**：`codex` / `gpt-6.3-astra` / `effort: high`（`task_64df0a18f625` / `ctx_ad632818e7f8` / `structworker_eeaeecd6-e7d0-4610-a155-cccae4c0e5f8`），严格在授权 11 个文件内完成：[enterprise-staff.example.json](../phase0/enterprise-staff.example.json)、[enterprise_roles.py](../apps/hardware_erp/hardware_erp/enterprise_roles.py)、[approval.py](../apps/hardware_erp/hardware_erp/approval.py)、[inventory_control.py](../apps/hardware_erp/hardware_erp/inventory_control.py)、[configure-enterprise-roles.py](../scripts/configure-enterprise-roles.py)、[auth.py](../agent_service/app/auth.py)、[registry.py](../agent_service/app/agent/registry.py)、[permissions.py](../agent_service/app/agent/permissions.py)、[test_enterprise_roles.py](../scripts/test_enterprise_roles.py)、[test_inventory_control.py](../scripts/test_inventory_control.py)、[test_agent_batch0.py](../agent_service/tests/test_agent_batch0.py)。
+  - **前端工作台与权限治理页适配 Worker**：`antigravity` / `gemini-4-neon` / `effort: high`（`task_249a9c6459f1` / `ctx_ed0573aead42` / `structworker_9e74a617-1708-4f4d-b21e-2398872f1bfd`），严格在授权 7 个文件内完成：[workbench.py](../apps/erpnext_zh/erpnext_zh/workbench.py)、[hardware_inventory.js](../apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js)、[AgentPermissionsPanel.tsx](../agent_web/src/components/agent/AgentPermissionsPanel.tsx)、[zhLabels.ts](../agent_web/src/utils/zhLabels.ts)、[test_workbench.py](../scripts/test_workbench.py)、[test_ui_i18n.js](../scripts/test_ui_i18n.js)、[test_agent_timeline.js](../scripts/test_agent_timeline.js)。
+  - **集成协调、R1 预检兼容、私有清单落盘与四岗位实测**：总负责人 `Antigravity Gemini Neon XHigh` 完成 [.gitignore](../.gitignore) 屏蔽 `phase0/*.local.json`、`phase0/local-*.json`、[phase0-configure-access.py](../scripts/phase0-configure-access.py) 企业过渡规则分离保留（对 P0/R1 保持 100% 严格等长比对）、本机受忽略的 7 账号私有清单落盘与初始化、Phase 0 重建、热重启 `8096` 及四岗位实站/浏览器全链路交叉验收。
+- **核心交付（DEC-028，零公仓 PII 泄露）**：
+  1. **企业四岗位权限与分工审批闭环**：在真实业务公司落盘 **`业务员`**（4 人，采销草稿处理、无审批权、禁改库存）、**`仓库负责人`**（1 人，仓储入出库确认、锁仓与库存调整）、**`财务与采购负责人`**（1 人，全系统权限 + 全部采购/财务审批归口、库存数量严格只读防改）与 **`企业主管`**（1 人，全系统权限 + 全部销售审批归口 + 库存台账免审直改即时过账特权），增量同步 9 张活跃 Workflow 并开启 `allow_login_using_user_name=1` 拼音用户名登录；
+  2. **服务端多重防越权守卫**：`approval.py` + `enterprise_roles.py` + `inventory_control.py` 协同拦截业务员越权审批/改库存、财务采购负责人审批销售或通过库存单据/带库存发票改库存、主管审批采购单；`P0` 与 `R1合成发布验证公司` 既有 9 角色审批守卫零破坏；
+  3. **工作台与 Agent 四维权限同步**：`workbench.py` 与 `hardware_inventory.js` 精确渲染三态权限徽标与菜单可见性；`agent_service` 注册 4 个企业新岗位（共 11 岗位）并在 `AgentPermissionsPanel.tsx` 将 4 企业岗位置顶纯中文展示。
+- **实测结果**：
+  - **全量离线自动化回归（全部退出 0）**：`unittest discover -s scripts`（**123 passed**）、`pytest -q agent_service/tests`（**177 passed**，1 条 Starlette 弃用警告）、`node --check` 语法零错、`node --test scripts/test_agent_timeline.js scripts/test_ui_i18n.js scripts/test_phase0_form_display.js`（**30/30 passed**）、`npm --prefix agent_web run build`（55 modules，0 报错）、`validate-v1-batch.py --all`（Batch 1–6 PASS）、`validate-v2-batch.py --all`（Batch 1–6 PASS）、`git diff --check`（0 告警）；全仓 diff 隐私/密钥扫描 **CLEAN**（0 员工姓名/账号/密码入库）。
+  - **本地隔离实站与四岗位交叉验证（Phase 0 `http://localhost:8080` + 热重启 `8096`）**：
+    - `configure-enterprise-roles.py` 审计 → `--apply`（`roles=4, pages=3, workflows=9, users=7, username_login=1, permissions=168`）→ 二次只读幂等复核全部 `changes=0`；
+    - `phase0-configure-access.py` 只读审计 `changed=[]`；`phase0-validate-release-access.py --exercise`：**24 cases / 54 checks PASS**（R1 零回归）；
+    - **9/9 项四岗位实站交叉验收全绿**（演练单据与商品已清理停用）：7 个拼音账号全部直接登录成功 → 4 岗位工作台上下文与 `settings` 边界正确 → 4 岗位库存模式精准匹配 → 主管免审直改新建商品并直接过账 `Stock Entry(docstatus=1)` → 财务采购负责人（虽含 `System Manager`）改库存返 `403` 且建 `Stock Entry` 被拒、业务员改库存返 `403` → 仓库负责人确认入库单批准与撤销通过 → 采购订单仅财务采购负责人可批撤（业务员/仓管/主管均被拒）→ 销售订单仅主管可批撤（业务员/仓管/财务采购负责人均被拒）→ `/agent-api` 四岗位同源鉴权实测通过（主管 36/36 admin、财务采购负责人 36/36 admin、仓库负责人 25/36 非 admin `policy=403`、业务员 35/36 非 admin `sandbox=False` `policy=403`）。
+  - **真实浏览器实测（Orca 内置浏览器 `1440×900`，控制台 0 报错）**：
+    - 依次用 4 个岗位真实拼音账号登录打开 `/desk/hardware-inventory`：业务员显示「当前岗位仅查看库存」（无新增/新建仓/编辑/基础信息）；仓库负责人显示「仓库负责人 · 可管理库存」（可编辑/新增/建仓、无基础信息）；财务与采购负责人显示「当前岗位仅查看库存」（有基础信息菜单但库存数锁定只读）；主管显示「主管免审直改库存」（全按钮与基础信息齐全）；
+    - 打开「智能助手权限与自动化」页实测 4 个企业岗位（`企业主管` → `财务与采购负责人` → `仓库负责人` → `业务员`）置顶按序渲染且 4 条中文职责副标题齐全，控制台 0 报错。
+  - **待所有者确认**：请用 4 类拼音账号在本机实测登录与业务审批流转，验收满意后决定是否将 **CR-009** 做本地 `git commit`（公网部署 Phase 1 前务必强制修改初始弱密码）。
 
 ### 2026-12-25 v2.1 CR-008（库存商品台账可编辑重构 + 双仓/IMPA码/13%含税价/计数单位/多级价格置末 + 销售订单锁仓与已出入库未核算控制）完成验收；CR-009（企业四岗位权限与审批体系）已入 PRD 待批
 

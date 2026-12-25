@@ -368,6 +368,17 @@ body.hw-enabled .body-sidebar-container{display:none!important}body.hw-enabled .
   line-height: 1.4 !important;
 }
 
+.hw-inv-page .btn.hw-inv-btn-locked:disabled {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #64748b !important;
+  box-shadow: none;
+  opacity: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: not-allowed;
+}
+
 .hw-inv-badge,
 .hw-inv-rpt-pill {
   display: inline-flex;

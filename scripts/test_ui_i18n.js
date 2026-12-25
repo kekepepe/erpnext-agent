@@ -74,7 +74,7 @@ test('Desk workbench JS T(zh, en) pairs: zero English in zh and zero Chinese in 
   assert.ok(total >= 80, `Expected at least 80 T(zh, en) pairs, found ${total}`);
 });
 
-test('CR-008: workbench_catalog.json places hardware-inventory first under stock and preserves Product Inventory report', () => {
+test('CR-010: the stock ledger leads inventory and redundant menu entries are absent', () => {
   const catalog = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/workbench_catalog.json'), 'utf8')
   );
@@ -84,10 +84,9 @@ test('CR-008: workbench_catalog.json places hardware-inventory first under stock
   assert.equal(stockGroup.items[0].label, '商品库存');
   assert.equal(stockGroup.items[0].label_en, 'Product Inventory');
   assert.equal(stockGroup.items[0].page, 'hardware-inventory');
-  assert.ok(
-    stockGroup.items.some(item => item.id === 'product-inventory' && item.report === 'Product Inventory'),
-    'product-inventory report entry must remain preserved',
-  );
+  assert.equal(stockGroup.items.some(item => item.id === 'product-inventory' || item.report === 'Product Inventory'), false);
+  const master = catalog.find(group => group.id === 'master');
+  assert.equal(master.items.some(item => item.id === 'item-group' || item.doctype === 'Item Group'), false);
 });
 
 test('W6 HTML templates use dynamic html lang and default zh text has zero English', () => {
@@ -125,4 +124,160 @@ test('Statement converter uses pure paired UI copy and dynamic html lang', () =>
   assert.equal(body, '');
   const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/workbench_catalog.json'), 'utf8'));
   assert.ok(catalog.flatMap(group => group.items).some(item => item.route === '/statement-invoice'));
+});
+
+test('CR-009: hardware_inventory.js three-state role badges & read-only capability copy obey pure zh/en', () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js'),
+    'utf8',
+  );
+  const fnMatch = src.match(/function roleBadgeMeta\(caps\)\s*\{[\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'hardware_inventory.js must define roleBadgeMeta(caps)');
+
+  const evalBadge = (lang, caps) => {
+    const sandbox = {
+      frappe: { boot: { lang } },
+      caps,
+    };
+    const code = `
+      const isEn = () => String(frappe.boot?.lang || "zh").toLowerCase().startsWith("en");
+      const T = (zh, en) => (isEn() ? en : zh);
+      ${fnMatch[0]}
+      roleBadgeMeta(caps);
+    `;
+    return vm.runInNewContext(code, sandbox);
+  };
+
+  const cases = [
+    {
+      caps: { stock_edit_role_mode: 'director_direct', can_direct_adjust_stock: true, can_adjust_stock: true },
+      expectedMode: 'director_direct',
+      expectedCls: 'is-direct',
+      expectedZh: '主管免审直改库存',
+    },
+    {
+      caps: { stock_edit_role_mode: 'warehouse_manager', can_direct_adjust_stock: false, can_adjust_stock: true },
+      expectedMode: 'warehouse_manager',
+      expectedCls: 'is-manager',
+      expectedZh: '仓库负责人 · 可管理库存',
+    },
+    {
+      caps: { stock_edit_role_mode: 'readonly', can_direct_adjust_stock: false, can_adjust_stock: false, can_edit_item: false },
+      expectedMode: 'readonly',
+      expectedCls: 'is-readonly',
+      expectedZh: '当前岗位仅查看库存',
+    },
+    {
+      caps: { stock_edit_role_mode: 'readonly', can_direct_adjust_stock: false, can_adjust_stock: false, can_edit_item: true },
+      expectedMode: 'readonly',
+      expectedCls: 'is-readonly',
+      expectedZh: '当前岗位仅查看库存',
+    },
+  ];
+
+  for (const c of cases) {
+    const zh = evalBadge('zh', c.caps);
+    assert.equal(zh.mode, c.expectedMode);
+    assert.equal(zh.cls, c.expectedCls);
+    assert.equal(zh.text, c.expectedZh);
+    assert.equal(HAS_ASCII_ENGLISH.test(zh.text), false, `zh badge text must have zero English: ${zh.text}`);
+    assert.equal(HAS_ASCII_ENGLISH.test(zh.tip), false, `zh badge tip must have zero English: ${zh.tip}`);
+
+    const en = evalBadge('en', c.caps);
+    assert.equal(en.mode, c.expectedMode);
+    assert.equal(en.cls, c.expectedCls);
+    assert.equal(HAS_CHINESE.test(en.text), false, `en badge text must have zero Chinese: ${en.text}`);
+    assert.equal(HAS_CHINESE.test(en.tip), false, `en badge tip must have zero Chinese: ${en.tip}`);
+  }
+
+  assert.ok(src.includes('if (mode === "readonly") return false;'), 'canAdjustStock must strictly block readonly mode');
+  assert.ok(src.includes('data-readonly-reason='), 'locked quantity cell must include explicit readonly reason attribute');
+});
+
+test('CR-010: ledger locks stay visible, block interaction and leave drilldowns and export available', async () => {
+  const src = fs.readFileSync(path.join(ROOT,
+    'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js'), 'utf8');
+  const row = { row_id: 'A', item_code: 'A', warehouse: 'W', reserved_stock_qty: 1, unsettled_out_qty: 1 };
+  const native = { can_create_item: true, can_create_warehouse: true, can_edit_item: true,
+    can_edit_price: true, can_adjust_stock: true, can_export: true };
+  const main = {
+    classList: { add() {} },
+    querySelector: () => ({
+      style: {}, dataset: {}, classes: new Set(),
+      get classList() { return { toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name) }; },
+      addEventListener(event, handler) { this[event] = handler; },
+    }),
+  };
+  let canCancel = true;
+  let modalHtml;
+  const body = { html(value) { modalHtml = value; }, find: () => ({ on() {} }) };
+  const page = {};
+  const frappe = {
+    pages: { 'hardware-inventory': page }, boot: { lang: 'zh' },
+    utils: { escape_html: String }, defaults: { get_user_default: () => '' },
+    ui: {
+      make_app_page: () => ({ main }),
+      Dialog: class {
+        fields_dict = { body_html: { $wrapper: body } };
+        show() {}
+      },
+    },
+    call: async ({ method }) => ({ message: method.endsWith('get_stock_lock_details')
+      ? { reservations: [{ sre_name: 'SRE1', can_cancel: canCancel }] }
+      : { rows: [row], capabilities: { ...native, stock_edit_role_mode: 'readonly', can_manage_inventory_ledger: false } } }),
+  };
+  vm.runInNewContext(src, { frappe });
+  const wrapper = {};
+  page.on_page_load(wrapper);
+  await new Promise(resolve => setImmediate(resolve));
+  const app = wrapper.hwInventoryApp;
+  const invoked = [];
+  app.openAddItemDialog = () => invoked.push('add');
+  app.openCreateWarehouseDialog = () => invoked.push('warehouse');
+  app.startEditRow = id => invoked.push(id);
+  const interact = () => {
+    app.$btnAdd.click();
+    app.$btnWh.click();
+    app.$tbody.dblclick({ target: { closest: selector => selector.startsWith('tr') ? { dataset: { rowId: 'A' } } : null } });
+  };
+  for (const lang of ['zh', 'en']) {
+    frappe.boot.lang = lang;
+    app.renderAll();
+    const zh = lang === 'zh';
+    for (const [btn, text] of [[app.$btnAdd, zh ? '🔒 ＋ 新增商品' : '🔒 + Add Item'],
+                               [app.$btnWh, zh ? '🔒 ＋ 新建仓库' : '🔒 + New Warehouse']]) {
+      assert.equal(btn.textContent, text);
+      assert.equal(btn.disabled, true);
+      assert.ok(btn.classes.has('hw-inv-btn-locked'));
+      assert.notEqual(btn.style.display, 'none');
+      assert.match(btn.title, zh ? /仅管理员、主管与仓库负责人可新增或编辑商品库存/ : /Only administrators/);
+    }
+    assert.match(app.$tbody.innerHTML, /hw-inv-row-btn hw-inv-btn-locked" disabled title=/);
+    assert.ok(app.$tbody.innerHTML.includes(zh ? '🔒 编辑' : '🔒 Edit'));
+    assert.doesNotMatch(app.$tbody.innerHTML, /data-action="edit-row"/);
+    assert.match(app.$tbody.innerHTML, /data-action="lock-details"/);
+    assert.equal(app.$btnExport.style.display, '');
+    interact();
+    app.openLockDetailsDialog(row);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(modalHtml, /SRE1/);
+    assert.doesNotMatch(modalHtml, /hw-inv-cancel-sre/);
+  }
+  app.state.capabilities = { ...native, stock_edit_role_mode: 'readonly' };
+  interact();
+  assert.deepEqual(invoked, []);
+  app.state.capabilities = { ...native, stock_edit_role_mode: 'warehouse_manager' };
+  app.renderAll();
+  assert.match(app.$tbody.innerHTML, /data-action="edit-row"/);
+  for (const btn of [app.$btnAdd, app.$btnWh]) {
+    assert.equal(btn.disabled, false);
+    assert.equal(btn.classes.has('hw-inv-btn-locked'), false);
+  }
+  interact();
+  assert.deepEqual(invoked, ['add', 'warehouse', 'A']);
+  for (canCancel of [false, true]) {
+    app.openLockDetailsDialog(row);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(modalHtml.includes('hw-inv-cancel-sre'), canCancel);
+  }
 });

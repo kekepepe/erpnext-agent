@@ -83,4 +83,63 @@ class WorkbenchTests(unittest.TestCase):
         self.frappe.get_doc.return_value.disabled = True
         self.assertEqual(self.module.allowed_catalog(), [])
 
+    def test_hardware_inventory_page_requires_item_and_warehouse_read_and_leads_stock_group(self):
+        self.frappe.has_permission.side_effect = lambda dt, perm: (dt, perm) == ("Item", "read")
+        stock_only_item = [g for g in self.module.allowed_catalog() if g["id"] == "stock"]
+        self.assertEqual(stock_only_item, [])
+
+        self.frappe.has_permission.side_effect = lambda dt, perm: (dt, perm) == ("Warehouse", "read")
+        stock_only_wh = [g for g in self.module.allowed_catalog() if g["id"] == "stock"]
+        self.assertEqual(stock_only_wh, [])
+
+        self.frappe.has_permission.side_effect = lambda dt, perm: (dt, perm) in {
+            ("Item", "read"),
+            ("Warehouse", "read"),
+            ("Stock Entry", "read"),
+        }
+        stock_group = next(g for g in self.module.allowed_catalog() if g["id"] == "stock")
+        self.assertEqual(stock_group["items"][0]["id"], "hardware-inventory")
+        self.assertEqual(stock_group["items"][0]["page"], "hardware-inventory")
+
+    def test_inventory_navigation_with_all_native_permissions(self):
+        self.frappe.has_permission.return_value = True
+        self.frappe.get_doc.return_value.is_permitted = lambda: True
+        groups = {g["id"]: [i["id"] for i in g["items"]] for g in self.module.allowed_catalog()}
+        self.assertEqual(groups["stock"][0], "hardware-inventory")
+        self.assertEqual(groups["stock"].count("hardware-inventory"), 1)
+        self.assertNotIn("product-inventory", groups["stock"])
+        self.assertNotIn("item-group", groups["master"])
+        self.assertIn("item", groups["master"])
+
+    def test_enterprise_roles_settings_visibility_statement_access_and_role_label(self):
+        settings_doctypes = {"Company", "Workflow", "User", "Role"}
+        self.frappe.has_permission.side_effect = lambda dt, perm: dt in settings_doctypes and perm == "read"
+
+        for role in ("企业主管", "财务与采购负责人"):
+            self.frappe.get_roles.return_value = [role]
+            ctx = self.module.get_context()
+            group_ids = [g["id"] for g in ctx["groups"]]
+            self.assertIn("settings", group_ids, f"{role} should see settings group")
+            self.assertIn("statement_tools", group_ids, f"{role} should see statement_tools group")
+            self.assertEqual(ctx["enterprise_role_label"], role)
+
+        self.frappe.get_roles.return_value = ["System Manager"]
+        sys_ctx = self.module.get_context()
+        self.assertIn("settings", [g["id"] for g in sys_ctx["groups"]])
+        self.assertEqual(sys_ctx["enterprise_role_label"], "")
+
+        self.frappe.get_roles.return_value = ["业务员"]
+        clerk_ctx = self.module.get_context()
+        clerk_groups = [g["id"] for g in clerk_ctx["groups"]]
+        self.assertNotIn("settings", clerk_groups)
+        self.assertIn("statement_tools", clerk_groups)
+        self.assertEqual(clerk_ctx["enterprise_role_label"], "业务员")
+
+        self.frappe.get_roles.return_value = ["仓库负责人"]
+        wh_ctx = self.module.get_context()
+        wh_groups = [g["id"] for g in wh_ctx["groups"]]
+        self.assertNotIn("settings", wh_groups)
+        self.assertNotIn("statement_tools", wh_groups)
+        self.assertEqual(wh_ctx["enterprise_role_label"], "仓库负责人")
+
 if __name__ == '__main__': unittest.main()

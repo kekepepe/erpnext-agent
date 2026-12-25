@@ -144,25 +144,38 @@
   }
 
   function roleBadgeMeta(caps) {
-    const mode = String(caps?.stock_edit_role_mode || "").toLowerCase();
-    if (caps?.can_direct_adjust_stock || mode.includes("direct") || mode.includes("director") || mode.includes("supervisor")) {
+    const mode = caps?.can_manage_inventory_ledger === false
+      ? "readonly"
+      : String(caps?.stock_edit_role_mode || caps?.inventory_edit_mode || "").toLowerCase();
+    if (
+      mode === "director_direct" ||
+      (mode !== "readonly" &&
+        mode !== "warehouse_manager" &&
+        (caps?.can_direct_adjust_stock || mode.includes("direct") || mode.includes("director") || mode.includes("supervisor")))
+    ) {
       return {
+        mode: "director_direct",
         cls: "is-direct",
         text: T("主管免审直改库存", "Director Direct Stock Edit"),
-        tip: T("当前岗位可直接修改库存数量并免审自动过账留痕。", "Can directly modify stock quantities with automatic voucher posting."),
+        tip: T("可直接新增或编辑商品与修改库存数量，系统免审批自动过账留痕。", "Can directly add or edit items and modify stock quantities with automatic posting and audit trail."),
       };
     }
-    if (caps?.can_adjust_stock) {
+    if (
+      mode === "warehouse_manager" ||
+      (mode !== "readonly" && (caps?.can_adjust_stock || mode.includes("warehouse")))
+    ) {
       return {
+        mode: "warehouse_manager",
         cls: "is-manager",
-        text: T("仓储管理模式", "Warehouse Management Mode"),
-        tip: T("当前岗位可按仓储规范提交或生成合规库存调整单。", "Can create or submit compliant stock adjustment vouchers."),
+        text: T("仓库负责人 · 可管理库存", "Warehouse Manager · Stock Editable"),
+        tip: T("可执行仓储入出库确认、锁仓管理与合规库存调整。", "Can confirm warehouse receipts and deliveries, manage stock locks, and submit compliant stock adjustments."),
       };
     }
     return {
+      mode: "readonly",
       cls: "is-readonly",
-      text: T("库存数量只读", "Stock Qty Read-Only"),
-      tip: T("仅主管与仓库负责人可修改库存数量。", "Only directors and warehouse managers can modify stock quantities."),
+      text: T("当前岗位仅查看库存", "Stock View-Only Role"),
+      tip: T("可搜索、筛选和查看明细，仅管理员、主管与仓库负责人可新增或编辑商品库存。", "You can search, filter and view details. Only administrators, directors and warehouse managers can add or edit inventory."),
     };
   }
 
@@ -186,18 +199,7 @@
         counting_uoms: [...COUNTING_UOMS],
         all_uoms: [],
         brands: [],
-        item_groups: [],
-        capabilities: {
-          can_create_item: false,
-          can_edit_item: false,
-          can_edit_price: false,
-          can_adjust_stock: false,
-          can_direct_adjust_stock: false,
-          stock_edit_role_mode: "readonly",
-          can_create_warehouse: false,
-          can_manage_reservation: false,
-          can_export: false,
-        },
+        capabilities: {},
         filters: {
           company: frappe.defaults.get_user_default("Company") || "",
           warehouse: "",
@@ -247,14 +249,15 @@
                 <input type="checkbox" class="hw-inv-f-disabled" />
                 <span>${esc(T("包含停用", "Include Disabled"))}</span>
               </label>
-              <span class="hw-inv-role-badge is-readonly" title=""></span>
+              <span class="hw-inv-role-badge is-readonly" data-role-mode="readonly" title=""></span>
             </div>
             <div class="hw-inv-actions">
-              <button type="button" class="btn btn-primary btn-sm hw-inv-btn-add">${esc(T("＋ 新增商品", "+ Add Item"))}</button>
-              <button type="button" class="btn btn-default btn-sm hw-inv-btn-wh">${esc(T("＋ 新建仓库", "+ New Warehouse"))}</button>
+              <button type="button" class="btn btn-primary btn-sm hw-inv-btn-add" disabled></button>
+              <button type="button" class="btn btn-default btn-sm hw-inv-btn-wh" disabled></button>
               <button type="button" class="btn btn-default btn-sm hw-inv-btn-export">${esc(excelLabel)}</button>
               <button type="button" class="btn btn-default btn-sm hw-inv-btn-refresh">${esc(T("刷新", "Refresh"))}</button>
             </div>
+            <div class="hw-inv-role-hint" style="flex-basis:100%;font-size:12px;color:#475569;line-height:1.45;padding-top:6px;border-top:1px dashed #e2e8f0;"></div>
           </div>
           <div class="hw-inv-kpi-strip"></div>
           <div class="hw-inv-table-wrap">
@@ -291,6 +294,7 @@
       this.$disabled = this.host.querySelector(".hw-inv-f-disabled");
       this.$pageSize = this.host.querySelector(".hw-inv-f-pagesize");
       this.$roleBadge = this.host.querySelector(".hw-inv-role-badge");
+      this.$roleHint = this.host.querySelector(".hw-inv-role-hint");
       this.$btnAdd = this.host.querySelector(".hw-inv-btn-add");
       this.$btnWh = this.host.querySelector(".hw-inv-btn-wh");
       this.$btnExport = this.host.querySelector(".hw-inv-btn-export");
@@ -377,8 +381,14 @@
         this.editingRowId = null;
         this.load();
       });
-      this.$btnAdd.addEventListener("click", () => this.openAddItemDialog());
-      this.$btnWh.addEventListener("click", () => this.openCreateWarehouseDialog());
+      this.$btnAdd.addEventListener("click", () => {
+        if (!this.canManageLedger() || !this.state.capabilities.can_create_item) return;
+        this.openAddItemDialog();
+      });
+      this.$btnWh.addEventListener("click", () => {
+        if (!this.canManageLedger() || !this.state.capabilities.can_create_warehouse) return;
+        this.openCreateWarehouseDialog();
+      });
       this.$btnExport.addEventListener("click", () => this.exportExcel());
 
       // Delegated click & double-click handlers on table body
@@ -444,9 +454,24 @@
       });
     }
 
+    canManageLedger() {
+      const caps = this.state.capabilities || {};
+      const roleMode = String(caps.stock_edit_role_mode || caps.inventory_edit_mode || "readonly").toLowerCase();
+      return caps.can_manage_inventory_ledger !== undefined
+        ? Boolean(caps.can_manage_inventory_ledger)
+        : roleMode !== "readonly";
+    }
+
+    canAdjustStock() {
+      const c = this.state.capabilities || {};
+      const mode = String(c.stock_edit_role_mode || c.inventory_edit_mode || "").toLowerCase();
+      if (mode === "readonly") return false;
+      return this.canManageLedger() && Boolean(c.can_adjust_stock || c.can_direct_adjust_stock);
+    }
+
     canEditAnyCell() {
       const c = this.state.capabilities || {};
-      return Boolean(c.can_edit_item || c.can_edit_price || c.can_adjust_stock);
+      return this.canManageLedger() && Boolean(c.can_edit_item || c.can_edit_price || this.canAdjustStock());
     }
 
     findRow(rowId) {
@@ -470,6 +495,10 @@
     async load() {
       const seq = ++this.requestSeq;
       this.state.loading = true;
+      if (seq === 1 || this.state.company !== this.state.filters.company) {
+        this.state.capabilities = {};
+        this.renderWriteButtons();
+      }
       this.state.error = "";
       this.renderTableBody();
       try {
@@ -505,13 +534,14 @@
           : [...COUNTING_UOMS];
         this.state.all_uoms = Array.isArray(data.all_uoms) ? data.all_uoms : [];
         this.state.brands = Array.isArray(data.brands) ? data.brands : [];
-        this.state.item_groups = Array.isArray(data.item_groups) ? data.item_groups : [];
-        this.state.capabilities = Object.assign({}, this.state.capabilities, data.capabilities || {});
+        this.state.capabilities = data.capabilities || {};
+        if (!this.canEditAnyCell()) this.editingRowId = null;
         this.state.total_rows = Number(data.total_rows ?? (data.rows || []).length) || 0;
         this.state.filters.page = Number(data.page) || this.state.filters.page || 1;
         this.state.rows = Array.isArray(data.rows) ? data.rows : [];
       } catch (err) {
         if (seq !== this.requestSeq) return;
+        this.state.capabilities = {};
         this.state.error = err?.message || T("加载商品库存台账失败，请检查登录权限后重试。", "Failed to load inventory grid. Check permissions and retry.");
       } finally {
         if (seq === this.requestSeq) {
@@ -547,17 +577,33 @@
       }
       this.$warehouse.innerHTML = whOptions.join("");
 
-      // Role mode badge
+      // Role mode badge & inline permission prompt
       const badge = roleBadgeMeta(this.state.capabilities);
       this.$roleBadge.className = `hw-inv-role-badge ${badge.cls}`;
+      this.$roleBadge.dataset.roleMode = badge.mode;
       this.$roleBadge.textContent = badge.text;
       this.$roleBadge.title = badge.tip;
+      if (this.$roleHint) {
+        this.$roleHint.dataset.roleMode = badge.mode;
+        this.$roleHint.textContent = `${badge.text}：${badge.tip}`;
+      }
 
-      // Capabilities toggle for action buttons
-      const caps = this.state.capabilities || {};
-      this.$btnAdd.style.display = caps.can_create_item ? "" : "none";
-      this.$btnWh.style.display = caps.can_create_warehouse ? "" : "none";
-      this.$btnExport.style.display = caps.can_export ? "" : "none";
+      this.renderWriteButtons();
+      this.$btnExport.style.display = this.state.capabilities.can_export ? "" : "none";
+    }
+
+    renderWriteButtons() {
+      const caps = this.state.capabilities;
+      const tip = T("仅管理员、主管与仓库负责人可新增或编辑商品库存", "Only administrators, directors and warehouse managers can add or edit inventory");
+      const update = (button, allowed, label) => {
+        const locked = !this.canManageLedger() || !allowed;
+        button.disabled = locked;
+        button.classList.toggle("hw-inv-btn-locked", locked);
+        button.title = locked ? tip : "";
+        button.textContent = locked ? `🔒 ${label}` : label;
+      };
+      update(this.$btnAdd, caps.can_create_item, T("＋ 新增商品", "+ Add Item"));
+      update(this.$btnWh, caps.can_create_warehouse, T("＋ 新建仓库", "+ New Warehouse"));
     }
 
     renderKpiStrip() {
@@ -646,7 +692,7 @@
       if (kind === "reserved") {
         const val = parseDecimal(row.reserved_stock_qty) || 0;
         if (val > 0) {
-          const tip = T("点击查看销售订单锁仓明细与释放操作", "Click to view sales order lock details");
+          const tip = T("点击查看销售订单锁仓明细", "Click to view sales order lock details");
           return `<button type="button" class="hw-inv-badge is-lock" data-action="lock-details" data-row-id="${esc(row.row_id)}" title="${esc(tip)}">${esc(fmtQty(val))}</button>`;
         }
         return `<span class="hw-inv-zero">0</span>`;
@@ -699,9 +745,10 @@
         return `<td class="text-right hw-inv-num${startCls}" title="${esc(formatted)}">${esc(formatted || "—")}</td>`;
       }).join("");
 
+      const readonlyActionTip = T("仅管理员、主管与仓库负责人可编辑商品库存", "Only administrators, directors and warehouse managers can edit inventory");
       const editBtnHtml = canEdit
         ? `<button type="button" class="btn btn-xs btn-default hw-inv-row-btn" data-action="edit-row" data-row-id="${esc(row.row_id)}">${esc(T("编辑", "Edit"))}</button>`
-        : `<span class="hw-inv-zero">${esc(T("只读", "Read-Only"))}</span>`;
+        : `<button type="button" class="btn btn-xs btn-default hw-inv-row-btn hw-inv-btn-locked" disabled title="${esc(readonlyActionTip)}">${esc(T("🔒 编辑", "🔒 Edit"))}</button>`;
 
       return `
         <tr data-row-id="${esc(row.row_id)}">
@@ -731,7 +778,7 @@
       const caps = this.state.capabilities || {};
       const canItem = Boolean(caps.can_edit_item);
       const canPrice = Boolean(caps.can_edit_price);
-      const canStock = Boolean(caps.can_adjust_stock);
+      const canStock = this.canAdjustStock();
       const saving = String(this.savingRowId) === String(row.row_id);
       const readonlyAttr = ok => (ok ? "" : " readonly disabled");
       const qtyReadonlyTip = T("仅主管与仓库负责人可修改库存数量", "Only directors and warehouse managers can modify stock quantities");
@@ -740,7 +787,7 @@
 
       const qtyHtml = canStock
         ? `<input type="number" class="hw-inv-input text-right" data-field="qty" min="0" step="any" value="${esc(fmtQty(row.qty))}" />`
-        : `<div class="hw-inv-locked-qty" title="${esc(qtyReadonlyTip)}"><span>${esc(fmtQty(row.qty))}</span><span aria-hidden="true">🔒</span></div>`;
+        : `<div class="hw-inv-locked-qty" title="${esc(qtyReadonlyTip)}" data-readonly-reason="${esc(qtyReadonlyTip)}"><span>${esc(fmtQty(row.qty))}</span><span aria-hidden="true">🔒</span></div><span class="hw-inv-rate-hint" title="${esc(qtyReadonlyTip)}">${esc(T("仅主管/仓管可改", "Director/WH only"))}</span>`;
 
       const tierInputs = tiers.map((tier, idx) => {
         const v = prices[tier.name];
@@ -782,6 +829,7 @@
     }
 
     async saveInlineRow(rowId) {
+      if (!this.canEditAnyCell()) return;
       const row = this.findRow(rowId);
       const tr = this.$tbody.querySelector(`tr.is-editing[data-row-id="${CSS.escape(String(rowId))}"]`);
       if (!row || !tr || this.savingRowId) return;
@@ -802,8 +850,9 @@
       }
 
       const caps = this.state.capabilities || {};
+      const canStock = this.canAdjustStock();
       const qtyInput = tr.querySelector("[data-field='qty']");
-      const qtyVal = caps.can_adjust_stock && qtyInput ? parseDecimal(qtyInput.value) : null;
+      const qtyVal = canStock && qtyInput ? parseDecimal(qtyInput.value) : null;
       if (qtyVal !== null && qtyVal < 0) {
         frappe.show_alert({message: T("库存数量不能为负数。", "Quantity cannot be negative."), indicator: "red"});
         return;
@@ -831,7 +880,7 @@
         model: getVal("model").trim(),
         brand: getVal("brand").trim(),
         item_group: row.item_group || "",
-        qty: caps.can_adjust_stock ? (qtyVal !== null ? qtyVal : 0) : null,
+        qty: canStock ? (qtyVal !== null ? qtyVal : 0) : null,
         uom: getVal("uom") || row.uom || "件",
         tax_inclusive_rate: taxRateVal,
         prices,
@@ -931,6 +980,7 @@
 
     openAddItemDialog() {
       const caps = this.state.capabilities || {};
+      const canStock = this.canAdjustStock();
       const warehouses = this.state.warehouses || [];
       const defaultWh = this.state.filters.warehouse
         || this.state.default_warehouse
@@ -938,7 +988,6 @@
         || warehouses[0]?.name
         || "";
       const tiers = this.state.price_tiers || DEFAULT_PRICE_TIERS;
-      const itemGroups = this.state.item_groups || [];
       const taxRate = this.state.tax_rate || 13;
       const impaLabel = isEn() ? "IMPA Code" : "IMPA码";
 
@@ -968,21 +1017,14 @@
           {fieldname: "specification", label: T("规格", "Specification"), fieldtype: "Data"},
           {fieldname: "model", label: T("型号", "Model"), fieldtype: "Data"},
           {fieldname: "brand", label: T("品牌", "Brand"), fieldtype: "Data", description: T("可输入已有品牌或新品牌", "Existing or new brand")},
-          {
-            fieldname: "item_group",
-            label: T("商品分类", "Item Group"),
-            fieldtype: itemGroups.length ? "Select" : "Link",
-            options: itemGroups.length ? itemGroups.join("\n") : "Item Group",
-            default: itemGroups[0] || "",
-          },
           {fieldtype: "Section Break", label: T("期初数量、计数单位与含税单价", "Opening Qty, Counting UOM & Tax-Inclusive Rate")},
           {
             fieldname: "qty",
             label: T("数量", "Quantity"),
             fieldtype: "Float",
             default: 0,
-            read_only: caps.can_adjust_stock ? 0 : 1,
-            description: caps.can_adjust_stock
+            read_only: canStock ? 0 : 1,
+            description: canStock
               ? T("填写大于 0 的期初数量将自动生成合规库存入账单据", "Positive opening qty creates a compliant stock voucher")
               : T("仅主管与仓库负责人可录入或修改库存数量", "Only directors and warehouse managers can edit stock quantity"),
           },
@@ -1000,9 +1042,10 @@
         ],
         primary_action_label: T("保存并加入台账", "Save Item"),
         primary_action: async values => {
+          if (!this.canManageLedger() || !this.state.capabilities.can_create_item) return;
           const uomSelect = dialog.$wrapper.find(".hw-inv-dlg-uom")[0];
           const uom = uomSelect ? uomSelect.value : "件";
-          const qtyVal = caps.can_adjust_stock ? (parseDecimal(values.qty) ?? 0) : 0;
+          const qtyVal = canStock ? (parseDecimal(values.qty) ?? 0) : 0;
           const rateVal = parseDecimal(values.tax_inclusive_rate) ?? 0;
           if (qtyVal < 0 || rateVal < 0) {
             frappe.msgprint(T("数量与含税单价不能为负数。", "Quantity and tax-inclusive rate cannot be negative."));
@@ -1028,8 +1071,7 @@
             specification: String(values.specification || "").trim(),
             model: String(values.model || "").trim(),
             brand: String(values.brand || "").trim(),
-            item_group: String(values.item_group || "").trim(),
-            qty: caps.can_adjust_stock ? qtyVal : null,
+            qty: canStock ? qtyVal : null,
             uom,
             tax_inclusive_rate: values.tax_inclusive_rate === "" || values.tax_inclusive_rate == null ? null : rateVal,
             prices,
@@ -1137,6 +1179,7 @@
         ],
         primary_action_label: T("确认新建", "Create"),
         primary_action: async values => {
+          if (!this.canManageLedger() || !this.state.capabilities.can_create_warehouse) return;
           const whName = String(values.warehouse_name || "").trim();
           if (!whName) return;
           try {
@@ -1253,9 +1296,9 @@
                         <td class="text-right hw-inv-num"><b>${esc(fmtQty(r.remaining_locked_qty))}</b></td>
                         <td><span class="hw-inv-status-pill">${esc(formatStatusLabel(r.status))}</span></td>
                         <td class="text-center">
-                          ${r.can_cancel
+                          ${this.canManageLedger() && r.can_cancel
                             ? `<button type="button" class="btn btn-xs btn-danger hw-inv-cancel-sre" data-so="${esc(r.sales_order)}" data-sre="${esc(r.sre_name)}">${esc(T("释放锁仓", "Release Lock"))}</button>`
-                            : `<span class="hw-inv-zero">—</span>`}
+                            : `<span class="hw-inv-zero">${esc(T("仅查看", "View Only"))}</span>`}
                         </td>
                       </tr>
                     `).join("")}
@@ -1299,6 +1342,7 @@
 
           const self = this;
           wrap.find(".hw-inv-cancel-sre").on("click", function (ev) {
+            if (!self.canManageLedger()) return;
             const btn = ev.currentTarget;
             const so = btn.dataset.so;
             const sre = btn.dataset.sre;
