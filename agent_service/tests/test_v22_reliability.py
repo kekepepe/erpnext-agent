@@ -301,3 +301,446 @@ def test_complete_evidence_both_receipts_and_idempotency(client):
     assert first["aiAnalysisResult"]["missingEvidence"] == []
     assert first["advisory"]["recommendation"] == "APPROVE"
     assert len(client.app.state.store.list_quotation_records()) == 1
+
+
+def test_v22_req04_stock_split_fields_contract(client, monkeypatch):
+    from agent_service.app.agent.tools_b import LABELS, NUMERIC, STOCK, hidden_columns
+
+    new_fields = {"pendingSoQty", "pendingPoQty", "coveredDraftOutQty", "uncoveredDraftOutQty"}
+    assert new_fields <= STOCK and new_fields <= NUMERIC
+    assert LABELS["pendingSoQty"] == "销售待发货" and LABELS["pendingPoQty"] == "采购在途"
+    assert new_fields <= hidden_columns({"actualQty"})
+    rows = client.app.state.erp.get_stock(operator="sales", role="sales_clerk")["rows"]
+    assert all(k in rows[0] for k in new_fields)
+    live = ErpNextBusinessApiAdapter("http://erp.invalid", "", "")
+    monkeypatch.setattr(live, "_session_query", lambda *args: {"rows": [{"sku": "legacy"}]})
+    older = live.get_stock(operator="sales", role="sales_clerk")["rows"][0]
+    assert all(older[k] is None for k in new_fields)
+
+
+def test_v22_req06_cancelled_and_expired_quotation_guards(client, monkeypatch):
+    from agent_service.app.agent import tools_c
+    from agent_service.app.auth import reset_current_actor_context, set_current_actor_context
+    from agent_service.app.erp.port import ErpAdapterError
+
+    erp = client.app.state.erp
+    with toolbox(client, session(client, SALES), SALES) as box:
+        cid = box.session["companyId"]
+        erp._quotations["Q-ACTIVE"] = {
+            "id": "Q-ACTIVE", "companyId": cid, "customerId": "CUST-A", "docstatus": 1,
+            "status": "submitted", "validTill": "2099-12-31", "grandTotal": "100.00",
+            "currency": "CNY", "transactionDate": "2026-12-20", "lines": [{"warehouse": "一号仓"}],
+        }
+        erp._quotations["Q-CANCELLED"] = {
+            "id": "Q-CANCELLED", "companyId": cid, "customerId": "CUST-A", "docstatus": 2,
+            "status": "submitted", "validTill": "2099-12-31", "grandTotal": "200.00",
+            "currency": "CNY", "transactionDate": "2026-12-21", "lines": [{"warehouse": "一号仓"}],
+        }
+        erp._quotations["Q-EXPIRED"] = {
+            "id": "Q-EXPIRED", "companyId": cid, "customerId": "CUST-A", "docstatus": 1,
+            "status": "submitted", "validTill": "2020-01-01", "grandTotal": "300.00",
+            "currency": "CNY", "transactionDate": "2020-01-01", "lines": [{"warehouse": "一号仓"}],
+        }
+
+        # Default search_documents excludes cancelled quotations, flags expired ones
+        res_default = box.invoke("search_documents", {"docType": "quotation"})
+        ids_default = [r["docId"] for r in res_default["data"]["rows"]]
+        assert "Q-CANCELLED" not in ids_default
+        assert set(ids_default) >= {"Q-ACTIVE", "Q-EXPIRED"}
+        exp_row = next(r for r in res_default["data"]["rows"] if r["docId"] == "Q-EXPIRED")
+        assert exp_row["isExpired"] is True and exp_row["isEffective"] is False
+        assert "已过期" in exp_row["warning"]
+        assert any("已过期" in w for w in res_default["warnings"])
+
+        # Explicit includeCancelled=True returns cancelled with status="cancelled" and warning
+        res_all = box.invoke("search_documents", {"docType": "quotation", "includeCancelled": True})
+        can_row = next(r for r in res_all["data"]["rows"] if r["docId"] == "Q-CANCELLED")
+        assert can_row["status"] == "cancelled" and can_row["docstatus"] == 2
+        assert can_row["isCancelled"] is True and can_row["isEffective"] is False
+        assert "已撤销" in can_row["warning"]
+        assert any("已撤销" in w for w in res_all["warnings"])
+
+        # get_quotation normalizes cancelled/expired status and warnings
+        q_can = erp.get_quotation(operator="sales", role="sales_clerk", quotation_id="Q-CANCELLED")
+        assert q_can["status"] == "cancelled" and q_can["isCancelled"] is True and "已撤销" in q_can["warning"]
+        q_exp = erp.get_quotation(operator="sales", role="sales_clerk", quotation_id="Q-EXPIRED")
+        assert q_exp["isExpired"] is True and q_exp["isEffective"] is False and "已过期" in q_exp["warning"]
+
+        # tools_c.validate blocks updating a cancelled quotation with clear Chinese message
+        with pytest.raises(ErpAdapterError) as err:
+            tools_c.validate(box.repo, {
+                "docType": "quotation", "action": "update", "targetDocId": "Q-CANCELLED",
+                "targetVersion": 1, "partnerId": "CUST-A", "companyId": cid,
+                "transactionDate": "2026-12-20", "validTill": "2026-12-30",
+                "lines": [{"lineNo": 1, "productId": "HW-BOLT-M8X30", "quantity": "1", "uom": "件",
+                           "rate": "1.00", "amount": "1.00"}],
+            })
+        assert err.value.code == "DRAFT_NOT_EDITABLE" and "已撤销" in err.value.message
+
+    # quotation_flow.get_quotation_detail_flow syncs status="cancelled" on readback
+    created = data(client.post("/api/v1/chat/quotation", headers=SALES,
+                               json={"customerId": "CUST-A", "message": "10件 M8x30内六角螺栓"}))
+    qid = created["erpQuotationId"]
+    erp._quotations[qid]["docstatus"] = 2
+    erp._quotations[qid]["status"] = "cancelled"
+    detail = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+    assert detail["status"] == "cancelled" and detail["stage"] == "cancelled"
+    assert detail["quotation"]["status"] == "cancelled" and detail["quotation"]["isCancelled"] is True
+    assert any("已撤销" in w for w in detail["warnings"])
+    assert client.app.state.store.get_quotation_record(qid)["status"] == "cancelled"
+
+    # ErpNextBusinessApiAdapter passes includeCancelled=true and normalizes legacy docstatus=2 response
+    live = ErpNextBusinessApiAdapter("http://erp.invalid", "", "")
+    actor = client.app.state.auth_resolver.resolve(x_operator="sales", x_role="sales_clerk")
+    actor.update(authMode="erpnext_session", _cookieHeader="sid=mock")
+    token = set_current_actor_context(actor)
+    seen_paths = []
+    try:
+        def fake_req(method, path, **kw):
+            seen_paths.append(path)
+            if path.startswith("quotations/"):
+                return {"id": "SAL-QTN-OLD", "docstatus": 2, "status": "submitted", "validTill": "2099-12-31"}
+            return {"items": [
+                {"docId": "Q-1", "docstatus": 2, "status": "submitted", "validTill": "2099-12-31"},
+                {"docId": "Q-2", "docstatus": 1, "status": "submitted", "validTill": "2020-01-01"},
+            ]}
+
+        monkeypatch.setattr(live, "_request", fake_req)
+        got = live.get_quotation(operator="sales", role="sales_clerk", quotation_id="SAL-QTN-OLD")
+        assert got["status"] == "cancelled" and got["isCancelled"] is True and "已撤销" in got["warning"]
+
+        filtered = live.search_documents(operator="sales", role="sales_clerk", docType="quotation", companyId="C1")
+        assert "includeCancelled" not in seen_paths[-1]
+        assert [i["docId"] for i in filtered["items"]] == ["Q-2"]
+        assert filtered["items"][0]["isExpired"] is True and "已过期" in filtered["items"][0]["warning"]
+
+        included = live.search_documents(operator="sales", role="sales_clerk", docType="quotation",
+                                         companyId="C1", includeCancelled=True)
+        assert "includeCancelled=true" in seen_paths[-1]
+        assert [i["docId"] for i in included["items"]] == ["Q-1", "Q-2"]
+        assert included["items"][0]["status"] == "cancelled" and "已撤销" in included["items"][0]["warning"]
+    finally:
+        reset_current_actor_context(token)
+
+
+def test_audit2_quotation_readback_403_propagates_and_unreachable_never_effective(client, monkeypatch):
+    from fastapi import HTTPException
+    from agent_service.app.erp.port import ErpAdapterError
+
+    erp = client.app.state.erp
+    store = client.app.state.store
+    created = data(client.post("/api/v1/chat/quotation", headers=SALES,
+                               json={"customerId": "CUST-A", "message": "10件 M8x30内六角螺栓"}))
+    qid = created["erpQuotationId"]
+    # Simulate cached submitted & effective record in local store
+    store.sync_quotation_status_fields(
+        qid,
+        {"docstatus": 1, "status": "submitted", "isEffective": True, "isCancelled": False, "isExpired": False},
+        sync_status="submitted",
+    )
+
+    # 1. ERP 403 / 401 MUST propagate directly (never swallowed into cached submitted/isEffective=True)
+    for status_code, err_code in ((403, "FORBIDDEN"), (401, "UNAUTHORIZED")):
+        monkeypatch.setattr(
+            erp, "get_quotation",
+            MagicMock(side_effect=ErpAdapterError(status_code, err_code, "越权访问")),
+        )
+        resp = client.get(f"/api/v1/quotations/{qid}", headers=SALES)
+        assert resp.status_code == status_code
+
+    monkeypatch.setattr(erp, "get_quotation", MagicMock(side_effect=HTTPException(status_code=403, detail="denied")))
+    resp_http = client.get(f"/api/v1/quotations/{qid}", headers=SALES)
+    assert resp_http.status_code == 403
+
+    # 2. Network / 5xx unreachable MUST return erpSyncStatus="unreachable", isEffective=False, explicit warning
+    for exc in (
+        ErpAdapterError(502, "ERPNEXT_UNREACHABLE", "无法连接 ERPNext"),
+        ErpAdapterError(503, "SERVICE_UNAVAILABLE", "ERP 维护中"),
+        ConnectionError("connection reset"),
+    ):
+        monkeypatch.setattr(erp, "get_quotation", MagicMock(side_effect=exc))
+        detail = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+        assert detail["erpSyncStatus"] == "unreachable"
+        assert detail["isEffective"] is False
+        assert detail["quotation"]["erpSyncStatus"] == "unreachable"
+        assert detail["quotation"]["isEffective"] is False
+        assert "暂时无法连线核实 ERP 最新报价状态，禁止作为有效报价引用" in detail["warning"]
+        assert any("暂时无法连线核实 ERP 最新报价状态" in w for w in detail["warnings"])
+
+
+def test_audit8_read_document_analytics_and_tools_c_expired_lost_warnings(client):
+    from agent_service.app.agent import tools_c
+    from agent_service.app.erp.port import ErpAdapterError
+
+    erp = client.app.state.erp
+    with toolbox(client, session(client, SALES), SALES) as box:
+        cid = box.session["companyId"]
+        erp._quotations["Q-EXP-DATE"] = {
+            "id": "Q-EXP-DATE", "companyId": cid, "customerId": "CUST-A", "docstatus": 1,
+            "status": "submitted", "erpStatus": "Open", "validTill": "2020-01-01",
+            "grandTotal": "100.00", "currency": "CNY", "transactionDate": "2020-01-01",
+            "lines": [{"warehouse": "一号仓", "productId": "HW-BOLT-M8X30", "quantity": "1", "rate": "100", "amount": "100", "uom": "件"}],
+        }
+        erp._quotations["Q-LOST"] = {
+            "id": "Q-LOST", "companyId": cid, "customerId": "CUST-A", "docstatus": 1,
+            "status": "submitted", "erpStatus": "Lost", "validTill": "2099-12-31",
+            "grandTotal": "200.00", "currency": "CNY", "transactionDate": "2026-12-20",
+            "lines": [{"warehouse": "一号仓", "productId": "HW-BOLT-M8X30", "quantity": "1", "rate": "200", "amount": "200", "uom": "件"}],
+        }
+        erp._quotations["Q-CAN-READ"] = {
+            "id": "Q-CAN-READ", "companyId": cid, "customerId": "CUST-A", "docstatus": 2,
+            "status": "submitted", "validTill": "2099-12-31",
+            "grandTotal": "300.00", "currency": "CNY", "transactionDate": "2026-12-20",
+            "lines": [{"warehouse": "一号仓", "productId": "HW-BOLT-M8X30", "quantity": "1", "rate": "300", "amount": "300", "uom": "件"}],
+        }
+
+        # tools_a.read_document must flag expired, lost, and cancelled quotations with warning & isEffective=False
+        for qid, expected_kw in (("Q-EXP-DATE", "已过期"), ("Q-LOST", "失单"), ("Q-CAN-READ", "已撤销")):
+            res = box.invoke("read_document", {"docId": qid, "docType": "Quotation"})
+            assert res["data"]["isEffective"] is False
+            assert expected_kw in res["data"]["warning"]
+            assert any(expected_kw in w for w in res["warnings"])
+            if qid == "Q-CAN-READ":
+                assert res["data"]["status"] == "cancelled" and res["data"]["isCancelled"] is True
+
+        # tools_b.query_erp_report on Quotation includes validTill / isExpired / isEffective / warning
+        rep = box.invoke("query_erp_report", {"mode": "doctype", "doctype": "Quotation", "docstatus": "all"})
+        by_id = {r["docId"]: r for r in rep["data"]["rows"]}
+        assert by_id["Q-EXP-DATE"]["isExpired"] is True and by_id["Q-EXP-DATE"]["isEffective"] is False
+        assert "已过期" in by_id["Q-EXP-DATE"]["warning"]
+        assert by_id["Q-LOST"]["isEffective"] is False and "失单" in by_id["Q-LOST"]["warning"]
+        assert by_id["Q-CAN-READ"]["isCancelled"] is True and by_id["Q-CAN-READ"]["isEffective"] is False
+
+        # tools_c.validate blocks updating an expired or lost quotation
+        for qid in ("Q-EXP-DATE", "Q-LOST"):
+            with pytest.raises(ErpAdapterError) as err:
+                tools_c.validate(box.repo, {
+                    "docType": "quotation", "action": "update", "targetDocId": qid,
+                    "targetVersion": 1, "partnerId": "CUST-A", "companyId": cid,
+                    "transactionDate": "2026-12-20", "validTill": "2026-12-30",
+                    "lines": [{"lineNo": 1, "productId": "HW-BOLT-M8X30", "quantity": "1", "uom": "件",
+                               "rate": "1.00", "amount": "1.00"}],
+                })
+            assert err.value.code == "DRAFT_NOT_EDITABLE" and "过期" in err.value.message
+
+
+def test_audit9_bool_parsing_status_normalization_and_confirm_guards(client, monkeypatch):
+    from agent_service.app.auth import reset_current_actor_context, set_current_actor_context
+    from agent_service.app.erp.erpnext import _annotate_quotation_status as live_annotate, _parse_bool as live_parse_bool
+    from agent_service.app.erp.port import ErpAdapterError
+    from agent_service.app.erp.synthetic import _annotate_quotation_status as syn_annotate, _parse_bool as syn_parse_bool
+
+    # 1. _parse_bool handles string falsey/truthy strictly
+    for fn in (live_parse_bool, syn_parse_bool):
+        for val in (False, 0, "", "false", "False", "FALSE", "0", "no", "off", "  "):
+            assert fn(val) is False, val
+        for val in (True, 1, "true", "True", "1", "yes", "on"):
+            assert fn(val) is True, val
+
+    # 2. Unsubmitted draft with status="confirmed" must NEVER get isEffective=True
+    for fn in (live_annotate, syn_annotate):
+        draft_confirmed = fn({"id": "Q-D", "docstatus": 0, "status": "confirmed", "validTill": "2099-12-31"})
+        assert draft_confirmed["isEffective"] is False
+
+    # 3. synthetic.search_documents normalizes status BEFORE filtering (cancelled doc with old status="submitted" never matches status="submitted")
+    erp = client.app.state.erp
+    with toolbox(client, session(client, SALES), SALES) as box:
+        cid = box.session["companyId"]
+        erp._quotations["Q-STALE-CAN"] = {
+            "id": "Q-STALE-CAN", "companyId": cid, "customerId": "CUST-A", "docstatus": 2,
+            "status": "submitted", "validTill": "2099-12-31", "grandTotal": "100.00",
+            "currency": "CNY", "transactionDate": "2026-12-20", "lines": [{"warehouse": "一号仓"}],
+        }
+        erp._quotations["Q-REAL-SUB"] = {
+            "id": "Q-REAL-SUB", "companyId": cid, "customerId": "CUST-A", "docstatus": 1,
+            "status": "submitted", "validTill": "2099-12-31", "grandTotal": "100.00",
+            "currency": "CNY", "transactionDate": "2026-12-20", "lines": [{"warehouse": "一号仓"}],
+        }
+        sub_only = erp.search_documents(
+            operator="sales", role="sales_clerk", docType="quotation", status="submitted", includeCancelled=True
+        )
+        assert [i["docId"] for i in sub_only["items"]] == ["Q-REAL-SUB"]
+
+        can_only = erp.search_documents(
+            operator="sales", role="sales_clerk", docType="quotation", status="cancelled"
+        )
+        assert [i["docId"] for i in can_only["items"]] == ["Q-STALE-CAN"]
+
+        # String "false" for includeCancelled excludes cancelled docs
+        no_can = erp.search_documents(
+            operator="sales", role="sales_clerk", docType="quotation", includeCancelled="false"
+        )
+        assert "Q-STALE-CAN" not in [i["docId"] for i in no_can["items"]]
+
+    # 4. synthetic confirm_quotation rejects cancelled & expired quotations
+    created = data(client.post("/api/v1/chat/quotation", headers=SALES,
+                               json={"customerId": "CUST-A", "message": "10件 M8x30内六角螺栓"}))
+    qid = created["erpQuotationId"]
+    erp._quotations[qid]["validTill"] = "2020-01-01"
+    with pytest.raises(ErpAdapterError) as err_exp:
+        erp.confirm_quotation(operator="manager", role="sales_manager", quotation_id=qid)
+    assert err_exp.value.code == "QUOTATION_EXPIRED"
+
+    erp._quotations[qid]["validTill"] = "2099-12-31"
+    erp._quotations[qid]["docstatus"] = 2
+    with pytest.raises(ErpAdapterError) as err_can:
+        erp.confirm_quotation(operator="manager", role="sales_manager", quotation_id=qid)
+    assert err_can.value.code == "QUOTATION_CANCELLED"
+
+    # 5. ErpNextBusinessApiAdapter treats string "false" as False (does NOT emit includeCancelled=true)
+    live = ErpNextBusinessApiAdapter("http://erp.invalid", "", "")
+    actor = client.app.state.auth_resolver.resolve(x_operator="sales", x_role="sales_clerk")
+    actor.update(authMode="erpnext_session", _cookieHeader="sid=mock")
+    token = set_current_actor_context(actor)
+    seen_paths = []
+    try:
+        def fake_req(method, path, **kw):
+            seen_paths.append(path)
+            return {"items": [
+                {"docId": "Q-1", "docstatus": 2, "status": "submitted", "validTill": "2099-12-31"},
+                {"docId": "Q-2", "docstatus": 1, "status": "submitted", "validTill": "2099-12-31"},
+            ]}
+
+        monkeypatch.setattr(live, "_request", fake_req)
+        res = live.search_documents(
+            operator="sales", role="sales_clerk", docType="quotation", companyId="C1", includeCancelled="false"
+        )
+        assert "includeCancelled" not in seen_paths[-1]
+        assert [i["docId"] for i in res["items"]] == ["Q-2"]
+    finally:
+        reset_current_actor_context(token)
+
+
+def test_audit10_readback_partial_sync_preserves_concurrent_edits(client, monkeypatch):
+    erp = client.app.state.erp
+    store = client.app.state.store
+    created = data(client.post("/api/v1/chat/quotation", headers=SALES,
+                               json={"customerId": "CUST-A", "message": "10件 M8x30内六角螺栓"}))
+    qid = created["erpQuotationId"]
+    orig_get = erp.get_quotation
+
+    def racing_get_quotation(**kwargs):
+        # Simulate a concurrent writer updating payload remarks/grandTotal/exportXlsxPath and package humanDiff
+        # AFTER get_quotation_detail_flow already read its initial snapshot!
+        current = store.get_quotation_record(qid)
+        concurrent_payload = {**current["payload"], "remarks": "并发保存的新备注", "grandTotal": "999.00"}
+        store.save_quotation_record({
+            **current,
+            "payload": concurrent_payload,
+            "exportXlsxPath": "/concurrent/new.xlsx",
+        })
+        pkg = store.get_approval_package(qid)
+        store.save_approval_package({**pkg, "humanDiff": [{"field": "remarks", "after": "并发保存的新备注"}]})
+        # Now ERP returns live cancelled status
+        doc = orig_get(**kwargs)
+        doc["docstatus"] = 2
+        doc["status"] = "cancelled"
+        doc["isCancelled"] = True
+        doc["isEffective"] = False
+        doc["warning"] = "该报价单已撤销，不可作为有效报价引用"
+        return doc
+
+    monkeypatch.setattr(erp, "get_quotation", racing_get_quotation)
+    detail = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+    assert detail["status"] == "cancelled" and detail["stage"] == "cancelled"
+
+    # Verify DB record has BOTH the synced cancelled status AND the concurrent writer's fields intact!
+    persisted = store.get_quotation_record(qid)
+    assert persisted["status"] == "cancelled"
+    assert persisted["payload"]["isCancelled"] is True
+    assert persisted["payload"]["isEffective"] is False
+    assert persisted["payload"]["remarks"] == "并发保存的新备注"
+    assert persisted["payload"]["grandTotal"] == "999.00"
+    assert persisted["exportXlsxPath"] == "/concurrent/new.xlsx"
+
+    persisted_pkg = store.get_approval_package(qid)
+    assert persisted_pkg["stage"] == "cancelled"
+    assert persisted_pkg["humanDiff"] == [{"field": "remarks", "after": "并发保存的新备注"}]
+
+
+def test_readback_rejects_invalid_success_responses_without_certifying_cache(client, monkeypatch):
+    from agent_service.app.erp.port import ErpAdapterError
+
+    store = client.app.state.store
+    erp = client.app.state.erp
+    created = data(client.post("/api/v1/chat/quotation", headers=SALES,
+                               json={"customerId": "CUST-A", "message": "10件 M8x30内六角螺栓"}))
+    qid = created["erpQuotationId"]
+    cached = store.sync_quotation_status_fields(
+        qid, dict(status="submitted", docstatus=1, isEffective=True), sync_status="submitted"
+    )
+    live = ErpNextBusinessApiAdapter("http://erp.invalid", "", "")
+    monkeypatch.setattr("agent_service.app.erp.erpnext.enforce_current_policy", lambda *args, **kw: None)
+    for payload in (None, [], {}, {"id": "OTHER", "docstatus": 1}, {"id": qid},
+                    {"id": qid, "docstatus": True}, {"id": qid, "docstatus": "bad"},
+                    {"id": qid, "docstatus": 1, "status": []},
+                    {"id": qid, "docstatus": 1, "validTill": "invalid"}):
+        monkeypatch.setattr(live, "_trade_request", MagicMock(return_value=payload))
+        with pytest.raises(ErpAdapterError) as err:
+            live.get_quotation(operator="sales", role="sales_clerk", quotation_id=qid)
+        assert err.value.status_code == 502
+        monkeypatch.setattr(erp, "get_quotation", MagicMock(return_value=payload))
+        result = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+        assert result["erpSyncStatus"] == "unreachable" and result["warning"]
+        assert result["isEffective"] is result["quotation"]["isEffective"] is False
+        assert store.get_quotation_record(qid) == cached
+
+
+def test_legacy_native_quotation_states_cannot_be_reactivated(client):
+    from agent_service.app.erp.port import ErpAdapterError
+
+    erp = client.app.state.erp
+    with toolbox(client, session(client, SALES), SALES) as box:
+        for status in ("Expired", "Lost", "Cancelled"):
+            erp._quotations[status] = dict(id=status, status=status, docstatus=1, validTill="2099-12-31",
+                                           createdBy="sales", companyId=box.session["companyId"],
+                                           lines=[{"warehouse": "一号仓"}])
+        rows = erp.search_documents(operator="sales", role="sales_clerk", docType="quotation",
+                                    includeCancelled=True)["items"]
+        states = {r["docId"]: r for r in rows}
+        for status in ("Expired", "Lost", "Cancelled"):
+            assert states[status]["isEffective"] is False and states[status]["warning"]
+            assert states[status]["erpStatus"] == status
+            with pytest.raises(ErpAdapterError) as err:
+                erp.confirm_quotation(operator="manager", role="sales_manager", quotation_id=status)
+            assert err.value.code in ("QUOTATION_EXPIRED", "QUOTATION_CANCELLED")
+            assert erp._quotations[status]["status"] == status
+
+
+@pytest.mark.parametrize("older,newer", [(2, 10), ("2026-12-26 09:00:00", "2026-12-26 11:00:00.123456")])
+def test_readback_syncs_new_revision_clears_invalid_flags_and_rejects_late_response(client, monkeypatch, older, newer):
+    store = client.app.state.store
+    erp = client.app.state.erp
+    created = data(client.post("/api/v1/chat/quotation", headers=SALES,
+                               json={"customerId": "CUST-A", "message": "10件 M8x30内六角螺栓"}))
+    qid = created["erpQuotationId"]
+    rec = store.get_quotation_record(qid)
+    rec["payload"].update(version=older, revision=older, isExpired=True, isCancelled=True, validTill="2000-01-01",
+                          erpStatus="Expired", warning="已过期", isEffective=False)
+    store.save_quotation_record(rec)
+    fresh = dict(id=qid, status="submitted", docstatus=1, erpStatus="Open", version=newer, validTill="2099-12-31")
+    monkeypatch.setattr(erp, "get_quotation", MagicMock(return_value=fresh))
+    result = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+    assert result["status"] == result["stage"] == result["quotation"]["status"] == "submitted"
+    assert result["isEffective"] and not result["quotation"]["isExpired"]
+    assert not result["quotation"]["isCancelled"]
+    assert not result.get("warning") and not result["quotation"].get("warning")
+    saved = store.get_quotation_record(qid)
+    assert saved["payload"]["validTill"] == "2099-12-31"
+    late = dict(fresh, version=older, validTill="2000-01-01", status="draft", docstatus=0)
+    monkeypatch.setattr(erp, "get_quotation", MagicMock(return_value=late))
+    result = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+    assert result["erpSyncStatus"] == "unreachable" and not result["isEffective"]
+    assert store.get_quotation_record(qid) == saved
+    assert store.get_approval_package(qid)["stage"] == "submitted"
+
+    def edit_during_fetch(**kw):
+        rec = store.get_quotation_record(qid)
+        rec["payload"]["validTill"] = "2099-11-30"
+        store.save_quotation_record(rec)
+        return fresh
+
+    monkeypatch.setattr(erp, "get_quotation", edit_during_fetch)
+    result = data(client.get(f"/api/v1/quotations/{qid}", headers=SALES))
+    assert result["quotation"]["validTill"] == "2099-11-30"
+    assert store.get_quotation_record(qid)["payload"]["validTill"] == "2099-11-30"

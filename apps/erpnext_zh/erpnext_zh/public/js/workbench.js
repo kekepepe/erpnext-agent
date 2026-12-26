@@ -162,10 +162,17 @@
     try {
       const data = await context(true); shell(data);
       const statusLabels = isEn() ? ["Draft", "Submitted", "Cancelled"] : ["草稿", "已提交", "已撤销"];
+      const dashAccess = data.dashboard_access;
+      const showDashboard = Boolean(dashAccess && dashAccess.enabled && dashAccess.scope && dashAccess.scope !== "none");
       host.innerHTML = `<section class="hw-intro"><div><h2>${escape(T("业务工作台", "Business Workbench"))}</h2><p>${escape(T("从左侧选择业务，或直接打开下方单据与报表。", "Choose a workflow from the sidebar, or open a document or report below."))}</p></div><span>${escape(T("当前账号：", "Current User: "))}${escape(data.user)}</span></section>
+        ${showDashboard ? '<section class="hw-dashboard-host"></section>' : ""}
         <div class="hw-note">${escape(T("发票单据用于采购、销售记账，不代表已开具税务发票。退款请核对收付方向；退货从原单办理。", "Invoices record purchase or sales accounting and do not issue legal tax invoices. Verify payment direction for refunds and process returns from the source document."))}</div>
         <section class="hw-actions"></section><section class="hw-grid"></section>
         <section class="hw-recent"><h3>${escape(T("近期修改的单据", "Recently Modified Documents"))}</h3><p>${escape(T("仅显示当前账号有权查看的记录，按修改时间排序。", "Shows only records you are permitted to view, ordered by modification time."))}</p><div class="hw-table-wrap"><table><thead><tr><th>${escape(T("单据类型", "Document Type"))}</th><th>${escape(T("单据编号", "Document ID"))}</th><th>${escape(T("单据状态", "Status"))}</th><th>${escape(T("最后修改", "Last Modified"))}</th></tr></thead><tbody></tbody></table></div></section>`;
+      if (showDashboard && window.hardware_dashboard && typeof window.hardware_dashboard.mount === "function") {
+        const dashHost = host.querySelector(".hw-dashboard-host");
+        if (dashHost) window.hardware_dashboard.mount(dashHost, data);
+      }
       const tools = document.createElement("button");
       tools.className = "btn btn-default";
       tools.textContent = T("资料工具", "Data Tools");

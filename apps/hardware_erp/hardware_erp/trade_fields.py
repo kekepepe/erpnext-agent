@@ -15,6 +15,13 @@ PRODUCT_DETAILS = (
 PRODUCT_REQUIREMENT = "custom_trade_requirement_en"
 LINE_REQUIREMENT = "custom_trade_line_requirement_en"
 PRICE_INPUT = "custom_trade_price_input"
+RETURN_REASON_FIELD = "custom_return_reason"
+RETURN_REASON_DOCTYPES = (
+    *TRADE_DOCUMENTS,
+    "Stock Entry",
+    "Stock Reconciliation",
+    "Payment Entry",
+)
 
 
 def install():
@@ -50,14 +57,19 @@ def install():
         field("custom_trade_tax_percent", "税费率（折算 %）", "custom_trade_gross_amount", "Percent", read_only=1,
               description="保存后按 ERPNext 逐行税费计算。比例为计入单据总额的税费除以折后不含税金额。"),
     ])
-    create_custom_fields({
+    custom_fields = {
         "Item": item_fields,
         **{doctype + " Item": [dict(entry) for entry in line_fields] for doctype in TRADE_DOCUMENTS},
         **{doctype: [
             field("custom_trade_summary", "摘要", "terms", "Small Text"),
             field("custom_trade_line_review", "商品核对与金额明细", "items", "HTML"),
         ] for doctype in TRADE_DOCUMENTS},
-    })
+    }
+    for doctype in RETURN_REASON_DOCTYPES:
+        custom_fields.setdefault(doctype, []).append(
+            field(RETURN_REASON_FIELD, "退回原因", "company", "Small Text", read_only=1, no_copy=1)
+        )
+    create_custom_fields(custom_fields)
 
 
 def configure_forms():

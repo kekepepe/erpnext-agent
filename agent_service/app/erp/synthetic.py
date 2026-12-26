@@ -13,6 +13,7 @@ from typing import Any
 
 from ..agent.registry import DOC_ROLES, FULFILLMENT, PURCHASE, SALES
 from ..auth import actor_roles, get_current_actor_context
+from .erpnext import _annotate_quotation_status, _parse_bool
 from .port import ErpAdapter, ErpAdapterError, enforce_current_policy
 
 ROLE_ALIASES = {
@@ -92,6 +93,14 @@ def _fmt_qty(val: Decimal) -> str:
 def _canonical_digest(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def _check_quotation_usable(doc: dict[str, Any]) -> None:
+    state = _annotate_quotation_status(dict(doc))
+    if state["isCancelled"]:
+        raise ErpAdapterError(409, "QUOTATION_CANCELLED", "该报价单已撤销，不可提交或确认。")
+    if state["isExpired"] or state["erpStatus"] == "Lost":
+        raise ErpAdapterError(409, "QUOTATION_EXPIRED", "该报价单已过期或失效，请重新核价。")
 
 
 def _require_draft_scope(doc):
@@ -361,7 +370,12 @@ class SyntheticErpAdapter(ErpAdapter):
                           if qty is not None and price is not None else None)
                 values = dict(actualQty=qty, reservedQty=held, inTransitQty=transit,
                               taxInclusiveRate=price, amount=amount, reservedStockQty=held,
-                              unsettledOutQty=0 if qty is not None else None, unsettledInQty=transit,
+                              unsettledOutQty=0 if qty is not None else None,
+                              pendingSoQty=0 if qty is not None else None,
+                              unsettledInQty=0 if qty is not None else None,
+                              pendingPoQty=transit,
+                              coveredDraftOutQty=0 if qty is not None else None,
+                              uncoveredDraftOutQty=0 if qty is not None else None,
                               freeAvailableQty=max(0, available) if available is not None else None,
                               actualAvailableQty=available, projectedAvailableQty=projected)
                 rows.append({"sku": sku, "productId": sku, "productName": p["label"], "warehouse": wh,
@@ -476,9 +490,17 @@ class SyntheticErpAdapter(ErpAdapter):
                         or payload.get("partnerId") and payload["partnerId"] != party
                         or payload.get("status") and payload["status"] != doc.get("status")):
                     continue
-                rows.append({"docId": doc["id"], "docstatus": state, "partnerId": party,
-                             "transactionDate": day, "isReturn": is_return,
-                             **{k: doc.get(k) for k in ("companyId", "currency", "grandTotal", "status")}})
+                row = {"docId": doc["id"], "docstatus": state, "partnerId": party,
+                       "transactionDate": day, "isReturn": is_return,
+                       **{k: doc.get(k) for k in ("companyId", "currency", "grandTotal", "status")}}
+                if dt == "Quotation":
+                    row["validTill"] = doc.get("validTill") or ""
+                    row["erpStatus"] = doc.get("erpStatus") or ""
+                    for flag_k in ("isCancelled", "isExpired", "isEffective"):
+                        if flag_k in doc:
+                            row[flag_k] = doc[flag_k]
+                    _annotate_quotation_status(row)
+                rows.append(row)
         basis = "native" if report else "master" if dt in masters else basis
         coverage = f"演练 {report or dt} · docstatus={basis} · 授权范围 {min(len(rows), limit)} 行"
         if report:
@@ -492,6 +514,7 @@ class SyntheticErpAdapter(ErpAdapter):
         allowed = PURCHASE if kind == "purchase_order" else SALES
         visible = self._visible_warehouses("search_documents", operator, role, filters, allowed)
         source = self._quotations if kind == "quotation" else self._orders
+        include_cancelled = _parse_bool(filters.get("includeCancelled")) or str(filters.get("status") or "").strip().lower() == "cancelled"
         docs = []
         for doc in source.values():
             if doc.get("orderType", "quotation") != kind or doc.get("companyId") != self.default_company_id:
@@ -501,11 +524,56 @@ class SyntheticErpAdapter(ErpAdapter):
                 continue
             partner = doc.get("partnerId") or doc.get("customerId")
             day = doc.get("transactionDate", "")
-            if (filters.get("partnerId") not in (None, "", partner) or filters.get("status") not in (None, "", doc["status"])
+            if kind == "quotation":
+                doc = _annotate_quotation_status(dict(doc))
+            raw_status = str(doc.get("status") or "").strip()
+            lower_raw = raw_status.lower()
+            raw_erp = str(doc.get("erpStatus") or "").strip()
+            if doc.get("docstatus") is not None:
+                ds = int(doc["docstatus"])
+            elif lower_raw == "cancelled" or raw_erp == "Cancelled" or _parse_bool(doc.get("isCancelled")):
+                ds = 2
+            elif lower_raw in ("submitted", "open", "ordered"):
+                ds = 1
+            else:
+                ds = 0
+            is_cancelled = ds == 2 or lower_raw == "cancelled" or raw_erp == "Cancelled" or _parse_bool(doc.get("isCancelled"))
+            eff_ds = 2 if is_cancelled else ds
+            norm_status = "cancelled" if eff_ds == 2 else ("submitted" if eff_ds == 1 else "draft")
+            if not include_cancelled and is_cancelled:
+                continue
+            req_status = filters.get("status")
+            if req_status not in (None, ""):
+                req_str = str(req_status).strip()
+                req_lower = req_str.lower()
+                if req_lower in ("draft", "submitted", "cancelled"):
+                    if norm_status != req_lower:
+                        continue
+                else:
+                    if is_cancelled or (raw_status != req_str and raw_erp != req_str):
+                        continue
+            if (filters.get("partnerId") not in (None, "", partner)
                     or filters.get("dateFrom", "") > day or (filters.get("dateTo") or day) < day):
                 continue
-            docs.append({"docId": doc["id"], "docType": kind, "partnerId": partner,
-                         **{k: doc.get(k) for k in ("status", "transactionDate", "currency", "grandTotal", "companyId")}})
+            entry = {
+                "docId": doc["id"],
+                "docType": kind,
+                "partnerId": partner,
+                "docstatus": eff_ds,
+                "status": norm_status,
+                "erpStatus": raw_erp,
+                **{k: doc.get(k) for k in ("transactionDate", "currency", "grandTotal", "companyId")},
+            }
+            if kind == "quotation":
+                entry["validTill"] = doc.get("validTill") or ""
+                if "isCancelled" in doc:
+                    entry["isCancelled"] = doc["isCancelled"]
+                if "isExpired" in doc:
+                    entry["isExpired"] = doc["isExpired"]
+                if "isEffective" in doc:
+                    entry["isEffective"] = doc["isEffective"]
+                _annotate_quotation_status(entry)
+            docs.append(entry)
         docs.sort(key=lambda d: d["docId"])
         page, size = filters.get("page", 1), min(filters.get("pageSize", 20), 100)
         offset = (page - 1) * size
@@ -903,7 +971,7 @@ class SyntheticErpAdapter(ErpAdapter):
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
         _require_draft_scope(doc)
-        return deepcopy(doc)
+        return _annotate_quotation_status(deepcopy(doc))
 
     def submit_quotation_for_manager(
         self,
@@ -920,6 +988,7 @@ class SyntheticErpAdapter(ErpAdapter):
         doc = self._quotations.get(quotation_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
+        _check_quotation_usable(doc)
         if doc["status"] != "draft":
             raise ErpAdapterError(409, "INVALID_TRANSITION", f"当前状态为 {doc['status']}，仅草稿可提交经理审批。")
 
@@ -967,6 +1036,7 @@ class SyntheticErpAdapter(ErpAdapter):
         doc = self._quotations.get(quotation_id)
         if not doc:
             raise ErpAdapterError(404, "NOT_FOUND", f"未找到报价单：{quotation_id}")
+        _check_quotation_usable(doc)
         if doc["status"] == "confirmed":
             raise ErpAdapterError(409, "ALREADY_CONFIRMED", "该报价单已确认，无法重复提交。")
 
@@ -981,6 +1051,8 @@ class SyntheticErpAdapter(ErpAdapter):
                 raise ErpAdapterError(403, "FORBIDDEN", f"角色 {canonical_role} 无权确认报价单。")
 
         doc["status"] = "confirmed"
+        doc["docstatus"] = 1
+        doc.setdefault("erpStatus", "Open")
         doc["confirmedBy"] = operator
         doc["confirmNote"] = confirm_note
         return dict(doc)

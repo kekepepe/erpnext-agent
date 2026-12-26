@@ -409,6 +409,39 @@ def _read_pages(dt, filters, fields):
         start += len(page)
 
 
+def _parse_bool(val) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes", "on"):
+            return True
+        if s in ("false", "0", "no", "off", ""):
+            return False
+    return False
+
+
+def _site_today() -> date:
+    getter = getattr(getattr(frappe, "utils", None), "getdate", None)
+    if not callable(getter):
+        try:
+            from frappe.utils import getdate as getter
+        except Exception:
+            getter = None
+    if callable(getter):
+        try:
+            today = getter()
+            if isinstance(today, datetime):
+                return today.date()
+            if isinstance(today, date):
+                return today
+        except Exception:
+            pass
+    return date.today()
+
+
 def _known_qty(value):
     if value is None or value == "":
         return None
@@ -607,6 +640,8 @@ def _analytics_query(operator, args):
             partner = _ANALYTICS_PARTIES[dt]
             fields.update({partner: "partnerId", date_field: "transactionDate", "company": "companyId",
                            "status": "status", "docstatus": "docstatus"})
+            if dt == "Quotation":
+                fields["valid_till"] = "validTill"
             if dt == "Payment Entry":
                 fields.update(paid_amount="paidAmount", paid_from_account_currency="currency")
                 if warehouses is not None:
@@ -645,7 +680,21 @@ def _analytics_query(operator, args):
                         continue
             if dt == "Bin" and header.get("warehouse") not in warehouses:
                 continue
-            rows.append(_analytics_project(header, fields))
+            projected = _analytics_project(header, fields)
+            if dt == "Quotation":
+                ds = int(header.get("docstatus") or 0)
+                erp_st = str(header.get("status") or "")
+                vt = str(header.get("valid_till") or "")
+                meta = _quotation_status_meta(ds, erp_st, vt)
+                projected["validTill"] = vt
+                projected.update(meta)
+                if meta["isCancelled"]:
+                    projected["warning"] = "该报价单已撤销，不可作为有效报价引用"
+                elif meta["isExpired"]:
+                    projected["warning"] = "该报价单已过期，请重新核价"
+                elif erp_st == "Lost":
+                    projected["warning"] = "该报价单已失单失效，不可作为有效报价引用"
+            rows.append(projected)
         if dt in ("Item", "Bin"):
             _add_inventory_fields(rows, warehouses, companies)
     complete = len(rows if report else headers) <= limit
@@ -669,7 +718,13 @@ def _analytics_query(operator, args):
 
 _CONTROL_FIELDS = {
     "reserved_stock_qty": "reservedStockQty", "unsettled_out_qty": "unsettledOutQty",
-    "unsettled_in_qty": "unsettledInQty", "free_available_qty": "freeAvailableQty", "amount": "amount",
+    "pending_so_qty": "pendingSoQty", "unsettled_in_qty": "unsettledInQty",
+    "pending_po_qty": "pendingPoQty", "free_available_qty": "freeAvailableQty",
+    "projected_available_qty": "projectedAvailableQty", "amount": "amount",
+}
+_OUT_BREAKDOWN_FIELDS = {
+    "covered_draft_out_qty": "coveredDraftOutQty",
+    "uncovered_draft_out_qty": "uncoveredDraftOutQty",
 }
 
 
@@ -683,7 +738,11 @@ def _add_inventory_fields(rows, warehouses=None, companies=None):
     codes = {r.get("sku") or r.get("id") for r in rows}
     codes.discard(None)
     for r in rows:
-        r.update(dict.fromkeys(("impaCode", "shortName", "taxInclusiveRate", *_CONTROL_FIELDS.values())))
+        existing_projected = r.get("projectedAvailableQty")
+        r.update(dict.fromkeys(("impaCode", "shortName", "taxInclusiveRate",
+                                *_CONTROL_FIELDS.values(), *_OUT_BREAKDOWN_FIELDS.values())))
+        if existing_projected is not None:
+            r["projectedAvailableQty"] = existing_projected
     if not codes or not frappe.has_permission("Item", "read"):
         return
     fields = ["name", "custom_impa_code", "custom_trade_short_name", "custom_tax_inclusive_rate",
@@ -722,6 +781,10 @@ def _add_inventory_fields(rows, warehouses=None, companies=None):
             values = [c[source] for c in controls if source != "amount" or c["qty"] or c[source] is not None]
             if values and None not in values:
                 r[target] = format_quantity(sum(values))
+        for source, target in _OUT_BREAKDOWN_FIELDS.items():
+            values = [(c.get("unsettled_out_breakdown") or {}).get(source) for c in controls]
+            if values and None not in values:
+                r[target] = format_quantity(sum(values))
 
 
 def _add_order_reservations(rows, base):
@@ -732,7 +795,7 @@ def _add_order_reservations(rows, base):
         return
     dt = "Stock Reservation Entry"
     filters = {"voucher_type": "Sales Order", "voucher_no": ["in", sorted({r["salesOrderId"] for r in rows})],
-               "docstatus": 1, "status": ["in", ["Reserved", "Partially Delivered"]]}
+               "docstatus": 1, "status": ["in", ["Reserved", "Partially Reserved", "Partially Delivered"]]}
     locked = {}
     try:
         readable = frappe.has_permission(dt, "read")
@@ -814,13 +877,12 @@ def _read_business(action, operator, args):
         _add_inventory_fields(rows, set(visible), companies)
         for row in rows:
             if row.get("freeAvailableQty") is not None:
-                basis = "实际现存、硬锁仓与扣除硬锁仓及未覆盖出库草稿后的自由可发库存"
+                basis = "实际现存、硬锁仓与扣除硬锁仓及未覆盖出库草稿后的自由可发库存，预计可用沿用台账全量口径"
                 row.update(actualAvailableQty=row["freeAvailableQty"], basis=basis)
-                if row["inTransitQty"] is not None:
-                    row["projectedAvailableQty"] = format_quantity(Decimal(row["freeAvailableQty"]) +
-                                                                   Decimal(row["inTransitQty"]))
         return {**base, "rows": rows, "basis": basis, "coverage": f"授权仓库 {len(visible)} 个，库存 {len(rows)} 行"}
 
+    include_cancelled = False
+    raw_status = ""
     if action == "documents":
         try:
             page = int(args.get("page", 1))
@@ -829,8 +891,23 @@ def _read_business(action, operator, args):
                 raise ValueError
         except (ValueError, TypeError):
             raise ApiError(422, "INVALID_PAGE", "分页参数无效。") from None
-        if args.get("status"):
-            filters["status"] = args["status"]
+        include_cancelled = _parse_bool(args.get("includeCancelled"))
+        raw_status = str(args.get("status") or "").strip()
+        if raw_status:
+            lowered = raw_status.lower()
+            if lowered == "cancelled":
+                filters["docstatus"] = 2
+                include_cancelled = True
+            elif lowered == "draft":
+                filters["docstatus"] = 0
+            elif lowered == "submitted":
+                filters["docstatus"] = 1
+            else:
+                filters["status"] = raw_status
+                if raw_status == "Cancelled":
+                    include_cancelled = True
+        if not include_cancelled and "docstatus" not in filters:
+            filters["docstatus"] = ["!=", 2]
     else:
         filters["docstatus"] = 1
     if action == "backorders" and args.get("salesOrderId"):
@@ -854,14 +931,28 @@ def _read_business(action, operator, args):
     fields = ["name", "company", partner, date_key, "status", "docstatus"]
     if action == "documents":
         fields += ["currency", "grand_total"]
+        if kind == "quotation":
+            fields.append("valid_till")
     for header in _read_pages(dt, filters, fields):
         if companies is not None and header.get("company") not in companies:
             continue
         name = header["name"]
         if party and header.get(partner) != party:
             continue
-        if action != "documents" and header.get("docstatus") != 1:
+        header_docstatus = int(header.get("docstatus") or 0)
+        if action != "documents" and header_docstatus != 1:
             continue
+        if action == "documents":
+            if not include_cancelled and header_docstatus == 2:
+                continue
+            if raw_status:
+                lowered = raw_status.lower()
+                if lowered == "cancelled" and header_docstatus != 2:
+                    continue
+                if lowered == "draft" and header_docstatus != 0:
+                    continue
+                if lowered == "submitted" and header_docstatus != 1:
+                    continue
         lines = []
         if action != "documents" or warehouses is not None:
             doc = frappe.get_doc(dt, name)
@@ -872,10 +963,23 @@ def _read_business(action, operator, args):
             # A total containing even one unauthorized warehouse must not be revealed.
             if warehouses is not None and (not lines or any(i.get("warehouse") not in warehouses for i in lines)):
                 continue
-            rows.append({"docId": name, "docType": kind, "partnerId": header.get(partner),
-                         "companyId": header.get("company"), "status": header.get("status"),
-                         "transactionDate": str(header[date_key]), "currency": header.get("currency"),
-                         "grandTotal": str(header["grand_total"]) if header.get("grand_total") is not None else None})
+            erp_status = str(header.get("status") or "")
+            item_row = {
+                "docId": name,
+                "docType": kind,
+                "partnerId": header.get(partner),
+                "companyId": header.get("company"),
+                "docstatus": header_docstatus,
+                "status": _docstatus_label(header_docstatus),
+                "erpStatus": erp_status,
+                "transactionDate": str(header[date_key]),
+                "currency": header.get("currency"),
+                "grandTotal": str(header["grand_total"]) if header.get("grand_total") is not None else None,
+            }
+            if kind == "quotation":
+                vt = str(header["valid_till"]) if header.get("valid_till") else ""
+                item_row.update(validTill=vt, **_quotation_status_meta(header_docstatus, erp_status, vt))
+            rows.append(item_row)
             continue
         if action == "backorders" and header.get("status") in ("Closed", "Completed", "Cancelled"):
             continue
@@ -1490,6 +1594,34 @@ def validate_quotation_payload(body) -> None:
         raise ApiError(422, "VALIDATION_ERROR", "请修正报价单内容。", issues)
 
 
+def _docstatus_label(docstatus) -> str:
+    idx = int(docstatus or 0)
+    return ("draft", "submitted", "cancelled")[idx] if idx in (0, 1, 2) else "draft"
+
+
+def _quotation_status_meta(docstatus, erp_status, valid_till) -> dict:
+    ds = int(docstatus or 0)
+    erp_st = str(erp_status or "").strip()
+    vt = str(valid_till or "").strip()
+    is_cancelled = ds == 2 or erp_st == "Cancelled"
+    is_expired = erp_st == "Expired"
+    if not is_expired and vt:
+        try:
+            is_expired = date.fromisoformat(vt[:10]) < _site_today()
+        except ValueError:
+            pass
+    is_effective = bool(
+        ds == 1 and not is_cancelled and not is_expired and erp_st not in ("Lost", "Expired", "Cancelled")
+    )
+    return {
+        "status": _docstatus_label(ds),
+        "erpStatus": erp_st,
+        "isCancelled": is_cancelled,
+        "isExpired": is_expired,
+        "isEffective": is_effective,
+    }
+
+
 def serialize_quotation(doc) -> dict:
     lines = []
     for i, row in enumerate(doc.get("items") or [], 1):
@@ -1506,18 +1638,21 @@ def serialize_quotation(doc) -> dict:
             "amount": format_quantity(row.get("amount") or (Decimal(str(row.qty or 0)) * Decimal(str(row.rate or 0)))),
             "remark": row.get("description") or "",
         })
+    ds = int(doc.get("docstatus") or 0)
+    valid_till = str(doc.valid_till) if doc.get("valid_till") else ""
+    status_meta = _quotation_status_meta(ds, doc.get("status"), valid_till)
     return {
         "id": doc.name,
         "companyId": doc.company,
         "customerId": doc.party_name, "version": str(doc.modified), "revision": str(doc.modified),
-        "docstatus": int(doc.docstatus),
+        "docstatus": ds,
         "customerName": doc.get("customer_name") or doc.party_name,
         "priceList": doc.get("selling_price_list") or "",
         "transactionDate": str(doc.transaction_date),
-        "validTill": str(doc.valid_till) if doc.get("valid_till") else "",
+        "validTill": valid_till,
         "currency": doc.get("currency") or "CNY",
         "grandTotal": format_quantity(doc.get("grand_total") or doc.get("net_total") or 0),
-        "status": "draft" if int(doc.get("docstatus") or 0) == 0 else "submitted",
+        **status_meta,
         "lines": lines,
     }
 

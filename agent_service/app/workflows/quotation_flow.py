@@ -10,6 +10,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from ..auth import get_current_actor_context
+from ..erp.erpnext import validate_quotation_readback
 from ..erp.port import ErpAdapter, ErpAdapterError
 from ..ingestion.inquiry_parser import parse_inquiry_file
 from ..llm.gateway import BYOKGateway, LLMGatewayError, parse_json_object_from_text
@@ -137,6 +139,9 @@ def _render_all_templates(erp_doc: dict[str, Any], export_dir: Path) -> tuple[Pa
     return xlsx_path, pdf_path
 
 
+UNREACHABLE_QUOTATION_WARNING = "暂时无法连线核实 ERP 最新报价状态，禁止作为有效报价引用"
+
+
 def _compose_quotation_response(
     *,
     saved: dict[str, Any],
@@ -151,6 +156,38 @@ def _compose_quotation_response(
     qid = saved["erpQuotationId"]
     mode = int(pkg.get("approvalMode", 1))
     warnings: list[str] = []
+    erp_sync_status = str(erp_doc.get("erpSyncStatus") or "synced")
+    is_unreachable = erp_sync_status == "unreachable"
+    is_cancelled = (
+        int(erp_doc.get("docstatus") or 0) == 2
+        or str(erp_doc.get("status") or "").lower() == "cancelled"
+        or bool(erp_doc.get("isCancelled"))
+        or str(erp_doc.get("erpStatus") or "") == "Cancelled"
+    )
+    if is_unreachable:
+        erp_doc["erpSyncStatus"] = "unreachable"
+        erp_doc["isEffective"] = False
+        warning_text = erp_doc.get("warning") or UNREACHABLE_QUOTATION_WARNING
+        erp_doc["warning"] = warning_text
+        warnings.append(warning_text)
+    elif is_cancelled:
+        erp_doc["docstatus"] = 2
+        erp_doc["status"] = "cancelled"
+        erp_doc["isCancelled"] = True
+        erp_doc["isEffective"] = False
+        warning_text = erp_doc.get("warning") or "该报价单已撤销，不可作为有效报价引用"
+        erp_doc["warning"] = warning_text
+        warnings.append(warning_text)
+    elif erp_doc.get("isExpired"):
+        erp_doc["isEffective"] = False
+        warning_text = erp_doc.get("warning") or "该报价单已过期，请重新核价"
+        erp_doc["warning"] = warning_text
+        warnings.append(warning_text)
+    elif str(erp_doc.get("erpStatus") or "") == "Lost":
+        erp_doc["isEffective"] = False
+        warning_text = erp_doc.get("warning") or "该报价单已失单失效，不可作为有效报价引用"
+        erp_doc["warning"] = warning_text
+        warnings.append(warning_text)
     for idx, ln in enumerate(erp_doc.get("lines") or [], 1):
         if ln.get("belowMinimumSale"):
             warnings.append(f"第{ln.get('lineNo') or idx}行 {ln.get('productId', '')} 低于最低售价参考 ¥{ln.get('minimumSaleRate')}")
@@ -161,18 +198,29 @@ def _compose_quotation_response(
                 f"第{ln.get('lineNo') or idx}行 {ln.get('productId', '')} 需求 {ln.get('stockQtyRequired', ln.get('quantity'))}{ln.get('stockUom', ln.get('uom', ''))}，超过当前现货 {ln.get('stockQty')}"
             )
 
-    return {
+    effective_stage = "cancelled" if is_cancelled else pkg.get("stage", erp_doc.get("status", "draft"))
+    is_effective = bool(
+        not is_unreachable
+        and not is_cancelled
+        and not erp_doc.get("isExpired")
+        and str(erp_doc.get("erpStatus") or "") != "Lost"
+        and erp_doc.get("isEffective", False)
+    )
+    resp = {
         **draft_results(erp_doc, pkg),
         "recordId": saved["id"],
         "erpQuotationId": qid,
         "erpMode": erp_mode,
+        "erpSyncStatus": erp_sync_status,
+        "isEffective": is_effective,
         "parseMode": saved["parseMode"],
         "llmMeta": llm_meta or {},
         "fallbackNotice": fallback_notice,
         "approvalMode": mode,
         "approvalModeLabel": MODE_LABELS.get(mode, MODE_LABELS[1]),
         "requireManagerApproval": bool(pkg.get("requireManagerApproval", True)),
-        "stage": pkg.get("stage", erp_doc.get("status", "draft")),
+        "stage": effective_stage,
+        "status": "cancelled" if is_cancelled else saved.get("status", erp_doc.get("status", "draft")),
         "humanDiff": pkg.get("humanDiff") or [],
         "advisory": pkg.get("advisory") or {},
         "decisionOptions": pkg.get("decisionOptions") or [],
@@ -189,6 +237,9 @@ def _compose_quotation_response(
         "exportUrl": f"/api/v1/quotations/{qid}/export.xlsx",
         "exportPdfUrl": f"/api/v1/quotations/{qid}/export.pdf",
     }
+    if erp_doc.get("warning"):
+        resp["warning"] = erp_doc["warning"]
+    return resp
 
 
 def _persist_aliases_from_lines(
@@ -932,12 +983,61 @@ def get_quotation_detail_flow(
     quotation_id: str,
     erp: ErpAdapter,
     store: AgentStore,
+    operator: str | None = None,
+    role: str | None = None,
 ) -> dict[str, Any]:
     existing = store.get_quotation_record(quotation_id)
     if existing is None:
         raise ErpAdapterError(404, "NOT_FOUND", f"找不到报价记录：{quotation_id}")
     erp_id = existing["erpQuotationId"]
     pkg = store.get_approval_package(erp_id)
+
+    # Sync live ERP status on readback (especially cancelled / expired quotations).
+    actor = get_current_actor_context() or {}
+    eff_operator = operator or actor.get("operator") or existing.get("createdBy") or "sales"
+    eff_role = role or actor.get("role") or "R1销售经办"
+    live_doc = None
+    try:
+        live_doc = validate_quotation_readback(
+            erp.get_quotation(operator=eff_operator, role=eff_role, quotation_id=erp_id), erp_id
+        )
+    except ErpAdapterError as exc:
+        if exc.status_code in (401, 403) or exc.code in (
+            "UNAUTHORIZED",
+            "FORBIDDEN",
+            "SESSION_REQUIRED",
+            "CSRF_REQUIRED",
+            "PERMISSION_DENIED",
+        ):
+            raise
+    except (ConnectionError, TimeoutError):
+        pass
+
+    updated = None
+    if live_doc is not None:
+        fields = {key: live_doc[key] for key in (
+            "docstatus", "status", "erpStatus", "validTill", "isCancelled", "isExpired", "isEffective"
+        )}
+        fields["warning"] = live_doc.get("warning") or ""
+        # Do not advance the editable document revision without refreshing its business lines.
+        fields["erpStatusVersion"] = (
+            live_doc.get("revision") or live_doc.get("version") or live_doc.get("modified")
+        )
+        updated = store.sync_quotation_status_fields(
+            existing["id"], fields, sync_status=fields["status"], expected_payload=existing["payload"],
+            expected_status=existing["status"], expected_stage=pkg.get("stage") if pkg else None,
+        )
+    if updated is None:
+        # A malformed, stale or unavailable response cannot certify the current cached revision.
+        existing = copy.deepcopy(store.get_quotation_record(erp_id) or existing)
+        existing["payload"].update(
+            erpSyncStatus="unreachable", isEffective=False, warning=UNREACHABLE_QUOTATION_WARNING
+        )
+    else:
+        existing = updated
+        existing["payload"]["erpSyncStatus"] = "synced"
+    pkg = store.get_approval_package(erp_id)
+
     if pkg is None:
         analysis = build_approval_analysis(existing["payload"], requested_mode=existing["approvalMode"])
         pkg = {

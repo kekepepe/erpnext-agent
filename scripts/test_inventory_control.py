@@ -328,12 +328,18 @@ class InventoryTests(unittest.TestCase):
         drafts = [dict(**LINE, stock_qty=60)]
         metrics = inv.compute_stock_control_metrics(100, [reservation()], drafts, sales_orders=orders)
         self.assertEqual(metrics["reserved_stock_qty"], 60)
+        self.assertEqual(metrics["unsettled_out_qty"], 60)
+        self.assertEqual(metrics["pending_so_qty"], 40)
+        self.assertEqual(metrics["pending_so_total_qty"], 100)
         self.assertEqual(metrics["free_available_qty"], 40)
-        self.assertEqual(metrics["unsettled_out_breakdown"]["unreserved_so_qty"], 40)
+        self.assertEqual(metrics["unsettled_out_breakdown"], dict(
+            draft_out_qty=60, covered_draft_out_qty=60, uncovered_draft_out_qty=0, unreserved_so_qty=40
+        ))
         drafts.append(dict(stock_qty=15))
         metrics = inv.compute_stock_control_metrics(100, [reservation()], drafts, sales_orders=orders)
         self.assertEqual(metrics["unsettled_out_breakdown"]["uncovered_draft_out_qty"], 15)
-        self.assertEqual(metrics["unsettled_out_qty"], 55)
+        self.assertEqual(metrics["unsettled_out_qty"], 75)
+        self.assertEqual(metrics["pending_so_qty"], 40)
         self.assertEqual(metrics["free_available_qty"], 25)
         self.assertEqual(metrics["projected_available_qty"], -15)
 
@@ -342,6 +348,10 @@ class InventoryTests(unittest.TestCase):
         locks = [reservation(70, delivered_qty=10), reservation(50, status="Cancelled"), reservation(5, docstatus=0)]
         m = inv.compute_stock_control_metrics(100, locks, drafts, sales_orders=[dict(**LINE, remaining_qty=90)])
         self.assertEqual(m["reserved_stock_qty"], 60)
+        self.assertEqual(m["unsettled_out_qty"], 75)
+        self.assertEqual(m["unsettled_out_breakdown"]["covered_draft_out_qty"], 60)
+        self.assertEqual(m["unsettled_out_breakdown"]["uncovered_draft_out_qty"], 15)
+        self.assertEqual(m["pending_so_qty"], 15)
         self.assertEqual(m["unsettled_out_breakdown"]["unreserved_so_qty"], 15)
         self.assertEqual(m["free_available_qty"], 25)
         self.assertEqual(inv.compute_stock_control_metrics(100, [reservation(status="Cancelled")])["free_available_qty"], 100)
@@ -350,8 +360,178 @@ class InventoryTests(unittest.TestCase):
         m = inv.compute_stock_control_metrics(0, draft_in=[dict(purchase_order_item="PO1", stock_qty=8)],
                                               purchase_orders=[dict(purchase_order_item="PO1", remaining_qty=20)])
         self.assertEqual(m["unsettled_in_breakdown"], dict(draft_in_qty=8, pending_po_qty=12))
-        self.assertEqual(m["unsettled_in_qty"], 20)
+        self.assertEqual(m["unsettled_in_qty"], 8)
+        self.assertEqual(m["pending_po_qty"], 12)
         self.assertEqual(m["free_available_qty"], 0)
+        self.assertEqual(m["projected_available_qty"], 20)
+
+    def test_v22_req04_lock_and_drilldown_exact_identity(self):
+        self.site._ = lambda text: text
+        self.site.db.get_value.return_value = "示例商品"
+        whs = [Record(name="W", warehouse_name="主仓库")]
+
+        # Case 1: Lock 7 + linked draft DN 7 -> summary unsettled_out_qty == 7 (never 0 vs detail 7!)
+        events = inv._empty()
+        events["reservations"] = [Record(reservation(7), sre_name="SRE-1", remaining_locked_qty=7, status="Reserved")]
+        events["draft_out"] = [Record(**LINE, doctype="Delivery Note", name="DN-1", detail="DNI-1",
+                                      stock_qty=7, party="CUST-1", date="2026-12-25")]
+        events["sales_orders"] = [Record(**LINE, doctype="Sales Order", name="SO-A", detail="LINE",
+                                         remaining_qty=7, party="CUST-1", date="2026-12-24")]
+        summary = inv.compute_stock_control_metrics(10, **events)
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", whs)), \
+                patch.object(inv, "_snapshot", return_value=(summary, events)):
+            details = inv.get_stock_lock_details("A", "W", "C")
+        self.assertEqual(details["summary"]["reserved_stock_qty"], 7)
+        self.assertEqual(details["summary"]["unsettled_out_qty"], 7)
+        self.assertEqual(details["summary"]["unsettled_out_breakdown"]["covered_draft_out_qty"], 7)
+        self.assertEqual(details["summary"]["unsettled_out_breakdown"]["uncovered_draft_out_qty"], 0)
+        self.assertEqual(details["summary"]["pending_so_qty"], 0)
+        self.assertEqual(details["summary"]["free_available_qty"], 3)
+        self.assertEqual(sum(d["remaining_locked_qty"] for d in details["reservations"]), details["summary"]["reserved_stock_qty"])
+        self.assertEqual(len(details["unsettled_out_docs"]), 1)
+        out_doc = details["unsettled_out_docs"][0]
+        self.assertEqual((out_doc["doc_qty"], out_doc["qty"], out_doc["lock_covered_qty"], out_doc["net_uncovered_qty"]),
+                         (7, 7, 7, 0))
+        self.assertEqual(sum(d["doc_qty"] for d in details["unsettled_out_docs"]), details["summary"]["unsettled_out_qty"])
+        self.assertEqual(sum(d["lock_covered_qty"] for d in details["unsettled_out_docs"]),
+                         details["summary"]["unsettled_out_breakdown"]["covered_draft_out_qty"])
+        self.assertEqual(sum(d["net_uncovered_qty"] for d in details["unsettled_out_docs"]),
+                         details["summary"]["unsettled_out_breakdown"]["uncovered_draft_out_qty"])
+        self.assertEqual(details["pending_so_docs"], [])
+
+        # Case 2: Same SO line locked 7 + two draft DNs (4 and 6) passed out of order -> deterministic allocation
+        events2 = inv._empty()
+        events2["reservations"] = [Record(reservation(7), sre_name="SRE-1", remaining_locked_qty=7, status="Partially Reserved")]
+        events2["draft_out"] = [
+            Record(**LINE, doctype="Delivery Note", name="DN-2", detail="DNI-2", stock_qty=6, party="CUST-1", date="2026-12-26"),
+            Record(**LINE, doctype="Delivery Note", name="DN-1", detail="DNI-1", stock_qty=4, party="CUST-1", date="2026-12-25"),
+        ]
+        summary2 = inv.compute_stock_control_metrics(15, **events2)
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", whs)), \
+                patch.object(inv, "_snapshot", return_value=(summary2, events2)):
+            details2 = inv.get_stock_lock_details("A", "W", "C")
+        self.assertEqual([d["name"] for d in details2["unsettled_out_docs"]], ["DN-1", "DN-2"])
+        self.assertEqual([(d["doc_qty"], d["lock_covered_qty"], d["net_uncovered_qty"]) for d in details2["unsettled_out_docs"]],
+                         [(4, 4, 0), (6, 3, 3)])
+        self.assertEqual(sum(d["doc_qty"] for d in details2["unsettled_out_docs"]), details2["summary"]["unsettled_out_qty"])
+        self.assertEqual(sum(d["lock_covered_qty"] for d in details2["unsettled_out_docs"]),
+                         details2["summary"]["unsettled_out_breakdown"]["covered_draft_out_qty"])
+        self.assertEqual(sum(d["net_uncovered_qty"] for d in details2["unsettled_out_docs"]),
+                         details2["summary"]["unsettled_out_breakdown"]["uncovered_draft_out_qty"])
+        self.assertEqual(details2["summary"]["free_available_qty"], 5)
+
+    def test_v22_req04_pending_so_and_pending_po_separated_from_unsettled_drafts(self):
+        self.site._ = lambda text: text
+        whs = [Record(name="W", warehouse_name="主仓库")]
+        events = inv._empty()
+        events["sales_orders"] = [Record(**LINE, doctype="Sales Order", name="SO-1", detail="LINE",
+                                         remaining_qty=10, party="CUST-1", date="2026-12-25")]
+        events["purchase_orders"] = [Record(purchase_order_item="POI-1", doctype="Purchase Order", name="PO-1",
+                                            detail="POI-1", remaining_qty=20, party="SUP-1", date="2026-12-25")]
+        summary = inv.compute_stock_control_metrics(50, **events)
+        self.assertEqual(summary["unsettled_out_qty"], 0)
+        self.assertEqual(summary["pending_so_qty"], 10)
+        self.assertEqual(summary["pending_so_total_qty"], 10)
+        self.assertEqual(summary["unsettled_in_qty"], 0)
+        self.assertEqual(summary["pending_po_qty"], 20)
+        self.assertEqual(summary["free_available_qty"], 50)
+        self.assertEqual(summary["projected_available_qty"], 60)
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", whs)), \
+                patch.object(inv, "_snapshot", return_value=(summary, events)):
+            details = inv.get_stock_lock_details("A", "W", "C")
+        self.assertEqual(details["unsettled_out_docs"], [])
+        self.assertEqual(details["unsettled_in_docs"], [])
+        self.assertEqual(len(details["pending_so_docs"]), 1)
+        self.assertEqual((details["pending_so_docs"][0]["category"], details["pending_so_docs"][0]["qty"]),
+                         ("unreserved_so", 10))
+        self.assertEqual(len(details["pending_po_docs"]), 1)
+        self.assertEqual((details["pending_po_docs"][0]["category"], details["pending_po_docs"][0]["qty"]),
+                         ("pending_po", 20))
+
+    def test_v22_audit5_restricted_drilldown_and_non_so_sre_consistency(self):
+        self.site._ = lambda text: text
+        self.site.db.get_value.side_effect = lambda dt, name, field: "私密客户A" if dt == "Sales Order" else "示例商品"
+        whs = [Record(name="W", warehouse_name="主仓库")]
+
+        events = inv._empty()
+        events["reservations"] = [
+            Record(reservation(6), sre_name="SRE-SO", remaining_locked_qty=6, status="Reserved"),
+            Record(voucher_type="Work Order", voucher_no="WO-SECRET", voucher_detail_no="WOI-1",
+                   sre_name="SRE-WO", reserved_qty=4, delivered_qty=0, remaining_locked_qty=4, status="Reserved"),
+        ]
+        events["draft_out"] = [
+            Record(**LINE, doctype="Delivery Note", name="DN-VIS", detail="DNI-1",
+                   stock_qty=4, party="客户可见", date="2026-12-25"),
+            Record(doctype="Delivery Note", name="DN-SECRET", detail="DNI-2",
+                   stock_qty=3, party="私密客户B", date="2026-12-26"),
+        ]
+        events["draft_in"] = [
+            Record(doctype="Purchase Receipt", name="PR-SECRET", detail="PRI-1",
+                   purchase_order_item="POI-1", stock_qty=5, party="私密供应商", date="2026-12-25"),
+        ]
+        events["sales_orders"] = [
+            Record(**LINE, doctype="Sales Order", name="SO-A", detail="LINE",
+                   remaining_qty=9, party="私密客户A", date="2026-12-24"),
+        ]
+        events["purchase_orders"] = [
+            Record(doctype="Purchase Order", name="PO-SECRET", detail="POI-1",
+                   purchase_order_item="POI-1", remaining_qty=12, party="私密供应商", date="2026-12-24"),
+        ]
+        summary = inv.compute_stock_control_metrics(20, **events)
+
+        # 1. Full read permissions: non-SO SRE (Work Order) is shown cleanly, not silently dropped
+        self.site.has_permission.side_effect = None
+        self.site.has_permission.return_value = True
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", whs)), \
+                patch.object(inv, "_snapshot", return_value=(summary, events)):
+            full = inv.get_stock_lock_details("A", "W", "C")
+        self.assertFalse(full["has_restricted_docs"])
+        self.assertEqual(len(full["reservations"]), 2)
+        wo_row = next(r for r in full["reservations"] if r["voucher_type"] == "Work Order")
+        self.assertFalse(wo_row["can_cancel"])
+        self.assertEqual((wo_row["voucher_no"], wo_row["remaining_locked_qty"], wo_row["sales_order"]),
+                         ("WO-SECRET", Decimal("4"), None))
+        self.assertEqual(sum(r["remaining_locked_qty"] for r in full["reservations"]), summary["reserved_stock_qty"])
+
+        # 2. Restricted permissions: deny WO-SECRET, DN-SECRET, PR-SECRET, SO-A, PO-SECRET
+        denied_docs = {
+            ("Work Order", "WO-SECRET"),
+            ("Delivery Note", "DN-SECRET"),
+            ("Purchase Receipt", "PR-SECRET"),
+            ("Sales Order", "SO-A"),
+            ("Purchase Order", "PO-SECRET"),
+        }
+        self.site.has_permission.side_effect = lambda dt, perm="read", doc=None: (dt, doc) not in denied_docs
+        with patch.object(inv, "_scope", return_value=("C", [], "CNY", whs)), \
+                patch.object(inv, "_snapshot", return_value=(summary, events)):
+            restricted = inv.get_stock_lock_details("A", "W", "C")
+
+        self.assertTrue(restricted["has_restricted_docs"])
+        # Exact 100% identity across all 5 drill-down groups despite restricted docs
+        self.assertEqual(sum(r["remaining_locked_qty"] for r in restricted["reservations"]),
+                         summary["reserved_stock_qty"])
+        self.assertEqual(sum(d["doc_qty"] for d in restricted["unsettled_out_docs"]),
+                         summary["unsettled_out_qty"])
+        self.assertEqual(sum(d["lock_covered_qty"] for d in restricted["unsettled_out_docs"]),
+                         summary["unsettled_out_breakdown"]["covered_draft_out_qty"])
+        self.assertEqual(sum(d["net_uncovered_qty"] for d in restricted["unsettled_out_docs"]),
+                         summary["unsettled_out_breakdown"]["uncovered_draft_out_qty"])
+        self.assertEqual(sum(d["qty"] for d in restricted["unsettled_in_docs"]),
+                         summary["unsettled_in_qty"])
+        self.assertEqual(sum(d["qty"] for d in restricted["pending_so_docs"]),
+                         summary["pending_so_qty"])
+        self.assertEqual(sum(d["qty"] for d in restricted["pending_po_docs"]),
+                         summary["pending_po_qty"])
+
+        # Restricted rows are anonymized and leak ZERO secret docnames/parties
+        serialized = str(restricted)
+        for secret in ("WO-SECRET", "DN-SECRET", "PR-SECRET", "SO-A", "PO-SECRET", "私密客户A", "私密客户B", "私密供应商"):
+            self.assertNotIn(secret, serialized)
+        self.assertTrue(any(r["is_restricted"] and r["docname"] == "（权限受限）" and not r["can_cancel"]
+                            for r in restricted["reservations"]))
+        for group_key in ("unsettled_out_docs", "unsettled_in_docs", "pending_so_docs", "pending_po_docs"):
+            self.assertTrue(any(r["is_restricted"] and r["doctype"] == "" and r["party"] == "—"
+                                for r in restricted[group_key]), group_key)
 
     def test_competing_issue_and_delivery(self):
         events = inv._empty()
@@ -446,6 +626,7 @@ class InventoryTests(unittest.TestCase):
                                       "frappe.utils": MagicMock()}):
             spec.loader.exec_module(report)
         labels = [c["label"] for c in report.columns(tiers, "CNY")]
-        self.assertEqual(labels, "仓库 IMPA码 商品名称 简名 英文名称 规格 型号 品牌 数量 单位 含税单价 金额 锁仓数量 已出库未核算 已入库未核算 可用数量 零售价".split()
+        self.assertEqual(labels, "仓库 IMPA码 商品名称 简名 英文名称 规格 型号 品牌 数量 单位 含税单价 金额 锁仓数量 已出库未核算 销售待发货 已入库未核算 采购在途 可用数量 零售价".split()
                          + [f"预设售价{i}" for i in (1, 2, 3, 4, 5, 6, 8)])
+        self.assertEqual(len(report.columns(tiers[:6], "CNY")), 24)
         self.assertIn('"strings_to_formulas": False', path.read_text())

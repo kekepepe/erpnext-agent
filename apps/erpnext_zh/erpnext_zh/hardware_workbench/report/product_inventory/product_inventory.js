@@ -54,13 +54,20 @@ frappe.query_reports["Product Inventory"] = {
     if (column.fieldname === "unsettled_out_qty" && num > 0) {
       return `<span class="hw-inv-rpt-pill is-out">${formatted}</span>`;
     }
+    if (column.fieldname === "pending_so_qty" && num > 0) {
+      return `<span class="hw-inv-rpt-pill is-pending-so">${formatted}</span>`;
+    }
     if (column.fieldname === "unsettled_in_qty" && num > 0) {
       return `<span class="hw-inv-rpt-pill is-in">${formatted}</span>`;
+    }
+    if (column.fieldname === "pending_po_qty" && num > 0) {
+      return `<span class="hw-inv-rpt-pill is-pending-po">${formatted}</span>`;
     }
     if (column.fieldname === "free_available_qty") {
       const locked = typeof flt === "function" ? flt(data?.reserved_stock_qty) : Number(data?.reserved_stock_qty || 0);
       const out = typeof flt === "function" ? flt(data?.unsettled_out_qty) : Number(data?.unsettled_out_qty || 0);
-      if (num <= 0 && (locked > 0 || out > 0)) {
+      const pendingSo = typeof flt === "function" ? flt(data?.pending_so_qty) : Number(data?.pending_so_qty || 0);
+      if (num <= 0 && (locked > 0 || out > 0 || pendingSo > 0)) {
         return `<span class="hw-inv-rpt-pill is-danger">${formatted}</span>`;
       }
       if (num > 0) {

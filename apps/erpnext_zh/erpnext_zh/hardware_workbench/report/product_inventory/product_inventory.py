@@ -22,7 +22,9 @@ def columns(tiers, currency):
         field("tax_inclusive_rate", "含税单价", "Currency"), field("amount", "金额", "Currency"),
         field("reserved_stock_qty", "锁仓数量", "Float"),
         field("unsettled_out_qty", "已出库未核算", "Float"),
+        field("pending_so_qty", "销售待发货", "Float"),
         field("unsettled_in_qty", "已入库未核算", "Float"),
+        field("pending_po_qty", "采购在途", "Float"),
         field("free_available_qty", "可用数量", "Float"),
         *(field(f"tier_{t['number']}", t["label"], "Currency") for t in tiers),
     ]

@@ -953,6 +953,89 @@ class AgentStore:
             )
         return self.get_quotation_record(rec["id"])  # type: ignore[return-value]
 
+    @staticmethod
+    def _quotation_version(value):
+        # Synthetic revisions are integers. ERPNext uses the Frappe modified timestamp.
+        raw = str(value or "").strip()
+        if raw.isdecimal():
+            return ("revision", int(raw))
+        try:
+            stamp = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        if stamp.tzinfo is not None:
+            stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
+        return ("modified", stamp)
+
+    _QUOTATION_SYNC_PAYLOAD_KEYS = frozenset(
+        {"docstatus", "status", "erpStatus", "validTill", "isCancelled", "isExpired", "isEffective", "warning", "erpStatusVersion"}
+    )
+
+    def sync_quotation_status_fields(
+        self,
+        record_id: str,
+        status_fields: dict[str, Any],
+        *,
+        sync_status: str | None = None,
+        expected_payload: dict[str, Any] | None = None,
+        expected_status: str | None = None,
+        expected_stage: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Merge status only. Reject stale replies while holding the same lock as the stage update."""
+        filtered = {k: v for k, v in status_fields.items() if k in self._QUOTATION_SYNC_PAYLOAD_KEYS}
+        if not filtered and sync_status is None:
+            return self.get_quotation_record(record_id)
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT id, erp_quotation_id, status, payload_json FROM agent_quotation_records WHERE id = ? OR erp_quotation_id = ? LIMIT 1",
+                (record_id, record_id),
+            ).fetchone()
+            if row is None:
+                return None
+            payload = json.loads(row["payload_json"])
+            if expected_payload is not None:
+                # Reject a racing status/edit even when updated_at has only second precision.
+                keys = self._QUOTATION_SYNC_PAYLOAD_KEYS | {"revision", "version", "modified"}
+                if expected_status is not None and row["status"] != expected_status:
+                    return None
+                if any(payload.get(k) != expected_payload.get(k) for k in keys):
+                    return None
+                incoming = self._quotation_version(filtered.get("erpStatusVersion"))
+                versions = [self._quotation_version(payload.get(k)) for k in
+                            ("revision", "version", "modified", "erpStatusVersion")]
+                known = [v for v in versions if v is not None]
+                if known:
+                    comparable = [v for v in known if incoming and v[0] == incoming[0]]
+                    if not comparable or max(comparable) > incoming:
+                        return None
+                if expected_stage is not None:
+                    pkg = conn.execute(
+                        "SELECT stage FROM agent_approval_packages WHERE quotation_id = ?", (row["erp_quotation_id"],)
+                    ).fetchone()
+                    if not pkg or pkg["stage"] != expected_stage:
+                        return None
+                    if sync_status and sync_status != expected_stage:
+                        conn.execute(
+                            "UPDATE agent_approval_packages SET stage = ?, updated_at = ? WHERE quotation_id = ?",
+                            (sync_status, now, row["erp_quotation_id"]),
+                        )
+            changed = False
+            for k, v in filtered.items():
+                if payload.get(k) != v:
+                    payload[k] = v
+                    changed = True
+            new_status = sync_status if sync_status is not None else row["status"]
+            if new_status != row["status"]:
+                changed = True
+            if changed:
+                conn.execute(
+                    "UPDATE agent_quotation_records SET status = ?, payload_json = ?, updated_at = ? WHERE id = ?",
+                    (new_status, json.dumps(payload, ensure_ascii=False), now, row["id"]),
+                )
+        return self.get_quotation_record(row["id"])
+
     def get_quotation_record(self, record_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute(

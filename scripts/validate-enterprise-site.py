@@ -11,6 +11,12 @@ from pathlib import Path
 
 from phase0_api import ERPNextAPI, validate_disposable_url
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "apps/hardware_erp") not in sys.path:
+    sys.path.insert(0, str(ROOT / "apps/hardware_erp"))
+
+from hardware_erp.enterprise_roles import APPROVERS, enterprise_transitions
+
 EXPECTED_CUSTOM_ROLES = {"企业主管", "财务与采购负责人", "仓库负责人", "业务员"}
 EXPECTED_1225_CUSTOMERS = {"1225测试客户-远洋船务", "1225测试客户-海港机电", "1225测试客户-电商零售"}
 EXPECTED_1225_SUPPLIERS = {"1225测试供应商-华东五金工具", "1225测试供应商-船用机电耗材"}
@@ -22,6 +28,49 @@ EXPECTED_1225_ITEMS = {
     "1225-IMPA-610522",
     "1225-IMPA-610606",
 }
+
+
+def validate_returned_master(master: dict) -> None:
+    assert master.get("name") == "Returned" and master.get("style") == "Warning", (
+        "Workflow State 的 Returned 主档样式必须为 Warning"
+    )
+
+
+def validate_workflow_doc(wf_doc: dict, company: str) -> None:
+    wf_name = wf_doc.get("name") or "<unnamed>"
+    dt = wf_doc.get("document_type")
+    assert dt in APPROVERS, f"{wf_name} 单据类型不在受管审批流范围: {dt}"
+
+    states_by_name = {}
+    for row in wf_doc.get("states") or []:
+        name = row.get("state")
+        assert name not in states_by_name, f"{wf_name} 存在重复状态: {name}"
+        states_by_name[name] = row
+
+    for st, expected_ds in (("Pending", "0"), ("Returned", "0"), ("Approved", "1"), ("Rejected", "2")):
+        assert st in states_by_name and str(states_by_name[st].get("doc_status")) == expected_ds, (
+            f"{wf_name} 状态 {st} 缺失或 doc_status 不符: {states_by_name.get(st)}"
+        )
+
+    returned_state = states_by_name["Returned"]
+    assert returned_state.get("allow_edit") == "All", (
+        f"{wf_name} 的 Returned 状态 allow_edit 必须为 All，实际: {returned_state.get('allow_edit')!r}"
+    )
+
+    expected_condition = f"doc.company == {company!r}"
+    transitions = wf_doc.get("transitions") or []
+    for spec in enterprise_transitions(dt, company):
+        assert spec["condition"] == expected_condition
+        matched = [
+            t for t in transitions
+            if t.get("state") == spec["state"]
+            and t.get("action") == spec["action"]
+            and t.get("next_state") == spec["next_state"]
+            and t.get("allowed") == spec["allowed"]
+            and t.get("condition") == expected_condition
+            and int(t.get("allow_self_approval") or 0) == int(spec["allow_self_approval"])
+        ]
+        assert matched, f"{wf_name} 缺少符合公司与岗位约束的审批流转: {spec}"
 
 
 def main() -> int:
@@ -81,8 +130,13 @@ def main() -> int:
         "frappe.client.get_list",
         {"doctype": "Workflow", "filters": {"is_active": 1}, "fields": ["name", "document_type"], "limit_page_length": 50},
     )
-    assert len(workflows) == 9, f"活跃审批流应为 9 条，实际: {len(workflows)}"
+    assert len(workflows) == len(APPROVERS), f"活跃审批流应为 {len(APPROVERS)} 条，实际: {len(workflows)}"
+    assert {w["document_type"] for w in workflows} == set(APPROVERS), f"活跃审批流覆盖单据类型不符: {workflows}"
     assert all(not w["name"].startswith(("P0 ", "R1 ")) for w in workflows), f"仍含旧 P0/R1 审批流: {workflows}"
+    validate_returned_master(admin_api.call("frappe.client.get", {"doctype": "Workflow State", "name": "Returned"}))
+    for wf_meta in workflows:
+        wf_doc = admin_api.call("frappe.client.get", {"doctype": "Workflow", "name": wf_meta["name"]})
+        validate_workflow_doc(wf_doc, company)
 
     # 2. Verify 12.25 inventory ledger, stock lock, unbilled out/in, and available math
     grid = admin_api.call(
@@ -106,13 +160,24 @@ def main() -> int:
 
     r_out = by_key[("1225-IMPA-610312", "主仓库")]
     assert float(r_out["unsettled_out_qty"]) == 8.0
+    assert float(r_out["pending_so_qty"]) == 0.0
     assert float(r_out["free_available_qty"]) == 27.0
 
     r_in_main = by_key[("1225-IMPA-610418", "主仓库")]
-    assert float(r_in_main["unsettled_in_qty"]) == 30.0  # 20 draft PR + 10 remaining PO deduped!
+    assert float(r_in_main["unsettled_in_qty"]) == 20.0  # draft PR only
+    assert float(r_in_main["pending_po_qty"]) == 10.0  # remaining PO in transit
 
     r_in_ecom = by_key[("1225-IMPA-610522", "电商仓库")]
-    assert float(r_in_ecom["unsettled_in_qty"]) == 25.0
+    assert float(r_in_ecom["unsettled_in_qty"]) == 0.0
+    assert float(r_in_ecom["pending_po_qty"]) == 25.0
+
+    # Verify drill-down sum consistency for V22-REQ-04
+    details_in = admin_api.call(
+        "hardware_erp.inventory_control.get_stock_lock_details",
+        {"item_code": "1225-IMPA-610418", "warehouse": r_in_main["warehouse"], "company": company},
+    )
+    assert sum(float(d["qty"]) for d in details_in.get("unsettled_in_docs", [])) == float(details_in["summary"]["unsettled_in_qty"])
+    assert sum(float(d["qty"]) for d in details_in.get("pending_po_docs", [])) == float(details_in["summary"]["pending_po_qty"])
 
     # Verify pending approval orders exist
     pending_pos = admin_api.call(

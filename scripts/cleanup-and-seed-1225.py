@@ -232,6 +232,7 @@ def build_clean_enterprise_workflow_spec(doctype: str, company: str, enterprise_
         "workflow_state_field": "workflow_state",
         "states": [
             {"state": "Pending", "doc_status": "0", "allow_edit": "All"},
+            {"state": "Returned", "doc_status": "0", "allow_edit": "All"},
             {"state": "Approved", "doc_status": "1", "allow_edit": primary_approver},
             {"state": "Rejected", "doc_status": "2", "allow_edit": primary_approver},
         ],
@@ -463,9 +464,11 @@ def _run_in_frappe(manifest: dict, apply: bool, remove_users: list[str], skip_ba
         for role_name in er.ROLE_KEYS.values():
             if not frappe.db.exists("Role", role_name):
                 frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 1, "is_custom": 1}).insert(ignore_permissions=True)
+        er._ensure_workflow_masters(apply=True)
         for state_name in ("Pending", "Approved", "Rejected"):
             if not frappe.db.exists("Workflow State", state_name):
-                frappe.get_doc({"doctype": "Workflow State", "workflow_state_name": state_name}).insert(ignore_permissions=True)
+                state_doc = {"doctype": "Workflow State", "workflow_state_name": state_name}
+                frappe.get_doc(state_doc).insert(ignore_permissions=True)
         for action_name in ("批准", "撤销"):
             if not frappe.db.exists("Workflow Action Master", action_name):
                 frappe.get_doc({"doctype": "Workflow Action Master", "workflow_action_name": action_name}).insert(ignore_permissions=True)
@@ -731,21 +734,14 @@ def _run_in_frappe(manifest: dict, apply: bool, remove_users: list[str], skip_ba
                 "submit_stock_adjustment": True,
             })
             for wh_label, qty in list(item_spec["stock_by_warehouse"].items())[1:]:
-                ic.save_inventory_row({
-                    "is_new": False,
+                ic.adjust_inventory_stock({
                     "company": company,
                     "warehouse": wh_map[wh_label],
                     "item_code": item_spec["item_code"],
-                    "impa_code": item_spec["impa_code"],
-                    "item_name": item_spec["item_name"],
-                    "short_name": item_spec["short_name"],
-                    "english_name": item_spec["english_name"],
-                    "specification": item_spec["specification"],
-                    "model": item_spec["model"],
-                    "brand": item_spec["brand"],
-                    "uom": item_spec["uom"],
-                    "qty": qty,
-                    "tax_inclusive_rate": item_spec["tax_inclusive_rate"],
+                    "target_qty": qty,
+                    "expected_qty": 0,
+                    "adjustment_reason": "期初补录",
+                    "adjustment_note": "1225测试数据电商仓期初入库",
                     "submit_stock_adjustment": True,
                 })
             created_items.append(res["row"]["item_code"])

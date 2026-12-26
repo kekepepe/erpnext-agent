@@ -2,6 +2,7 @@
 
 import re
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from operator import eq, ge, gt, le, lt, ne
 
@@ -14,7 +15,9 @@ from .sessions import forbidden, invalid, now_iso, uid
 LABELS = {
     "impaCode": "IMPA码", "shortName": "简名", "taxInclusiveRate": "含税单价",
     "reservedStockQty": "锁仓数量", "unsettledOutQty": "已出库未核算",
-    "unsettledInQty": "已入库未核算", "freeAvailableQty": "仓内自由库存",
+    "pendingSoQty": "销售待发货", "coveredDraftOutQty": "锁仓已覆出库草稿",
+    "uncoveredDraftOutQty": "净未覆盖出库草稿",
+    "unsettledInQty": "已入库未核算", "pendingPoQty": "采购在途", "freeAvailableQty": "仓内自由库存",
     "salesOrderLineId": "原订单行", "ownLockedQty": "本单已锁仓", "unreservedDemandQty": "未锁仓需求",
     "remainingFreeAfterFill": "分配后剩余自由库存",
     "baseNetTotal": "本位币未税净额", "docstatus": "单据状态码", "isReturn": "是否退货", "partnerName": "往来单位名称", "partnerGroup": "往来单位组",
@@ -30,7 +33,9 @@ LABELS = {
     "shipmentId": "发货批次", "packingListRef": "装箱单引用", "trackingNo": "运单号",
     "sourceOrderIds": "原单号", "sourceRowIds": "原始行", "source": "数据来源", "asOf": "查询时点",
     "docType": "单据类型", "docId": "单号", "partnerId": "往来单位", "customerId": "客户",
-    "transactionDate": "业务日期", "currency": "币种", "grandTotal": "单据合计", "status": "状态",
+    "transactionDate": "业务日期", "validTill": "有效期至", "currency": "币种", "grandTotal": "单据合计",
+    "status": "状态", "erpStatus": "ERP原生状态", "isCancelled": "已撤销", "isExpired": "已过期",
+    "isEffective": "是否有效", "warning": "风险提醒",
     "category": "预警类型", "severity": "程度", "entityId": "对象编号", "lastDetectedAt": "检测时间",
     "carrierName": "承运商", "shippedAt": "发货时间", "basis": "计算依据", "reason": "待核原因",
     "change": "变化", "leftRowId": "原始行号", "rightRowId": "目标行号", "field": "字段",
@@ -43,7 +48,8 @@ KINDS = {"query_erp_report": ("analytics", "受控业务报表"), "get_backorder
          "get_shipments": ("shipments", "发货批次"), "search_documents": ("documents", "授权单据"),
          "list_alerts": ("alerts", "已有预警"), "lookup_tracking": ("tracking", "物流关联")}
 STOCK = {"ownLockedQty", "unreservedDemandQty", "remainingFreeAfterFill",
-         "reservedStockQty", "unsettledOutQty", "unsettledInQty", "freeAvailableQty",
+         "reservedStockQty", "unsettledOutQty", "pendingSoQty", "coveredDraftOutQty",
+         "uncoveredDraftOutQty", "unsettledInQty", "pendingPoQty", "freeAvailableQty",
          "actualQty", "reservedQty", "actualAvailableQty", "inTransitQty", "projectedAvailableQty",
          "availableQty", "fulfillableQty", "shortageQty"}
 OPS = {"gt": gt, "gte": ge, "lt": lt, "lte": le, "eq": eq, "ne": ne}
@@ -378,6 +384,73 @@ def _read_ledger(box, name, args, warehouses):
     return rows
 
 
+def _parse_bool(val):
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes", "on"):
+            return True
+        if s in ("false", "0", "no", "off", ""):
+            return False
+    return False
+
+
+def _annotate_quotation_rows(rows):
+    has_cancelled = False
+    has_expired = False
+    has_lost = False
+    for row in rows:
+        raw_status = str(row.get("status") or "").strip()
+        lower_status = raw_status.lower()
+        raw_erp = str(row.get("erpStatus") or "").strip()
+        if row.get("docstatus") is not None:
+            ds = int(row["docstatus"])
+        elif lower_status == "cancelled" or raw_erp == "Cancelled" or _parse_bool(row.get("isCancelled")):
+            ds = 2
+        elif lower_status in ("submitted", "open", "ordered"):
+            ds = 1
+        else:
+            ds = 0
+        cancelled = _parse_bool(row.get("isCancelled")) or ds == 2 or lower_status == "cancelled" or raw_erp == "Cancelled"
+        valid_till = str(row.get("validTill") or "").strip()
+        expired = _parse_bool(row.get("isExpired")) or raw_erp == "Expired" or lower_status == "expired"
+        if not expired and valid_till:
+            try:
+                expired = date.fromisoformat(valid_till[:10]) < date.today()
+            except ValueError:
+                pass
+        lost = raw_erp == "Lost" or lower_status == "lost"
+        row["docstatus"] = 2 if cancelled else ds
+        row["isCancelled"] = cancelled
+        row["isExpired"] = expired
+        if cancelled:
+            row["status"] = "cancelled"
+            row["isEffective"] = False
+            row["warning"] = row.get("warning") or "该报价单已撤销，不可作为有效报价引用"
+            has_cancelled = True
+        elif expired:
+            row["isEffective"] = False
+            row["warning"] = row.get("warning") or "该报价单已过期，请重新核价"
+            has_expired = True
+        elif lost:
+            row["isEffective"] = False
+            row["warning"] = row.get("warning") or "该报价单已失单失效，不可作为有效报价引用"
+            has_lost = True
+        else:
+            row["isEffective"] = bool(ds == 1 and raw_erp not in ("Lost", "Expired", "Cancelled"))
+    extra_warnings = []
+    if has_cancelled:
+        extra_warnings.append("包含已撤销报价单，不可作为有效报价引用。")
+    if has_expired:
+        extra_warnings.append("包含已过期报价单，请重新核价。")
+    if has_lost:
+        extra_warnings.append("包含已失单失效报价单，不可作为有效报价引用。")
+    return extra_warnings
+
+
 def _read(box, name, params, perms):
     repo = box.repo
     erp = repo.erp
@@ -409,10 +482,15 @@ def _read(box, name, params, perms):
                visible is not None and r.get("warehouse") and r["warehouse"] not in visible for r in rows):
             forbidden()
         complete = result["complete"] and len(rows) <= params["limit"]
+        q_warnings = []
+        if result["doctype"] == "Quotation":
+            q_warnings = _annotate_quotation_rows(rows[:params["limit"]])
+        if not complete:
+            q_warnings.insert(0, "仅返回授权范围内部分记录，不能作为完整合计。")
         return table(kind, title, rows[:params["limit"]], result["source"], result["coverage"],
                      as_of=result["asOf"], complete=complete, docstatusBasis=result["docstatusBasis"],
                      mode=result["mode"], doctype=result["doctype"], reportName=result.get("reportName", ""),
-                     warnings=[] if complete else ["仅返回授权范围内部分记录，不能作为完整合计。"])
+                     warnings=q_warnings)
     if name in ("list_alerts", "lookup_tracking"):
         if live:
             raise ErpAdapterError(503, "LIVE_UNAVAILABLE", "当前实站未接通可验证归属的物流或预警台账。")
@@ -428,6 +506,8 @@ def _read(box, name, params, perms):
             source = "synthetic"
         return table(kind, title, rows, source, f"仅已有记录 {len(rows)} 行，未触发扫描或物流更新")
     filters = {**params, "companyId": box.session["companyId"]}
+    if "includeCancelled" in filters:
+        filters["includeCancelled"] = _parse_bool(filters["includeCancelled"])
     if visible:
         filters["warehouses"] = visible
     snapshot = getattr(erp, name)(**repo.kw, **filters)
@@ -452,6 +532,8 @@ def _read(box, name, params, perms):
         scope += " · " + "、".join(visible)
     extra = {k: snapshot[k] for k in ("total", "page", "pageSize", "hasMore") if k in snapshot}
     warnings = list(snapshot.get("warnings", []))
+    if name == "search_documents" and params.get("docType") == "quotation":
+        warnings.extend(_annotate_quotation_rows(rows))
     if name == "get_stock" and (not rows or any(r.get("freeAvailableQty") is None and r.get("actualAvailableQty") is None for r in rows)
             or set(params["skus"]) - {r.get("sku") for r in rows}):
         warnings.append("部分库存快照缺失或实际可发未知，不按零估算。")

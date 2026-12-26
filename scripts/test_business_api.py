@@ -315,18 +315,29 @@ class CrossBusinessReadTests(unittest.TestCase):
         self.tables["Item"] = [dict(name="SKU", custom_impa_code="T-1", custom_trade_short_name="测试",
                                     custom_tax_inclusive_rate="113")]
         events = control._empty()
-        events["reservations"] = [dict(reserved_qty=7)]
-        events["draft_out"] = [dict(stock_qty=2)]
-        events["draft_in"] = [dict(stock_qty=8)]
+        events["reservations"] = [dict(voucher_no="SO-1", voucher_detail_no="L1", reserved_qty=7)]
+        events["draft_out"] = [dict(against_sales_order="SO-1", so_detail="L1", stock_qty=4), dict(stock_qty=2)]
+        events["sales_orders"] = [dict(against_sales_order="SO-1", so_detail="L1", remaining_qty=10)]
+        events["draft_in"] = [dict(purchase_order_item="PO-1", stock_qty=8)]
+        events["purchase_orders"] = [dict(purchase_order_item="PO-1", remaining_qty=20)]
         with patch.object(control, "_collect", return_value={("W1", "SKU"): events}):
             row, = self.query("stock")[1]["data"]["rows"]
-        self.assertEqual((row["actualAvailableQty"], row["projectedAvailableQty"]), ("1", "21"))
+        # projected_available_qty = 10 - 7 - 2 - 3 + 8 + 12 = 18 (includes pending_so_qty=3 and draft_in=8)
+        self.assertEqual((row["actualAvailableQty"], row["projectedAvailableQty"]), ("1", "18"))
         self.assertIn("自由可发", row["basis"])
         self.assertEqual((row["impaCode"], row["shortName"], row["taxInclusiveRate"], row["amount"]),
                          ("T-1", "测试", "113", "1130"))
-        self.assertEqual((row["reservedStockQty"], row["unsettledOutQty"], row["unsettledInQty"],
-                          row["freeAvailableQty"]), ("7", "2", "8", "1"))
+        self.assertEqual((row["reservedStockQty"], row["unsettledOutQty"], row["pendingSoQty"],
+                          row["unsettledInQty"], row["pendingPoQty"],
+                          row["coveredDraftOutQty"], row["uncoveredDraftOutQty"],
+                          row["freeAvailableQty"]), ("7", "6", "3", "8", "12", "4", "2", "1"))
         self.assertNotIn("valuation_rate", row)
+
+        # Unlinked draft_in (+5) is also reflected in projectedAvailableQty (never overwritten by free + Bin.ordered_qty)
+        events["draft_in"].append(dict(stock_qty=5))
+        with patch.object(control, "_collect", return_value={("W1", "SKU"): events}):
+            row2, = self.query("stock")[1]["data"]["rows"]
+        self.assertEqual(row2["projectedAvailableQty"], "23")
 
     def test_backorders_sre_net_per_line_and_no_permission(self):
         self.tables["Sales Order"] = [dict(name="SO", company="C1", customer="C", docstatus=1,
@@ -341,7 +352,7 @@ class CrossBusinessReadTests(unittest.TestCase):
         self.assertEqual([(r["salesOrderLineId"], r["ownLockedQty"], r["unreservedDemandQty"])
                           for r in data["rows"]], [("L1", "8", "0"), ("L2", "1", "7")])
         self.assertEqual(self.calls[-1][1], dict(voucher_type="Sales Order", voucher_no=["in", ["SO"]],
-                                                 docstatus=1, status=["in", ["Reserved", "Partially Delivered"]]))
+                                                 docstatus=1, status=["in", ["Reserved", "Partially Reserved", "Partially Delivered"]]))
         self.sre_allowed = False
         self.calls.clear()
         data = self.query("backorders")[1]["data"]
@@ -363,6 +374,82 @@ class CrossBusinessReadTests(unittest.TestCase):
         row, = self.query("shipments", salesOrderId="SO-1")[1]["data"]["rows"]
         self.assertEqual(row["shippedQty"], "10")
         self.assertFalse(self.query("documents", docType="sales_order")[1]["data"]["items"])
+
+    def test_v22_req06_serialize_quotation_states_and_documents_filter(self):
+        class _Doc(dict):
+            __getattr__ = dict.get
+
+        def make_qtn(docstatus, status, valid_till):
+            row = _Doc(idx=1, name="QI-1", item_code="SKU-1", item_name="扳手", qty=2, rate=10, amount=20, uom="把")
+            return _Doc(
+                name="SAL-QTN-1", company="C1", party_name="CUST-1", modified="v1",
+                docstatus=docstatus, status=status, transaction_date="2026-12-20",
+                valid_till=valid_till, currency="CNY", grand_total=20, items=[row],
+            )
+
+        q_draft = api.serialize_quotation(make_qtn(0, "Draft", "2099-12-31"))
+        self.assertEqual((q_draft["status"], q_draft["erpStatus"], q_draft["isCancelled"], q_draft["isExpired"], q_draft["isEffective"]),
+                         ("draft", "Draft", False, False, False))
+
+        q_sub = api.serialize_quotation(make_qtn(1, "Open", "2099-12-31"))
+        self.assertEqual((q_sub["status"], q_sub["erpStatus"], q_sub["isCancelled"], q_sub["isExpired"], q_sub["isEffective"]),
+                         ("submitted", "Open", False, False, True))
+
+        q_can = api.serialize_quotation(make_qtn(2, "Cancelled", "2099-12-31"))
+        self.assertEqual((q_can["status"], q_can["erpStatus"], q_can["isCancelled"], q_can["isExpired"], q_can["isEffective"]),
+                         ("cancelled", "Cancelled", True, False, False))
+
+        q_exp = api.serialize_quotation(make_qtn(1, "Open", "2020-01-01"))
+        self.assertEqual((q_exp["status"], q_exp["isCancelled"], q_exp["isExpired"], q_exp["isEffective"]),
+                         ("submitted", False, True, False))
+
+        q_lost = api.serialize_quotation(make_qtn(1, "Lost", "2099-12-31"))
+        self.assertFalse(q_lost["isEffective"])
+
+        # documents query excludes docstatus=2 by default, includes when includeCancelled=true or status=cancelled
+        self.visible.pop("Warehouse", None)
+        self.tables["Quotation"] = [
+            {"name": "Q-DRAFT", "company": "C1", "party_name": "C-A", "transaction_date": "2026-12-20",
+             "valid_till": "2099-12-31", "status": "Draft", "docstatus": 0, "currency": "CNY", "grand_total": 100},
+            {"name": "Q-SUB", "company": "C1", "party_name": "C-A", "transaction_date": "2026-12-21",
+             "valid_till": "2099-12-31", "status": "Open", "docstatus": 1, "currency": "CNY", "grand_total": 200},
+            {"name": "Q-CAN", "company": "C1", "party_name": "C-A", "transaction_date": "2026-12-22",
+             "valid_till": "2099-12-31", "status": "Cancelled", "docstatus": 2, "currency": "CNY", "grand_total": 300},
+            {"name": "Q-EXP", "company": "C1", "party_name": "C-A", "transaction_date": "2026-12-10",
+             "valid_till": "2020-01-01", "status": "Open", "docstatus": 1, "currency": "CNY", "grand_total": 400},
+        ]
+        self.calls.clear()
+        default_items = self.query("documents", docType="quotation")[1]["data"]["items"]
+        self.assertEqual(self.calls[0][1]["docstatus"], ["!=", 2])
+        self.assertEqual([i["docId"] for i in default_items], ["Q-DRAFT", "Q-SUB", "Q-EXP"])
+        by_id = {i["docId"]: i for i in default_items}
+        self.assertTrue(by_id["Q-SUB"]["isEffective"])
+        self.assertTrue(by_id["Q-EXP"]["isExpired"])
+        self.assertFalse(by_id["Q-EXP"]["isEffective"])
+
+        all_items = self.query("documents", docType="quotation", includeCancelled="true")[1]["data"]["items"]
+        self.assertEqual([i["docId"] for i in all_items], ["Q-DRAFT", "Q-SUB", "Q-CAN", "Q-EXP"])
+        can_item = next(i for i in all_items if i["docId"] == "Q-CAN")
+        self.assertEqual((can_item["docstatus"], can_item["status"], can_item["isCancelled"], can_item["isEffective"]),
+                         (2, "cancelled", True, False))
+
+        only_can = self.query("documents", docType="quotation", status="cancelled")[1]["data"]["items"]
+        self.assertEqual([i["docId"] for i in only_can], ["Q-CAN"])
+
+        # Audit #9: string falsey values for includeCancelled must strictly parse as False
+        for falsy in ("false", "False", "0", "no", ""):
+            res = self.query("documents", docType="quotation", includeCancelled=falsy)[1]["data"]["items"]
+            self.assertNotIn("Q-CAN", [i["docId"] for i in res], falsy)
+
+        # Audit #9: _quotation_status_meta uses frappe.utils.getdate() site date over UTC date.today()
+        from datetime import date as _date
+        fake_utils = types.SimpleNamespace(getdate=lambda: _date(2026, 12, 27))
+        with patch.dict(sys.modules, {"frappe.utils": fake_utils}):
+            meta_expired = api._quotation_status_meta(1, "Open", "2026-12-26")
+            meta_valid = api._quotation_status_meta(1, "Open", "2026-12-27")
+        self.assertTrue(meta_expired["isExpired"] and not meta_expired["isEffective"])
+        self.assertFalse(meta_valid["isExpired"])
+        self.assertTrue(meta_valid["isEffective"])
 
 
 class TradeDraftTests(unittest.TestCase):
@@ -645,6 +732,33 @@ class AnalyticsQueryTests(unittest.TestCase):
         self.fake.get_list.return_value = [{"name": "SO", "company": "C", "grand_total": "25"}]
         self.fake.get_doc.return_value = {"items": [{"warehouse": "W"}, {"warehouse": "X"}]}
         self.assertEqual(self.query(doctype="Sales Order")[1]["rows"], [])
+
+    def test_audit8_analytics_query_quotation_validity_fields(self):
+        self.fake.get_list.return_value = [
+            {"name": "Q-OK", "company": "C", "party_name": "P", "transaction_date": "2026-12-20",
+             "valid_till": "2099-12-31", "status": "Open", "docstatus": 1, "currency": "CNY", "grand_total": 100},
+            {"name": "Q-EXP", "company": "C", "party_name": "P", "transaction_date": "2020-01-01",
+             "valid_till": "2020-01-10", "status": "Open", "docstatus": 1, "currency": "CNY", "grand_total": 200},
+            {"name": "Q-CAN", "company": "C", "party_name": "P", "transaction_date": "2026-12-21",
+             "valid_till": "2099-12-31", "status": "Cancelled", "docstatus": 2, "currency": "CNY", "grand_total": 300},
+            {"name": "Q-LOST", "company": "C", "party_name": "P", "transaction_date": "2026-12-21",
+             "valid_till": "2099-12-31", "status": "Lost", "docstatus": 1, "currency": "CNY", "grand_total": 400},
+        ]
+        code, data = self.query(doctype="Quotation", docstatus="all")
+        self.assertEqual(code, 200)
+        self.assertIn("valid_till", self.fake.get_list.call_args.kwargs["fields"])
+        by_id = {r["docId"]: r for r in data["rows"]}
+        self.assertEqual((by_id["Q-OK"]["validTill"], by_id["Q-OK"]["isCancelled"],
+                          by_id["Q-OK"]["isExpired"], by_id["Q-OK"]["isEffective"]),
+                         ("2099-12-31", False, False, True))
+        self.assertEqual((by_id["Q-EXP"]["isCancelled"], by_id["Q-EXP"]["isExpired"], by_id["Q-EXP"]["isEffective"]),
+                         (False, True, False))
+        self.assertIn("已过期", by_id["Q-EXP"]["warning"])
+        self.assertEqual((by_id["Q-CAN"]["isCancelled"], by_id["Q-CAN"]["isEffective"], by_id["Q-CAN"]["status"]),
+                         (True, False, "cancelled"))
+        self.assertIn("已撤销", by_id["Q-CAN"]["warning"])
+        self.assertFalse(by_id["Q-LOST"]["isEffective"])
+        self.assertIn("失单", by_id["Q-LOST"]["warning"])
 
 
 class ConnectorCredentialsTests(unittest.TestCase):

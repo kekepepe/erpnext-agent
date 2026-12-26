@@ -289,8 +289,40 @@ export const FIELD_ZH: Record<string, string> = {
   reserved_stock_qty: "锁仓数量",
   unsettledOutQty: "已出库未核算",
   unsettled_out_qty: "已出库未核算",
+  pendingSoQty: "销售待发货",
+  pending_so_qty: "销售待发货",
+  pendingSoTotalQty: "销售待发货总量",
+  pending_so_total_qty: "销售待发货总量",
+  unreservedSoQty: "未锁仓待发货",
+  unreserved_so_qty: "未锁仓待发货",
   unsettledInQty: "已入库未核算",
   unsettled_in_qty: "已入库未核算",
+  pendingPoQty: "采购在途",
+  pending_po_qty: "采购在途",
+  draftOutTotalQty: "出库草稿总量",
+  draft_out_total_qty: "出库草稿总量",
+  coveredDraftOutQty: "锁仓已覆盖出库草稿",
+  covered_draft_out_qty: "锁仓已覆盖出库草稿",
+  uncoveredDraftOutQty: "未覆盖出库草稿",
+  uncovered_draft_out_qty: "未覆盖出库草稿",
+  lockCoveredQty: "锁仓已覆盖",
+  lock_covered_qty: "锁仓已覆盖",
+  netUncoveredQty: "净占用自由库存",
+  net_uncovered_qty: "净占用自由库存",
+  isEffective: "是否有效",
+  is_effective: "是否有效",
+  isCancelled: "是否已撤销",
+  is_cancelled: "是否已撤销",
+  isExpired: "是否已过期",
+  is_expired: "是否已过期",
+  erpStatus: "单据业务状态",
+  erp_status: "单据业务状态",
+  returnReason: "审批退回原因",
+  custom_return_reason: "审批退回原因",
+  cancelled: "已撤销",
+  expired: "已过期",
+  Returned: "已退回待修改",
+  returned: "已退回待修改",
   salesOrderLineId: "原订单行",
   sales_order_line_id: "原订单行",
   ownLockedQty: "本单已锁仓",
@@ -597,7 +629,18 @@ export const RESULT_METRIC_ZH: Record<string, string> = {
   totalAvailableQty: "总可用库存",
   reservedStockQty: "锁仓数量",
   unsettledOutQty: "已出库未核算",
+  pendingSoQty: "销售待发货",
   unsettledInQty: "已入库未核算",
+  pendingPoQty: "采购在途",
+  coveredDraftOutQty: "锁仓已覆盖出库草稿",
+  uncoveredDraftOutQty: "未覆盖出库草稿",
+  isEffective: "是否有效",
+  isCancelled: "是否已撤销",
+  isExpired: "是否已过期",
+  cancelled: "已撤销",
+  expired: "已过期",
+  Returned: "已退回待修改",
+  returned: "已退回待修改",
   salesOrderLineId: "原订单行",
   ownLockedQty: "本单已锁仓",
   unreservedDemandQty: "未锁仓需求",
@@ -845,6 +888,37 @@ export function formatReportNameLabel(reportName?: string | null): string {
   return NATIVE_REPORT_NAME_ZH[key] || (/[\u4e00-\u9fff]/.test(raw) ? raw : "受控业务报表");
 }
 
+export const DOCUMENT_STATUS_ZH: Record<string, string> = {
+  draft: "草稿",
+  Draft: "草稿",
+  submitted: "已提交",
+  Submitted: "已提交",
+  cancelled: "已撤销",
+  Cancelled: "已撤销",
+  expired: "已过期",
+  Expired: "已过期",
+  Pending: "待审批",
+  pending: "待审批",
+  Approved: "已批准",
+  approved: "已批准",
+  Returned: "已退回待修改",
+  returned: "已退回待修改",
+  Rejected: "已撤销",
+  rejected: "已撤销",
+  Open: "有效待处理",
+  open: "有效待处理",
+  Ordered: "已转销售订单",
+  ordered: "已转销售订单",
+  Lost: "已丢单",
+  lost: "已丢单",
+};
+
+export function formatDocumentStatus(status?: string | null): string {
+  if (!status) return "未知状态";
+  const raw = status.trim();
+  return DOCUMENT_STATUS_ZH[raw] || DOCUMENT_STATUS_ZH[raw.toLowerCase()] || raw;
+}
+
 export function formatResultMetricValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "未知";
   if (key === "docstatusBasis" || key === "docstatus_basis") {
@@ -855,6 +929,17 @@ export function formatResultMetricValue(key: string, value: unknown): string {
   }
   if (key === "reportName" || key === "report_name") {
     return formatReportNameLabel(String(value));
+  }
+  if (key === "status" || key === "erpStatus" || key === "erp_status" || key === "workflow_state") {
+    return formatDocumentStatus(String(value));
+  }
+  if (key === "isEffective" || key === "is_effective" || key === "isCancelled" || key === "is_cancelled" || key === "isExpired" || key === "is_expired") {
+    if (value === true || value === 1 || String(value).toLowerCase() === "true" || String(value) === "1") {
+      return "是";
+    }
+    if (value === false || value === 0 || String(value).toLowerCase() === "false" || String(value) === "0") {
+      return "否";
+    }
   }
   if (key === "isReturn" || key === "is_return") {
     if (value === true || value === 1 || String(value).toLowerCase() === "true" || String(value) === "1") {

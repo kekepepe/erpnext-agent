@@ -51,16 +51,21 @@ class Voucher(Row):
 
 
 def voucher(dt, state="Pending", company=COMPANY):
-    return Voucher(doctype=dt, company=company, owner="demo", modified_by="demo", currency="CNY",
+    return Voucher(doctype=dt, name=f"{dt}-1", company=company, owner="demo", modified_by="demo", currency="CNY",
                    purpose="Material Receipt", grand_total=50000, flags=Row(),
-                   workflow_state=state, docstatus={"Pending": 0, "Approved": 1, "Rejected": 2}[state],
+                   workflow_state=state,
+                   docstatus={"Pending": 0, "Returned": 0, "Approved": 1, "Rejected": 2}[state],
                    meta=SimpleNamespace(get_workflow=lambda: "Approval"))
 
 
 def workflow(dt):
     return Workflow(document_type=dt, workflow_state_field="workflow_state", save=MagicMock(),
-                    states=[Row(state=name, doc_status=str(i), allow_edit="All" if not i else "R1采购经理")
-                            for i, name in enumerate(("Pending", "Approved", "Rejected"))],
+                    states=[
+                        Row(state="Pending", doc_status="0", allow_edit="All"),
+                        Row(state="Returned", doc_status="0", allow_edit="All"),
+                        Row(state="Approved", doc_status="1", allow_edit="R1采购经理"),
+                        Row(state="Rejected", doc_status="2", allow_edit="R1采购经理"),
+                    ],
                     transitions=[Row(r) for r in er.enterprise_transitions(dt, COMPANY)])
 
 
@@ -156,18 +161,98 @@ class PolicyTests(unittest.TestCase):
             wf.states = list(map(Row, original["states"]))
             wf.transitions = list(map(Row, original["transitions"]))
             n = len(wf.transitions)
+            s_len = len(wf.states)
             self.assertTrue(er._sync_workflow(wf, COMPANY, False))
             self.assertEqual(wf.transitions, original["transitions"])
-            self.assertTrue(er._sync_workflow(wf, COMPANY, True))
             self.assertEqual(wf.states, original["states"])
+            self.assertTrue(er._sync_workflow(wf, COMPANY, True))
+            self.assertEqual(wf.states[:s_len], original["states"])
+            self.assertEqual(wf.states[-1], Row(state="Returned", doc_status="0", allow_edit="All"))
             self.assertEqual(wf.transitions[:n], original["transitions"])
-            self.assertEqual(len(wf.transitions) - n, 4 if dt in er.STOCK else 2)
+            expected_added = len(er.enterprise_transitions(dt, COMPANY))
+            self.assertEqual(len(wf.transitions) - n, expected_added)
             self.assertFalse(er._sync_workflow(wf, COMPANY, True))
             wf.save.assert_called_once()
             wf.transitions[-1].allow_self_approval = 0
             self.assertTrue(er._sync_workflow(wf, COMPANY, True))
             self.assertEqual(wf.transitions[n:], er.enterprise_transitions(dt, COMPANY))
             self.assertEqual(wf.transitions[:n], original["transitions"])
+
+            # Audit #7: wrong Returned.allow_edit must be detected (not falsely 0 changes) and repaired
+            wf.save.reset_mock()
+            returned_row = next(s for s in wf.states if s.state == "Returned")
+            returned_row.allow_edit = "企业主管"
+            self.assertTrue(er._sync_workflow(wf, COMPANY, False))
+            self.assertEqual(returned_row.allow_edit, "企业主管")
+            self.assertTrue(er._sync_workflow(wf, COMPANY, True))
+            self.assertEqual((returned_row.doc_status, returned_row.allow_edit), ("0", "All"))
+            self.assertNotIn("style", returned_row)
+            wf.save.assert_called_once()
+            self.assertFalse(er._sync_workflow(wf, COMPANY, True))
+
+    def test_v16_reloaded_workflow_uses_master_style_only(self):
+        site = MagicMock()
+        site.db.exists.return_value = True
+        master = Row(style="Primary", save=MagicMock())
+        site.db.get_value.side_effect = lambda *args: master.style
+        site.get_doc.return_value = master
+        with patch.object(er, "frappe", site):
+            for dt in er.APPROVERS:
+                wf = workflow(dt)
+                wf.states = [r for r in wf.states if r.state != "Returned"]
+                self.assertTrue(er._sync_workflow(wf, COMPANY, True))
+                self.assertNotIn("style", wf.states[-1])
+                wf.save.assert_called_once()
+                wf.save.reset_mock()
+                # Only the persisted Workflow Document State fields survive a DB reload.
+                wf.states = [Row({k: r[k] for k in ("state", "doc_status", "allow_edit") if k in r})
+                             for r in wf.states]
+                self.assertFalse(er._sync_workflow(wf, COMPANY, False))
+                wf.save.assert_not_called()
+        master.save.assert_called_once()
+        self.assertEqual(master.style, "Warning")
+
+    def test_audit7_validate_enterprise_site_workflow_contract(self):
+        validator = script("validate-enterprise-site")
+        for dt in er.APPROVERS:
+            wf = dict(
+                name=f"企业-{dt}-审批",
+                document_type=dt,
+                states=[
+                    dict(state="Pending", doc_status="0", allow_edit="All"),
+                    dict(state="Returned", doc_status="0", allow_edit="All"),
+                    dict(state="Approved", doc_status="1", allow_edit="企业主管"),
+                    dict(state="Rejected", doc_status="2", allow_edit="企业主管"),
+                ],
+                transitions=er.enterprise_transitions(dt, COMPANY),
+            )
+            validator.validate_workflow_doc(wf, COMPANY)
+
+            # Wrong Returned.allow_edit must fail
+            bad_edit = copy.deepcopy(wf)
+            bad_edit["states"][1]["allow_edit"] = er.DIRECTOR
+            with self.assertRaises(AssertionError):
+                validator.validate_workflow_doc(bad_edit, COMPANY)
+
+            validator.validate_returned_master({"name": "Returned", "style": "Warning"})
+            with self.assertRaises(AssertionError):
+                validator.validate_returned_master({"name": "Returned", "style": "Primary"})
+
+            # Wrong company condition on return/resubmit transition must fail
+            bad_cond = copy.deepcopy(wf)
+            for t in bad_cond["transitions"]:
+                if t["action"] == "退回":
+                    t["condition"] = "doc.company == '另一家公司'"
+            with self.assertRaises(AssertionError):
+                validator.validate_workflow_doc(bad_cond, COMPANY)
+
+            # Wrong allowed role on resubmit transition must fail
+            bad_role = copy.deepcopy(wf)
+            for t in bad_role["transitions"]:
+                if t["action"] == "重新提交审批":
+                    t["allowed"] = "Guest"
+            with self.assertRaises(AssertionError):
+                validator.validate_workflow_doc(bad_role, COMPANY)
 
     def test_permission_and_page_updates_preserve_existing_grants(self):
         site, api = MagicMock(), MagicMock()
@@ -220,6 +305,7 @@ class PolicyTests(unittest.TestCase):
                 result = er.apply_enterprise_configuration({"company": COMPANY, "staff_manifest": self.example})
                 self.assertFalse(result["applied"])
                 self.assertEqual(result["changes"]["workflows"], 9)
+                self.assertEqual(result["changes"]["custom_fields"], 9)
                 self.assertEqual(result["users"], len(self.example["users"]))
                 self.assertNotIn("demo_", str(result))
                 site.new_doc.assert_not_called()
@@ -264,11 +350,14 @@ class PolicyTests(unittest.TestCase):
         for dt in er.APPROVERS:
             spec = mod.build_clean_enterprise_workflow_spec(dt, COMPANY, er.enterprise_transitions)
             self.assertFalse(spec["workflow_name"].startswith(("P0 ", "R1 ")))
-            self.assertEqual([s["state"] for s in spec["states"]], ["Pending", "Approved", "Rejected"])
+            self.assertEqual([s["state"] for s in spec["states"]], ["Pending", "Returned", "Approved", "Rejected"])
             for s in spec["states"]:
                 self.assertNotIn("R1", s["allow_edit"])
             for t in spec["transitions"]:
                 self.assertNotIn("R1", t["allowed"])
+            actions = {(t["state"], t["action"], t["next_state"]) for t in spec["transitions"]}
+            self.assertTrue({("Pending", "批准", "Approved"), ("Pending", "退回", "Returned"),
+                             ("Returned", "重新提交审批", "Pending"), ("Approved", "撤销", "Rejected")} <= actions)
         self.assertEqual(len(mod.SEED_1225_CUSTOMERS), 3)
         self.assertEqual(len(mod.SEED_1225_SUPPLIERS), 2)
         self.assertEqual(len(mod.SEED_1225_ITEMS), 6)
@@ -427,3 +516,243 @@ class ApprovalTests(unittest.TestCase):
         self.wf.get_workflow.return_value = wf
         self.check("R1采购经理", doc, "before_submit", True)
         self.check(er.FINANCE, doc, "before_submit", False)
+
+    def test_v22_req05_return_and_resubmit_full_matrix_all_9_doctypes(self):
+        for dt in er.APPROVERS:
+            approvers = er.APPROVERS[dt]
+            makers = er.MAKERS[dt]
+            for role in ROLES + ("System Manager", "R1采购经理"):
+                # 0. Direct Pending -> Returned WITHOUT server return token MUST be blocked for EVERY role
+                ret_bypass = voucher(dt, "Returned")
+                ret_bypass._old = voucher(dt, "Pending")
+                self.check(role, ret_bypass, "before_validate", False)
+
+                ret_bypass_with_reason = voucher(dt, "Returned")
+                ret_bypass_with_reason._old = voucher(dt, "Pending")
+                ret_bypass_with_reason.custom_return_reason = "伪造客户端原因"
+                self.check(role, ret_bypass_with_reason, "before_validate", False)
+
+                # 1. Pending -> Returned WITH valid server return token: only approvers, no business tampering
+                ctx_token = er._RETURN_CONTEXT.set(dict(
+                    token=er._RETURN_TOKEN,
+                    doctype=dt,
+                    docname=f"{dt}-1",
+                    user=self.site.session.user,
+                    reason="单价需重新确认",
+                ))
+                try:
+                    ret_with_reason = voucher(dt, "Returned")
+                    ret_with_reason._old = voucher(dt, "Pending")
+                    ret_with_reason.custom_return_reason = "单价需重新确认"
+                    self.check(role, ret_with_reason, "before_validate", role in approvers)
+
+                    # Even if apply_workflow reloaded doc before save (resetting field to old value), hook writes ctx reason
+                    ret_reloaded = voucher(dt, "Returned")
+                    ret_reloaded._old = voucher(dt, "Pending")
+                    self.check(role, ret_reloaded, "before_validate", role in approvers)
+                    if role in approvers:
+                        self.assertEqual(ret_reloaded.custom_return_reason, "单价需重新确认")
+
+                    # Tampering business fields during return is strictly blocked
+                    ret_tampered = voucher(dt, "Returned")
+                    ret_tampered._old = voucher(dt, "Pending")
+                    ret_tampered.custom_return_reason = "单价需重新确认"
+                    ret_tampered.grand_total += 10
+                    self.check(role, ret_tampered, "before_validate", False)
+                finally:
+                    er._RETURN_CONTEXT.reset(ctx_token)
+
+                # 2. Returned -> Returned (draft editing by makers, custom_return_reason preserved)
+                edit_ret = voucher(dt, "Returned")
+                edit_ret._old = voucher(dt, "Returned")
+                edit_ret.custom_return_reason = "单价需重新确认"
+                edit_ret._old.custom_return_reason = "单价需重新确认"
+                edit_ret.grand_total += 20
+                self.check(role, edit_ret, "before_validate", role in makers)
+
+                # Tampering custom_return_reason on new doc / Pending->Pending / Returned->Returned / Returned->Pending blocked!
+                new_tamper = voucher(dt, "Pending")
+                new_tamper.custom_return_reason = "私自填写原因"
+                self.check(role, new_tamper, "before_validate", False)
+
+                pending_tamper = voucher(dt, "Pending")
+                pending_tamper._old = voucher(dt, "Pending")
+                pending_tamper.custom_return_reason = "私自篡改"
+                self.check(role, pending_tamper, "before_validate", False)
+
+                ret_edit_tamper = voucher(dt, "Returned")
+                ret_edit_tamper._old = voucher(dt, "Returned")
+                ret_edit_tamper._old.custom_return_reason = "原原因"
+                ret_edit_tamper.custom_return_reason = "被篡改原因"
+                self.check(role, ret_edit_tamper, "before_validate", False)
+
+                resub_tamper = voucher(dt, "Pending")
+                resub_tamper._old = voucher(dt, "Returned")
+                resub_tamper._old.custom_return_reason = "原原因"
+                resub_tamper.custom_return_reason = ""
+                self.check(role, resub_tamper, "before_validate", False)
+
+                # 3. Returned -> Pending (resubmit by makers, preserving custom_return_reason)
+                resub = voucher(dt, "Pending")
+                resub._old = voucher(dt, "Returned")
+                resub._old.custom_return_reason = "单价需重新确认"
+                resub.custom_return_reason = "单价需重新确认"
+                self.check(role, resub, "before_validate", role in makers)
+
+                # 4. Returned -> Approved direct jump strictly blocked for EVERY role
+                jump = voucher(dt, "Approved")
+                jump._old = voucher(dt, "Returned")
+                self.check(role, jump, "before_validate", False)
+                self.check(role, jump, "before_submit", False)
+
+    def test_v22_req05_atomic_return_api_and_trade_fields(self):
+        from hardware_erp import trade_fields
+
+        self.site.PermissionError = PermissionError
+        self.site.local.response = {}
+        self.site.db.get_value.return_value = "System User"
+        self.wf.is_transition_condition_satisfied.return_value = True
+
+        # Legacy record_return_reason must reject bypass directly
+        with self.assertRaises(ValueError):
+            er.record_return_reason("Purchase Order", "PO-1", "绕过")
+
+        def make_doc(*, can_read=True, can_write=True, company=COMPANY, state="Pending", docstatus=0, modified="2026-12-26 10:00:00"):
+            d = Voucher(
+                doctype="Purchase Order", name="PO-1", company=company, owner="clerk@example.invalid",
+                modified_by="clerk@example.invalid", currency="CNY", grand_total=100,
+                docstatus=docstatus, workflow_state=state, modified=modified,
+                custom_return_reason="", flags=Row(),
+                meta=SimpleNamespace(get_workflow=lambda: "Approval", has_field=lambda f: f == "custom_return_reason"),
+            )
+            d.has_permission = lambda perm: can_read if perm == "read" else can_write
+            d.add_comment = MagicMock()
+            return d
+
+        doc = make_doc()
+        self.site.get_doc.return_value = doc
+
+        # Guest, Administrator, Website User rejected
+        self.site.session.user = "Guest"
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+        self.site.session.user = "Administrator"
+        self.site.get_roles.return_value = ["System Manager"]
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+        self.site.session.user = "web@example.invalid"
+        self.site.db.get_value.return_value = "Website User"
+        self.site.get_roles.return_value = [er.FINANCE]
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+        self.site.db.get_value.return_value = "System User"
+
+        # Non-approver role rejected
+        self.site.session.user = "clerk@example.invalid"
+        self.site.get_roles.return_value = [er.CLERK]
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+        self.site.get_roles.return_value = [er.DIRECTOR]
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+
+        # Valid approver, missing read or write permission rejected
+        self.site.session.user = "finance@example.invalid"
+        self.site.get_roles.return_value = [er.FINANCE]
+        self.site.get_doc.return_value = make_doc(can_read=False, can_write=True)
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+        self.site.get_doc.return_value = make_doc(can_read=True, can_write=False)
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格错误", expected_modified=doc.modified)
+
+        # Invalid arguments, wrong state, synthetic company, and expected_modified 409 conflict
+        self.site.get_doc.return_value = doc
+        for bad_args in (
+            ("Quotation", "Q-1", "原因"),
+            ("Purchase Order", "", "原因"),
+            ("Purchase Order", "PO-1", "   "),
+            ("Purchase Order", "PO-1", "x" * 501),
+        ):
+            with self.assertRaises(ValueError):
+                er.return_document_for_revision(*bad_args)
+        self.site.get_doc.return_value = make_doc(state="Returned")
+        with self.assertRaises(ValueError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "原因", expected_modified=doc.modified)
+        self.site.get_doc.return_value = make_doc(docstatus=1)
+        with self.assertRaises(ValueError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "原因", expected_modified=doc.modified)
+        self.site.get_doc.return_value = make_doc(company=R1)
+        with self.assertRaises(ValueError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "原因", expected_modified=doc.modified)
+        self.site.get_doc.return_value = make_doc(modified="2026-12-26 10:00:00")
+        with self.assertRaises(ValueError) as conflict_err:
+            er.return_document_for_revision("Purchase Order", "PO-1", "原因", expected_modified="2026-12-26 09:00:00")
+        self.assertEqual(conflict_err.exception.http_status_code, 409)
+        self.assertEqual(self.site.local.response["http_status_code"], 409)
+
+        for missing in ({}, {"expected_modified": None}, {"expected_modified": "  "}):
+            with self.assertRaises(ValueError) as missing_err:
+                er.return_document_for_revision("Purchase Order", "PO-1", "原因", **missing)
+            self.assertEqual(missing_err.exception.http_status_code, 422)
+            self.assertEqual(self.site.local.response["http_status_code"], 422)
+        self.wf.apply_workflow.assert_not_called()
+
+        # Workflow transition condition mismatch rejected
+        self.site.get_doc.return_value = make_doc()
+        self.wf.is_transition_condition_satisfied.return_value = False
+        with self.assertRaises(PermissionError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "原因", expected_modified=doc.modified)
+        self.wf.is_transition_condition_satisfied.return_value = True
+
+        # Atomic failure: if apply_workflow fails, add_comment MUST NOT be called and _RETURN_CONTEXT cleaned up
+        fail_doc = make_doc()
+        self.site.get_doc.return_value = fail_doc
+        self.wf.apply_workflow.side_effect = RuntimeError("workflow failed")
+        with self.assertRaises(RuntimeError):
+            er.return_document_for_revision("Purchase Order", "PO-1", "价格超预算", expected_modified=doc.modified)
+        fail_doc.add_comment.assert_not_called()
+        self.assertIsNone(er._RETURN_CONTEXT.get())
+
+        # Valid atomic call: locks row (for_update=True), runs validate_enterprise_approval inside apply_workflow, adds comment
+        ok_doc = make_doc(modified="2026-12-26 10:00:00")
+        self.site.get_doc.return_value = ok_doc
+
+        def fake_apply_workflow(target_doc, action):
+            self.assertEqual(action, "退回")
+            old_snap = Voucher(copy.deepcopy(target_doc.as_dict()))
+            old_snap.workflow_state = "Pending"
+            old_snap.custom_return_reason = ""
+            target_doc._old = old_snap
+            target_doc.workflow_state = "Returned"
+            target_doc.modified = "2026-12-26 10:01:00"
+            self.guard.check_before_validation(target_doc, "before_validate")
+            return target_doc
+
+        self.wf.apply_workflow.side_effect = fake_apply_workflow
+        res = er.return_document_for_revision(
+            "Purchase Order", "PO-1", "  含税单价超预算  ", expected_modified="2026-12-26 10:00:00"
+        )
+        self.site.get_doc.assert_called_with("Purchase Order", "PO-1", for_update=True)
+        self.assertEqual(res, dict(
+            doctype="Purchase Order",
+            docname="PO-1",
+            workflow_state="Returned",
+            reason="含税单价超预算",
+            modified="2026-12-26 10:01:00",
+        ))
+        self.assertEqual(ok_doc.custom_return_reason, "含税单价超预算")
+        ok_doc.add_comment.assert_called_once_with("Comment", "审批退回原因：含税单价超预算")
+        self.assertIsNone(er._RETURN_CONTEXT.get())
+
+        # Verify trade_fields.install registers custom_return_reason on all 9 approval doctypes
+        fake_cf = MagicMock()
+        with patch.dict(sys.modules, {"frappe.custom.doctype.custom_field.custom_field": fake_cf}):
+            trade_fields.install()
+        installed = fake_cf.create_custom_fields.call_args.args[0]
+        for dt in er.APPROVERS:
+            fields_by_name = {f["fieldname"]: f for f in installed[dt]}
+            self.assertIn("custom_return_reason", fields_by_name)
+            self.assertEqual(fields_by_name["custom_return_reason"]["fieldtype"], "Small Text")
+            self.assertEqual(fields_by_name["custom_return_reason"]["read_only"], 1)
+            self.assertEqual(fields_by_name["custom_return_reason"]["no_copy"], 1)

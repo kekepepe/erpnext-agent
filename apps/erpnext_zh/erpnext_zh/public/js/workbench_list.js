@@ -12,6 +12,11 @@
       if (previousLoad) previousLoad.call(this, list);
       const nativeIndicator = list.get_indicator_html.bind(list);
       list.get_indicator_html = function(doc, showWorkflow) {
+        if (doc.docstatus === 0 && doc.workflow_state === "Returned") {
+          const label = T("已退回待修改", "Returned for Revision");
+          const safeLabel = frappe.utils?.escape_html ? frappe.utils.escape_html(label) : label;
+          return `<span class="indicator-pill orange filterable no-indicator-dot ellipsis" data-filter="workflow_state,=,Returned" title="${safeLabel}"><span class="ellipsis">${safeLabel}</span></span>`;
+        }
         const html = nativeIndicator(doc, showWorkflow);
         if (!isEn() && doc.docstatus === 2 && doc.workflow_state === "Rejected") {
           const span = document.createElement("span"); span.innerHTML = html;

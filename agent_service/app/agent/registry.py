@@ -91,7 +91,7 @@ B_INPUTS = {
         code=(str, Field(min_length=1, max_length=4000)), title=(str, "内存数据分析")),
     "search_documents": _inputs("Documents", "partnerId dateFrom dateTo status",
         docType=(Literal["quotation", "sales_order", "purchase_order"], ...), page=(int, Field(1, ge=1)),
-        pageSize=(int, Field(20, ge=1, le=100))),
+        pageSize=(int, Field(20, ge=1, le=100)), includeCancelled=(bool, False)),
     "get_stock": _inputs("Stock", skus=_strings(), warehouses=_strings()),
     "get_backorders": _inputs("Backorders", "customerId salesOrderId dateFrom dateTo", warehouses=_strings()),
     "get_shipments": _inputs("Shipments", "customerId salesOrderId", warehouses=_strings()),

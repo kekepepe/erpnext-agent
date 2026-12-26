@@ -123,33 +123,121 @@ def _locked(reservations):
     return locks
 
 
-def compute_stock_control_metrics(qty=0, reservations=(), draft_out=(), draft_in=(),
-                                  sales_orders=(), purchase_orders=()):
-    """All quantities in stock units. Group drafts by order line before consuming coverage."""
+def _sort_key(item):
+    idx, row = item
+    return (str(row.get("date") or ""), str(row.get("name") or ""), str(row.get("detail") or ""), idx)
+
+
+def compute_stock_control_ledger(qty=0, reservations=(), draft_out=(), draft_in=(),
+                                 sales_orders=(), purchase_orders=()):
+    """Single authoritative stock control model shared by summary metrics and drill-down rows."""
     qty = number(qty)
     locks = _locked(reservations)
     reserved = sum(locks.values(), ZERO)
+    remaining_locks = defaultdict(Decimal, locks)
     outbound, inbound = defaultdict(Decimal), defaultdict(Decimal)
-    for row in draft_out:
-        outbound[_line(row)] += abs(number(row["stock_qty"]))
-    for row in draft_in:
-        inbound[row.get("purchase_order_item")] += abs(number(row["stock_qty"]))
-    draft_out_qty = sum(outbound.values(), ZERO)
-    draft_in_qty = sum(inbound.values(), ZERO)
-    covered = sum((min(locks[key], value) for key, value in outbound.items() if all(key)), ZERO)
-    uncovered = draft_out_qty - covered
-    pending_so = sum((max(ZERO, number(row["remaining_qty"]) - max(
-        locks[_line(row)], outbound[_line(row)])) for row in sales_orders), ZERO)
-    pending_po = sum((max(ZERO, number(row["remaining_qty"]) - inbound[row["purchase_order_item"]])
-                      for row in purchase_orders), ZERO)
-    outgoing, incoming = uncovered + pending_so, draft_in_qty + pending_po
-    return dict(qty=qty, reserved_stock_qty=reserved, unsettled_out_qty=outgoing,
-                unsettled_out_breakdown=dict(draft_out_qty=draft_out_qty, unreserved_so_qty=pending_so,
-                                             uncovered_draft_out_qty=uncovered),
-                unsettled_in_qty=incoming, unsettled_in_breakdown=dict(draft_in_qty=draft_in_qty,
-                                                                        pending_po_qty=pending_po),
-                free_available_qty=max(ZERO, qty - reserved - uncovered),
-                projected_available_qty=qty - reserved - outgoing + incoming)
+    out_docs, in_docs, pending_so_docs, pending_po_docs = [], [], [], []
+
+    for _, row in sorted(enumerate(draft_out), key=_sort_key):
+        doc_qty = abs(number(row["stock_qty"]))
+        if not doc_qty:
+            continue
+        key = _line(row)
+        outbound[key] += doc_qty
+        if all(key):
+            covered = min(remaining_locks[key], doc_qty)
+            remaining_locks[key] -= covered
+        else:
+            covered = ZERO
+        uncovered = doc_qty - covered
+        out_docs.append(dict(row=row, category="draft_out", qty=doc_qty, doc_qty=doc_qty,
+                             lock_covered_qty=covered, net_uncovered_qty=uncovered))
+
+    for _, row in sorted(enumerate(draft_in), key=_sort_key):
+        doc_qty = abs(number(row["stock_qty"]))
+        if not doc_qty:
+            continue
+        po_item = row.get("purchase_order_item")
+        if po_item:
+            inbound[po_item] += doc_qty
+        in_docs.append(dict(row=row, category="draft_in", qty=doc_qty, doc_qty=doc_qty))
+
+    draft_out_qty = sum((d["doc_qty"] for d in out_docs), ZERO)
+    covered_draft_out_qty = sum((d["lock_covered_qty"] for d in out_docs), ZERO)
+    uncovered_draft_out_qty = sum((d["net_uncovered_qty"] for d in out_docs), ZERO)
+    draft_in_qty = sum((d["qty"] for d in in_docs), ZERO)
+
+    so_credit = defaultdict(Decimal, {k: max(locks[k], outbound[k]) for k in set(locks) | set(outbound)})
+    pending_so_total_qty = ZERO
+    for _, row in sorted(enumerate(sales_orders), key=_sort_key):
+        rem = max(ZERO, number(row["remaining_qty"]))
+        pending_so_total_qty += rem
+        key = _line(row)
+        used = min(so_credit[key], rem) if all(key) else ZERO
+        if all(key):
+            so_credit[key] -= used
+        unreserved = rem - used
+        if unreserved:
+            pending_so_docs.append(dict(row=row, category="unreserved_so", qty=unreserved, doc_qty=rem))
+
+    po_credit = defaultdict(Decimal, inbound)
+    for _, row in sorted(enumerate(purchase_orders), key=_sort_key):
+        rem = max(ZERO, number(row["remaining_qty"]))
+        key = row.get("purchase_order_item")
+        used = min(po_credit[key], rem) if key else ZERO
+        if key:
+            po_credit[key] -= used
+        pending = rem - used
+        if pending:
+            pending_po_docs.append(dict(row=row, category="pending_po", qty=pending, doc_qty=rem))
+
+    pending_so_qty = sum((d["qty"] for d in pending_so_docs), ZERO)
+    pending_po_qty = sum((d["qty"] for d in pending_po_docs), ZERO)
+    free_available_qty = max(ZERO, qty - reserved - uncovered_draft_out_qty)
+    projected_available_qty = (
+        qty - reserved - uncovered_draft_out_qty - pending_so_qty + draft_in_qty + pending_po_qty
+    )
+    summary = dict(
+        qty=qty,
+        reserved_stock_qty=reserved,
+        unsettled_out_qty=draft_out_qty,
+        unsettled_out_breakdown=dict(
+            draft_out_qty=draft_out_qty,
+            covered_draft_out_qty=covered_draft_out_qty,
+            uncovered_draft_out_qty=uncovered_draft_out_qty,
+            unreserved_so_qty=pending_so_qty,
+        ),
+        pending_so_qty=pending_so_qty,
+        pending_so_total_qty=pending_so_total_qty,
+        unsettled_in_qty=draft_in_qty,
+        unsettled_in_breakdown=dict(
+            draft_in_qty=draft_in_qty,
+            pending_po_qty=pending_po_qty,
+        ),
+        pending_po_qty=pending_po_qty,
+        free_available_qty=free_available_qty,
+        projected_available_qty=projected_available_qty,
+    )
+    return dict(
+        summary=summary,
+        unsettled_out_docs=out_docs,
+        unsettled_in_docs=in_docs,
+        pending_so_docs=pending_so_docs,
+        pending_po_docs=pending_po_docs,
+    )
+
+
+def compute_stock_control_metrics(qty=0, reservations=(), draft_out=(), draft_in=(),
+                                  sales_orders=(), purchase_orders=()):
+    """All quantities in stock units. Group drafts by order line before consuming coverage."""
+    return compute_stock_control_ledger(
+        qty=qty,
+        reservations=reservations,
+        draft_out=draft_out,
+        draft_in=draft_in,
+        sales_orders=sales_orders,
+        purchase_orders=purchase_orders,
+    )["summary"]
 
 
 def _require(doctype, permission="read", doc=None):
@@ -853,44 +941,158 @@ def get_stock_lock_details(item_code, warehouse, company=None):
     company, _, _, whs = _scope(company, warehouse)
     can_manage_inventory_ledger = resolve_inventory_edit_mode(company=company) != "readonly"
     summary, events = _snapshot((warehouse, item_code))
-    reservations = []
-    for r in events["reservations"]:
-        if r.voucher_type != "Sales Order" or not frappe.has_permission(SRE, "read", doc=r.sre_name):
-            continue
-        if not frappe.has_permission("Sales Order", "read", doc=r.voucher_no):
-            continue
-        reservations.append(dict(sre_name=r.sre_name, sales_order=r.voucher_no,
-                                 customer=frappe.db.get_value("Sales Order", r.voucher_no, "customer"),
-                                 reserved_qty=r.reserved_qty, delivered_qty=r.delivered_qty,
-                                 remaining_locked_qty=r.remaining_locked_qty, status=r.status,
-                                 can_cancel=can_manage_inventory_ledger
-                                 and frappe.has_permission(SRE, "cancel", doc=r.sre_name)))
+    ledger = compute_stock_control_ledger(summary.get("qty", 0), **events)
+    effective_summary = summary or ledger["summary"]
+    has_restricted_docs = False
 
-    def documents(*groups):
+    reservations = []
+    hidden_res_reserved = ZERO
+    hidden_res_delivered = ZERO
+    hidden_res_remaining = ZERO
+    hidden_res_count = 0
+    for r in events["reservations"]:
+        if r.get("docstatus", 1) != 1 or r.get("status", "Reserved") not in ACTIVE:
+            continue
+        reserved_q = number(r["reserved_qty"])
+        delivered_q = number(r.get("delivered_qty"))
+        remaining = max(ZERO, reserved_q - delivered_q)
+        if not remaining:
+            continue
+        vtype = str(r.get("voucher_type") or "").strip()
+        vno = str(r.get("voucher_no") or "").strip()
+        sre_name = r.get("sre_name")
+        can_read_sre = bool(sre_name) and bool(frappe.has_permission(SRE, "read", doc=sre_name))
+        can_read_voucher = bool(vtype and vno) and bool(frappe.has_permission(vtype, "read", doc=vno))
+        if not (can_read_sre and can_read_voucher):
+            hidden_res_reserved += reserved_q
+            hidden_res_delivered += delivered_q
+            hidden_res_remaining += remaining
+            hidden_res_count += 1
+            has_restricted_docs = True
+            continue
+        is_so = vtype == "Sales Order"
+        customer = frappe.db.get_value("Sales Order", vno, "customer") if is_so else None
+        reservations.append(dict(
+            is_restricted=False,
+            sre_name=sre_name,
+            doctype=vtype,
+            doctype_label=frappe._(vtype),
+            voucher_type=vtype,
+            voucher_type_label=frappe._(vtype),
+            voucher_no=vno,
+            docname=vno,
+            sales_order=vno if is_so else None,
+            customer=customer,
+            party=customer or "—",
+            reserved_qty=r.get("reserved_qty"),
+            delivered_qty=r.get("delivered_qty", 0),
+            remaining_locked_qty=remaining,
+            qty=remaining,
+            status=r.get("status", "Reserved"),
+            can_cancel=is_so and can_manage_inventory_ledger
+            and frappe.has_permission(SRE, "cancel", doc=sre_name)))
+    if hidden_res_count > 0 and hidden_res_remaining > 0:
+        reservations.append(dict(
+            is_restricted=True,
+            sre_name="",
+            doctype="",
+            doctype_label="受限单据（无权查看明细）",
+            voucher_type="",
+            voucher_type_label="受限单据（无权查看明细）",
+            voucher_no="（权限受限）",
+            docname="（权限受限）",
+            sales_order="（权限受限）",
+            customer="—",
+            party="—",
+            reserved_qty=hidden_res_reserved,
+            delivered_qty=hidden_res_delivered,
+            remaining_locked_qty=hidden_res_remaining,
+            qty=hidden_res_remaining,
+            status="Restricted",
+            restricted_count=hidden_res_count,
+            can_cancel=False,
+        ))
+
+    def format_docs(entries, *, category_fallback, include_coverage=False):
+        nonlocal has_restricted_docs
         results = []
-        for group in groups:
-            for r in events[group]:
-                if not frappe.has_permission(r.doctype, "read", doc=r.name):
-                    continue
-                category = {"sales_orders": "unreserved_so", "purchase_orders": "pending_po"}.get(group, group)
-                if group in ("sales_orders", "purchase_orders"):
-                    one = compute_stock_control_metrics(reservations=events["reservations"],
-                                                        draft_in=events["draft_in"], draft_out=events["draft_out"],
-                                                        **{group: [r]})
-                    qty = (one["unsettled_out_breakdown"]["unreserved_so_qty"] if group == "sales_orders"
-                           else one["unsettled_in_breakdown"]["pending_po_qty"])
-                else:
-                    qty = r.stock_qty
-                if qty:
-                    results.append(dict(doctype=r.doctype, doctype_label=frappe._(r.doctype), name=r.name,
-                                        docname=r.name, qty=qty, party=r.party, date=r.date, category=category))
+        hidden_qty = ZERO
+        hidden_doc_qty = ZERO
+        hidden_covered = ZERO
+        hidden_uncovered = ZERO
+        hidden_count = 0
+        for entry in entries:
+            r = entry["row"]
+            dt, docname = r.get("doctype"), r.get("name")
+            if not dt or not docname or not frappe.has_permission(dt, "read", doc=docname):
+                hidden_qty += number(entry["qty"])
+                hidden_doc_qty += number(entry["doc_qty"])
+                if include_coverage:
+                    hidden_covered += number(entry["lock_covered_qty"])
+                    hidden_uncovered += number(entry["net_uncovered_qty"])
+                hidden_count += 1
+                has_restricted_docs = True
+                continue
+            item = dict(
+                is_restricted=False,
+                doctype=dt,
+                doctype_label=frappe._(dt),
+                name=docname,
+                docname=docname,
+                party=r.get("party"),
+                date=r.get("date"),
+                category=entry["category"],
+                qty=entry["qty"],
+                doc_qty=entry["doc_qty"],
+            )
+            if include_coverage:
+                item.update(
+                    lock_covered_qty=entry["lock_covered_qty"],
+                    net_uncovered_qty=entry["net_uncovered_qty"],
+                )
+            results.append(item)
+        if hidden_count > 0 and (hidden_qty > 0 or hidden_doc_qty > 0):
+            restricted = dict(
+                is_restricted=True,
+                doctype="",
+                doctype_label="受限单据（无权查看明细）",
+                name="（权限受限）",
+                docname="（权限受限）",
+                party="—",
+                date="",
+                category=category_fallback,
+                qty=hidden_qty,
+                doc_qty=hidden_doc_qty,
+                restricted_count=hidden_count,
+            )
+            if include_coverage:
+                restricted.update(
+                    lock_covered_qty=hidden_covered,
+                    net_uncovered_qty=hidden_uncovered,
+                )
+            results.append(restricted)
         return results
 
-    return dict(item_code=item_code, item_name=frappe.db.get_value("Item", item_code, "item_name"),
-                warehouse=warehouse, warehouse_name=next(w.warehouse_name for w in whs if w.name == warehouse),
-                summary=summary, reservations=reservations,
-                unsettled_out_docs=documents("draft_out", "sales_orders"),
-                unsettled_in_docs=documents("draft_in", "purchase_orders"))
+    unsettled_out_docs = format_docs(
+        ledger["unsettled_out_docs"], category_fallback="draft_out", include_coverage=True
+    )
+    unsettled_in_docs = format_docs(ledger["unsettled_in_docs"], category_fallback="draft_in")
+    pending_so_docs = format_docs(ledger["pending_so_docs"], category_fallback="unreserved_so")
+    pending_po_docs = format_docs(ledger["pending_po_docs"], category_fallback="pending_po")
+
+    return dict(
+        item_code=item_code,
+        item_name=frappe.db.get_value("Item", item_code, "item_name"),
+        warehouse=warehouse,
+        warehouse_name=next(w.warehouse_name for w in whs if w.name == warehouse),
+        summary=effective_summary,
+        has_restricted_docs=has_restricted_docs,
+        reservations=reservations,
+        unsettled_out_docs=unsettled_out_docs,
+        unsettled_in_docs=unsettled_in_docs,
+        pending_so_docs=pending_so_docs,
+        pending_po_docs=pending_po_docs,
+    )
 
 
 def _order_lines(doc, lock=False):

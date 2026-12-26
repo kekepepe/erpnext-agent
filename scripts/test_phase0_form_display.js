@@ -70,9 +70,9 @@ assert.equal(format('PRIVATE-1', {item_name: '<private user text>'}, {}), 'PRIVA
         [
             '仓库', 'IMPA码', '商品名称', '简名', '英文名称', '规格', '型号', '品牌',
             '数量', '单位', '含税单价', '金额',
-            '锁仓数量', '已出库未核算', '已入库未核算', '可用数量',
+            '锁仓数量', '已出库未核算', '销售待发货', '已入库未核算', '采购在途', '可用数量',
         ],
-        'hardware_inventory.js FIXED_COLUMNS must strictly follow CR-008 header order',
+        'hardware_inventory.js FIXED_COLUMNS must strictly follow V22-REQ-04 header order',
     );
     // Multi-tier price columns must appear strictly after FIXED_COLUMNS in header rendering
     const headerFnMatch = invSrc.match(/renderTableHeader\(\)\s*\{([\s\S]*?)\n    \}/);
@@ -129,6 +129,57 @@ assert.equal(format('PRIVATE-1', {item_name: '<private user text>'}, {}), 'PRIVA
     const reportJsSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/hardware_workbench/report/product_inventory/product_inventory.js', 'utf8');
     assert.ok(reportJsSrc.includes('IMPA码 / 商品名称 / 简名 / 规格 / 型号 / 品牌'), 'product_inventory.js must update keyword label');
     assert.ok(reportJsSrc.includes('下载商品库存 Excel'), 'product_inventory.js must keep Excel download button');
+    assert.ok(reportJsSrc.includes('pending_so_qty') && reportJsSrc.includes('pending_po_qty'), 'product_inventory.js must highlight pending_so_qty and pending_po_qty');
+    assert.ok(tradeFormsSrc.includes('pending_so_qty') && tradeFormsSrc.includes('pending_po_qty'), 'trade_forms.js must display pending_so_qty and pending_po_qty');
 
-    console.log('PASS: item code/title, native money formatter, zero/stale/currency guards, system Info status, private-content preservation, and CR-008 inventory/form contracts');
+    // V22-REQ-05 & V22-REQ-07 registration and presentation contracts
+    const hooksPy = fs.readFileSync('apps/erpnext_zh/erpnext_zh/hooks.py', 'utf8');
+    assert.ok(hooksPy.includes('"workbench_dashboard"'), 'hooks.py must register workbench_dashboard in app_include_js');
+    assert.ok(hooksPy.indexOf('"workbench_dashboard"') < hooksPy.indexOf('"workbench"'), 'workbench_dashboard should load before workbench');
+
+    const wbListSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/public/js/workbench_list.js', 'utf8');
+    assert.ok(wbListSrc.includes('Returned') && wbListSrc.includes('已退回待修改'), 'workbench_list.js must style Returned workflow_state');
+
+    const wbFormSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/public/js/workbench_form.js', 'utf8');
+    assert.ok(
+        wbFormSrc.includes('before_workflow_action') &&
+        wbFormSrc.includes('hardware_erp.enterprise_roles.return_document_for_revision') &&
+        wbFormSrc.includes('const expectedModified = String(frm.doc?.modified || "").trim();') &&
+        wbFormSrc.includes('expected_modified: expectedModified') &&
+        wbFormSrc.includes('请先刷新单据') &&
+        wbFormSrc.includes('return new Promise(() => {})'),
+        'workbench_form.js must lock expectedModified on dialog open, guard blank modified, and call single-transaction return_document_for_revision',
+    );
+    assert.equal(
+        wbFormSrc.includes('record_return_reason'),
+        false,
+        'workbench_form.js must no longer call legacy two-step record_return_reason',
+    );
+    assert.ok(wbFormSrc.includes('custom_return_reason') && wbFormSrc.includes('已退回待修改'), 'workbench_form.js must render Returned indicator and reason banner');
+
+    assert.ok(
+        invSrc.includes('uncovered_draft_out_qty') &&
+        invSrc.includes('has_restricted_docs') &&
+        invSrc.includes('is_restricted') &&
+        invSrc.includes('voucherType === "Sales Order"') &&
+        invSrc.includes('data-open-dt="${esc(voucherType)}" data-open-dn="${esc(voucherNo)}"') &&
+        invSrc.includes('部分关联单据受当前岗位权限限制，已以脱敏汇总行展示'),
+        'hardware_inventory.js must use uncovered_draft_out_qty, route reservations by voucherType/voucherNo, restrict release to Sales Order, and render restricted rows',
+    );
+
+    const dashSrc = fs.readFileSync('apps/erpnext_zh/erpnext_zh/public/js/workbench_dashboard.js', 'utf8');
+    assert.ok(dashSrc.includes('hardware_erp.executive_dashboard.get_executive_dashboard'), 'workbench_dashboard.js must call get_executive_dashboard');
+    assert.ok(dashSrc.includes('hardware_erp.executive_dashboard.get_dashboard_drilldown'), 'workbench_dashboard.js must call get_dashboard_drilldown');
+    assert.ok(dashSrc.includes('window.hardware_dashboard'), 'workbench_dashboard.js must export window.hardware_dashboard');
+    assert.ok(
+        dashSrc.includes('company_currency') &&
+        dashSrc.includes('currency_breakdown') &&
+        dashSrc.includes('resolveMetricStatus') &&
+        dashSrc.includes('hw-dash-drill-tab') &&
+        dashSrc.includes('if (state.subtab) args.subtab = state.subtab;') &&
+        dashSrc.includes('hw-dash-sec-pager'),
+        'workbench_dashboard.js must enforce base currency formatting, currency_breakdown, 3-state status badges, subtab switching, and secondary_table pagination',
+    );
+
+    console.log('PASS: item code/title, native money formatter, zero/stale/currency guards, system Info status, private-content preservation, and CR-008/V22 inventory/approval/dashboard contracts');
 })().catch(error => { console.error(error); process.exitCode=1; });

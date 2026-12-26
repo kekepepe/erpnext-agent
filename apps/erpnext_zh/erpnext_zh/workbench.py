@@ -25,6 +25,16 @@ def _resolve_enterprise_role_label(roles):
     return ""
 
 
+def _resolve_dashboard_access(roles=None):
+    from hardware_erp.executive_dashboard import resolve_dashboard_access
+
+    return resolve_dashboard_access(
+        user=frappe.session.user,
+        roles=roles if roles is not None else frappe.get_roles(),
+        check_permissions=True,
+    )
+
+
 def allowed_catalog():
     from hardware_erp.statement_invoice.profiles import ALLOWED_ROLES
 
@@ -113,11 +123,13 @@ def get_context():
                                        order_by="modified desc", page_length=3):
                 recent.append(dict(doc, doctype=dt, label=frappe._(dt)))
     recent.sort(key=lambda doc: str(doc["modified"]), reverse=True)
+    roles = frappe.get_roles()
     return dict(
         user=frappe.session.user,
         groups=groups,
         recent=recent[:12],
         price_tiers=PRICE_TIERS,
         can_view_actions=bool(frappe.has_permission("Workflow Action", "read")),
-        enterprise_role_label=_resolve_enterprise_role_label(frappe.get_roles()),
+        enterprise_role_label=_resolve_enterprise_role_label(roles),
+        dashboard_access=_resolve_dashboard_access(roles),
     )

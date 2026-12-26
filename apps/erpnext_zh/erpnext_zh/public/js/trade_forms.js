@@ -374,6 +374,8 @@ $(document).ready(() => {
                 <th class="text-right">${esc(T("本单锁仓", "Locked"))}</th>
                 <th class="text-right">${esc(T("他单锁仓", "Other Locked"))}</th>
                 <th class="text-right">${esc(T("已出库未核算", "Unsettled Out"))}</th>
+                <th class="text-right">${esc(T("销售待发货", "Pending Sales"))}</th>
+                <th class="text-right">${esc(T("采购在途", "Pending Purchase"))}</th>
                 <th class="text-right">${esc(T("可用数量", "Available"))}</th>
                 <th class="text-right">${esc(T("最大可锁量", "Max Lockable"))}</th>
               </tr>
@@ -381,6 +383,8 @@ $(document).ready(() => {
             <tbody>
               ${lines.map(l => {
                 const availCls = flt(l.free_available_qty) <= 0 ? "is-danger" : "is-ok";
+                const pendingSo = l.pending_so_qty ?? l.unsettled_out_breakdown?.unreserved_so_qty ?? 0;
+                const pendingPo = l.pending_po_qty ?? l.unsettled_in_breakdown?.pending_po_qty ?? 0;
                 return `
                   <tr>
                     <td class="text-center">${esc(l.idx)}</td>
@@ -393,6 +397,8 @@ $(document).ready(() => {
                     <td class="text-right hw-inv-num"><span class="hw-so-pill is-lock">${esc(formatSoQty(l.reserved_qty))}</span></td>
                     <td class="text-right hw-inv-num">${esc(formatSoQty(l.other_reserved_qty))}</td>
                     <td class="text-right hw-inv-num">${esc(formatSoQty(l.unsettled_out_qty))}</td>
+                    <td class="text-right hw-inv-num">${flt(pendingSo) > 0 ? `<span class="hw-so-pill is-pending-so">${esc(formatSoQty(pendingSo))}</span>` : esc(formatSoQty(pendingSo))}</td>
+                    <td class="text-right hw-inv-num">${flt(pendingPo) > 0 ? `<span class="hw-so-pill is-pending-po">${esc(formatSoQty(pendingPo))}</span>` : esc(formatSoQty(pendingPo))}</td>
                     <td class="text-right hw-inv-num"><span class="hw-so-pill ${availCls}">${esc(formatSoQty(l.free_available_qty))}</span></td>
                     <td class="text-right hw-inv-num">${esc(formatSoQty(l.max_reservable_qty))}</td>
                   </tr>

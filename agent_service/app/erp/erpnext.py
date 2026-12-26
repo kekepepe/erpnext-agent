@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import httpx
@@ -11,6 +12,91 @@ from urllib.parse import quote
 
 from ..auth import get_current_actor_context
 from .port import ErpAdapter, ErpAdapterError, enforce_current_policy
+
+
+def _parse_bool(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes", "on"):
+            return True
+        if s in ("false", "0", "no", "off", ""):
+            return False
+    return False
+
+
+def _annotate_quotation_status(doc: dict[str, Any]) -> dict[str, Any]:
+    raw_status = str(doc.get("status") or "").strip()
+    lower_status = raw_status.lower()
+    raw_erp = str(doc.get("erpStatus") or "").strip()
+    # Older snapshots used status for the native state. Preserve invalidation before projection.
+    invalid = {"cancelled": "Cancelled", "expired": "Expired", "lost": "Lost"}
+    native = invalid.get(raw_erp.lower()) or invalid.get(lower_status)
+    raw_erp = native or raw_erp
+    if doc.get("docstatus") is not None:
+        ds = int(doc["docstatus"])
+    elif lower_status == "cancelled" or raw_erp == "Cancelled" or _parse_bool(doc.get("isCancelled")):
+        ds = 2
+    elif lower_status in ("submitted", "open", "ordered"):
+        ds = 1
+    else:
+        ds = 0
+    is_cancelled = _parse_bool(doc.get("isCancelled")) or ds == 2 or lower_status == "cancelled" or raw_erp == "Cancelled"
+    valid_till = str(doc.get("validTill") or "").strip()
+    is_expired = _parse_bool(doc.get("isExpired")) or raw_erp == "Expired" or lower_status == "expired"
+    if not is_expired and valid_till:
+        try:
+            is_expired = date.fromisoformat(valid_till[:10]) < date.today()
+        except ValueError:
+            pass
+    is_lost = raw_erp == "Lost" or lower_status == "lost"
+    doc["docstatus"] = 2 if is_cancelled else ds
+    doc["isCancelled"] = is_cancelled
+    doc["isExpired"] = is_expired
+    doc["erpStatus"] = raw_erp
+    doc.setdefault("validTill", valid_till)
+    if is_cancelled:
+        doc["status"] = "cancelled"
+        doc["isEffective"] = False
+        doc["warning"] = "该报价单已撤销，不可作为有效报价引用"
+    else:
+        doc["isEffective"] = bool(
+            not is_expired
+            and not is_lost
+            and ds == 1
+            and raw_erp not in ("Lost", "Expired", "Cancelled")
+        )
+        if is_expired:
+            doc["warning"] = "该报价单已过期，请重新核价"
+        elif is_lost:
+            doc["warning"] = "该报价单已失单失效，不可作为有效报价引用"
+    return doc
+
+
+def validate_quotation_readback(doc: Any, quotation_id: str) -> dict[str, Any]:
+    """Only a matching ERP record with a real lifecycle state can certify a cached quote."""
+    if (not isinstance(doc, dict) or doc.get("id") != quotation_id
+            or type(doc.get("docstatus")) not in (str, int)
+            or str(doc["docstatus"]) not in {"0", "1", "2"}
+            or any(doc.get(k) is not None and not isinstance(doc[k], str)
+                   for k in ("status", "erpStatus", "validTill"))):
+        raise ErpAdapterError(502, "INVALID_UPSTREAM_RESPONSE", "ERP 报价单号或状态无效。")
+    if doc.get("validTill") not in (None, ""):
+        try:
+            date.fromisoformat(str(doc["validTill"])[:10])
+        except ValueError:
+            raise ErpAdapterError(502, "INVALID_UPSTREAM_RESPONSE", "ERP 报价有效期无效。") from None
+    result = _annotate_quotation_status(dict(doc))
+    ds = result["docstatus"]
+    status = str(doc.get("status") or "").lower()
+    if ds == 1:
+        result["status"] = "confirmed" if status == "confirmed" else "submitted"
+    elif ds == 0:
+        result["status"] = "pending_manager" if status == "pending_manager" else "draft"
+    return result
 
 
 def _doc_id(value):
@@ -74,7 +160,9 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
             raise ErpAdapterError(resp.status_code, "INVALID_UPSTREAM_RESPONSE", "ERPNext 响应格式异常。") from None
 
         if resp.status_code >= 400:
-            err = data.get("error") or {}
+            err = data.get("error") if isinstance(data, dict) else None
+            if not isinstance(err, dict):
+                err = {}
             raise ErpAdapterError(
                 resp.status_code,
                 err.get("code", "UPSTREAM_ERROR"),
@@ -124,7 +212,15 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
 
         self._require_personal_auth()
         enforce_current_policy(tool, company=filters.get("companyId"))
-        params = {k: ",".join(v) if isinstance(v, list) else v for k, v in filters.items() if v not in ("", None, [])}
+        params = {}
+        for k, v in filters.items():
+            if v in ("", None, []):
+                continue
+            if k == "includeCancelled":
+                if _parse_bool(v):
+                    params[k] = "true"
+                continue
+            params[k] = ("true" if v else "false") if isinstance(v, bool) else (",".join(v) if isinstance(v, list) else v)
         result = self._request("GET", route + "?" + urlencode(params))
         key = "items" if route == "documents" else "rows"
         if not isinstance(result, dict) or not isinstance(result.get(key), list):
@@ -139,14 +235,25 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
         return result
 
     def search_documents(self, *, operator, role, **filters):
-        return self._session_query("search_documents", "documents", filters)
+        result = self._session_query("search_documents", "documents", filters)
+        include_cancelled = _parse_bool(filters.get("includeCancelled")) or str(filters.get("status") or "").strip().lower() == "cancelled"
+        if filters.get("docType") == "quotation":
+            items = []
+            for row in result["items"]:
+                _annotate_quotation_status(row)
+                if not include_cancelled and row.get("isCancelled"):
+                    continue
+                items.append(row)
+            result["items"] = items
+        return result
 
     def get_stock(self, *, operator, role, **filters):
         result = self._session_query("get_stock", "stock", filters)
         for row in result["rows"]:
             # Older sites do not distinguish reservations from ordinary order demand.
             for field in ("impaCode", "shortName", "taxInclusiveRate", "amount", "reservedStockQty",
-                          "unsettledOutQty", "unsettledInQty", "freeAvailableQty"):
+                          "unsettledOutQty", "pendingSoQty", "unsettledInQty", "pendingPoQty",
+                          "coveredDraftOutQty", "uncoveredDraftOutQty", "freeAvailableQty"):
                 row.setdefault(field, None)
         return result
 
@@ -232,7 +339,8 @@ class ErpNextBusinessApiAdapter(ErpAdapter):
 
     def get_quotation(self, *, operator: str, role: str, quotation_id: str) -> dict[str, Any]:
         enforce_current_policy("read_document")
-        return self._trade_request("GET", f"quotations/{_doc_id(quotation_id)}")
+        doc = self._trade_request("GET", f"quotations/{_doc_id(quotation_id)}")
+        return validate_quotation_readback(doc, quotation_id)
 
     def submit_quotation_for_manager(
         self,

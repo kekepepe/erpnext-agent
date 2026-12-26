@@ -1508,3 +1508,108 @@ test('v2.2 · V22-REQ-03 草稿保存与 AI 风险分析解耦展示、缺失毛
   assert.ok(cssSrc.includes('.hw-inv-btn-adjust'));
   assert.ok(cssSrc.includes('.hw-inv-adjust-delta'));
 });
+
+test('v2.2 Batch 2 · V22-REQ-04/05/06/07 纯中文标签契约与零悬浮球红线守卫', async () => {
+  const {
+    FIELD_ZH,
+    RESULT_METRIC_ZH,
+    DOCUMENT_STATUS_ZH,
+    formatFieldLabel,
+    formatResultMetricLabel,
+    formatDocumentStatus,
+    formatResultMetricValue,
+  } = await loadZhLabels();
+  const HAS_ASCII_ENGLISH = /[A-Za-z]/;
+
+  const expectedFieldPairs = {
+    pendingSoQty: '销售待发货',
+    pendingPoQty: '采购在途',
+    coveredDraftOutQty: '锁仓已覆盖出库草稿',
+    uncoveredDraftOutQty: '未覆盖出库草稿',
+    cancelled: '已撤销',
+    expired: '已过期',
+    isEffective: '是否有效',
+    Returned: '已退回待修改',
+    returned: '已退回待修改',
+  };
+  for (const [key, expectedZh] of Object.entries(expectedFieldPairs)) {
+    assert.equal(FIELD_ZH[key], expectedZh, `FIELD_ZH.${key} must equal ${expectedZh}`);
+    assert.equal(RESULT_METRIC_ZH[key], expectedZh, `RESULT_METRIC_ZH.${key} must equal ${expectedZh}`);
+    assert.equal(formatFieldLabel(key), expectedZh);
+    assert.equal(formatResultMetricLabel(key), expectedZh);
+    assert.equal(HAS_ASCII_ENGLISH.test(expectedZh), false, `${key} label leaked English: ${expectedZh}`);
+  }
+
+  for (const [status, expectedZh] of [
+    ['cancelled', '已撤销'],
+    ['expired', '已过期'],
+    ['Returned', '已退回待修改'],
+    ['returned', '已退回待修改'],
+  ]) {
+    assert.equal(DOCUMENT_STATUS_ZH[status], expectedZh);
+    assert.equal(formatDocumentStatus(status), expectedZh);
+    assert.equal(formatResultMetricValue('status', status), expectedZh);
+  }
+  assert.equal(formatResultMetricValue('isEffective', true), '是');
+  assert.equal(formatResultMetricValue('isEffective', false), '否');
+
+  // Ensure CR-007 zero-floating-orb / drawer redline holds across all Batch 2 frontend files
+  const batch2Files = [
+    'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js',
+    'apps/erpnext_zh/erpnext_zh/public/js/workbench_dashboard.js',
+    'apps/erpnext_zh/erpnext_zh/public/js/workbench.js',
+    'apps/erpnext_zh/erpnext_zh/public/js/workbench_form.js',
+    'apps/erpnext_zh/erpnext_zh/public/js/workbench_list.js',
+    'apps/erpnext_zh/erpnext_zh/public/css/workbench.css',
+  ];
+  for (const rel of batch2Files) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const forbidden of ['hw-copilot-drawer', 'hw-copilot-orb', 'FloatingDrawerView', 'FloatingOrb', '悬浮对话抽屉']) {
+      assert.equal(src.includes(forbidden), false, `${rel} must not contain forbidden token: ${forbidden}`);
+    }
+  }
+
+  // Batch 2 Slice 3 audit sync contracts (#1, #5, #6, #14, #17, #18)
+  const formSrc = fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/public/js/workbench_form.js'), 'utf8');
+  assert.ok(
+    formSrc.includes('hardware_erp.enterprise_roles.return_document_for_revision') &&
+      formSrc.includes('const expectedModified = String(frm.doc?.modified || "").trim();') &&
+      formSrc.includes('expected_modified: expectedModified') &&
+      formSrc.includes('请先刷新单据') &&
+      formSrc.includes('return new Promise(() => {})'),
+    'Audit #1: workbench_form.js must lock expectedModified on dialog open, guard blank modified, and call atomic return_document_for_revision',
+  );
+  assert.equal(formSrc.includes('record_return_reason'), false, 'Audit #1: legacy record_return_reason must be removed');
+
+  const invSrc = fs.readFileSync(
+    path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/hardware_workbench/page/hardware_inventory/hardware_inventory.js'),
+    'utf8',
+  );
+  assert.ok(invSrc.includes('unsettled_out_breakdown?.uncovered_draft_out_qty'), 'Audit #6: adjust warning must use uncovered_draft_out_qty');
+  assert.ok(
+    invSrc.includes('has_restricted_docs') &&
+      invSrc.includes('is_restricted') &&
+      invSrc.includes('voucherType === "Sales Order"') &&
+      invSrc.includes('data-open-dt="${esc(voucherType)}" data-open-dn="${esc(voucherNo)}"') &&
+      invSrc.includes('if (voucherType !== "Sales Order" || !so) return;') &&
+      invSrc.includes('部分关联单据受当前岗位权限限制，已以脱敏汇总行展示'),
+    'Audit #5: inventory drilldown must route reservations by voucherType/voucherNo, block non-SO release, and render restricted anonymous rows',
+  );
+
+  const dashSrc = fs.readFileSync(path.join(ROOT, 'apps/erpnext_zh/erpnext_zh/public/js/workbench_dashboard.js'), 'utf8');
+  assert.equal(
+    dashSrc.includes('formatMoney(displayVal, row.currency'),
+    false,
+    'Audit #14: dashboard drilldown must never format base-currency values with foreign row.currency',
+  );
+  assert.ok(dashSrc.includes('company_currency') && dashSrc.includes('currency_breakdown'), 'Audit #14: base currency & breakdown support required');
+  assert.ok(
+    dashSrc.includes('resolveMetricStatus') &&
+      dashSrc.includes('风险预警') &&
+      dashSrc.includes('hw-dash-drill-tab') &&
+      dashSrc.includes('if (state.subtab) args.subtab = state.subtab;') &&
+      dashSrc.includes('hw-dash-split-tabs') &&
+      dashSrc.includes('hw-dash-sec-pager'),
+    'Audit #17/#18: subtab switching, 3-state status differentiation, and secondary_table split/pagination required',
+  );
+});

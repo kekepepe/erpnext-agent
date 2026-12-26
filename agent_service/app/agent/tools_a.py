@@ -450,11 +450,67 @@ class Toolbox:
             forbidden()
         if raw.get("companyId") != self.session["companyId"]:
             forbidden()
-        data = {k: raw.get(k) for k in ("id", "status", "revision", "customerId", "grandTotal", "currency", "priceList")}
+        raw_status = str(raw.get("status") or "").strip()
+        lower_status = raw_status.lower()
+        raw_erp = str(raw.get("erpStatus") or "").strip()
+        if raw.get("docstatus") is not None:
+            ds = int(raw["docstatus"])
+        elif lower_status == "cancelled" or raw_erp == "Cancelled" or raw.get("isCancelled"):
+            ds = 2
+        elif lower_status in ("submitted", "open", "ordered"):
+            ds = 1
+        else:
+            ds = 0
+        is_cancelled = bool(raw.get("isCancelled")) or ds == 2 or lower_status == "cancelled" or raw_erp == "Cancelled"
+        valid_till = str(raw.get("validTill") or "").strip()
+        is_expired = bool(raw.get("isExpired")) or raw_erp == "Expired" or lower_status == "expired"
+        if not is_expired and valid_till:
+            try:
+                is_expired = date.fromisoformat(valid_till[:10]) < date.today()
+            except ValueError:
+                pass
+        is_lost = raw_erp == "Lost" or lower_status == "lost"
+        is_effective = bool(
+            not is_cancelled and not is_expired and not is_lost and ds == 1 and raw_erp not in ("Lost", "Expired", "Cancelled")
+        )
+        warnings = []
+        warning = raw.get("warning") or ""
+        if is_cancelled:
+            effective_status = "cancelled"
+            warning = warning or "该报价单已撤销，不可作为有效报价引用"
+            warnings.append(warning)
+        elif is_expired:
+            effective_status = raw_status or ("submitted" if ds == 1 else "draft")
+            warning = warning or "该报价单已过期，请重新核价"
+            warnings.append(warning)
+        elif is_lost:
+            effective_status = raw_status or ("submitted" if ds == 1 else "draft")
+            warning = warning or "该报价单已失单失效，不可作为有效报价引用"
+            warnings.append(warning)
+        else:
+            effective_status = raw_status or ("submitted" if ds == 1 else "draft")
+
+        data = {
+            k: raw.get(k)
+            for k in ("id", "revision", "customerId", "grandTotal", "currency", "priceList")
+        }
+        data.update(
+            status=effective_status,
+            docstatus=2 if is_cancelled else ds,
+            erpStatus=raw_erp,
+            validTill=valid_till,
+            isCancelled=is_cancelled,
+            isExpired=is_expired,
+            isEffective=is_effective,
+        )
+        if warning:
+            data["warning"] = warning
         data["lines"] = [{k: line.get(k) for k in ("productId", "productName", "quantity", "rate", "amount", "uom")}
                          for line in raw.get("lines", [])]
         summary = "已读取授权报价单" + ("，页面未保存内容未纳入" if doc.get("isDirty") else "")
-        return data, summary, "ok", []
+        if warning:
+            summary += f"（{warning}）"
+        return data, summary, "ok", warnings
 
     def execute(self, name, p):
         status, warnings = "ok", []

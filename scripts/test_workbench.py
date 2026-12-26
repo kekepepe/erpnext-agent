@@ -6,12 +6,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-PATH = Path(__file__).resolve().parents[1] / 'apps/erpnext_zh/erpnext_zh/workbench.py'
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'apps/hardware_erp') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'apps/hardware_erp'))
+PATH = ROOT / 'apps/erpnext_zh/erpnext_zh/workbench.py'
 
 class WorkbenchTests(unittest.TestCase):
     def setUp(self):
         self.frappe = types.SimpleNamespace(
-            whitelist=lambda: lambda fn: fn,
+            whitelist=lambda *a, **kw: lambda fn: fn,
             session=types.SimpleNamespace(user='buyer@example.invalid'),
             PermissionError=PermissionError,
             throw=Mock(side_effect=PermissionError),
@@ -183,5 +186,58 @@ class WorkbenchTests(unittest.TestCase):
                     dt, fields=["name", "modified", "docstatus"], order_by="modified desc", page_length=3)
                 self.assertEqual([(r["doctype"], r["name"]) for r in result["recent"]],
                                  [(dt, "RETURN"), (dt, "ORIGINAL")])
+
+    def test_v22_dashboard_access_across_four_enterprise_roles_and_doctype_perms(self):
+        self.frappe.has_permission.return_value = True
+
+        # Administrator gets full access even with empty roles list
+        self.frappe.session.user = "Administrator"
+        self.frappe.get_roles.return_value = []
+        self.assertEqual(
+            self.module.get_context()["dashboard_access"],
+            {"enabled": True, "scope": "full", "sections": {"sales": True, "inventory": True, "finance": True}},
+        )
+
+        # Full-access roles: System Manager, 企业主管, 财务与采购负责人
+        self.frappe.session.user = "lead@example.invalid"
+        for role in ("System Manager", "企业主管", "财务与采购负责人"):
+            with self.subTest(role=role):
+                self.frappe.get_roles.return_value = [role]
+                self.assertEqual(
+                    self.module.get_context()["dashboard_access"],
+                    {"enabled": True, "scope": "full", "sections": {"sales": True, "inventory": True, "finance": True}},
+                )
+
+        # Inventory-only roles: 仓库负责人, Stock Manager
+        for role in ("仓库负责人", "Stock Manager"):
+            with self.subTest(role=role):
+                self.frappe.get_roles.return_value = [role]
+                self.assertEqual(
+                    self.module.get_context()["dashboard_access"],
+                    {"enabled": True, "scope": "inventory_only", "sections": {"sales": False, "inventory": True, "finance": False}},
+                )
+
+        # Clerk & unprivileged roles: disabled
+        for roles in (["业务员"], []):
+            self.frappe.get_roles.return_value = roles
+            self.assertEqual(
+                self.module.get_context()["dashboard_access"],
+                {"enabled": False, "scope": "none", "sections": {"sales": False, "inventory": False, "finance": False}},
+            )
+
+        # Underlying DocType read permission check still blocks data leakage
+        self.frappe.get_roles.return_value = ["企业主管"]
+        self.frappe.has_permission.side_effect = lambda dt, perm: dt in {"Company", "Warehouse", "Item", "Bin"} and perm == "read"
+        self.assertEqual(
+            self.module.get_context()["dashboard_access"],
+            {"enabled": True, "scope": "inventory_only", "sections": {"sales": False, "inventory": True, "finance": False}},
+        )
+
+        self.frappe.get_roles.return_value = ["仓库负责人"]
+        self.frappe.has_permission.side_effect = lambda dt, perm: False
+        self.assertEqual(
+            self.module.get_context()["dashboard_access"],
+            {"enabled": False, "scope": "none", "sections": {"sales": False, "inventory": False, "finance": False}},
+        )
 
 if __name__ == '__main__': unittest.main()

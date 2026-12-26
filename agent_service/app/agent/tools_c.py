@@ -63,7 +63,41 @@ def options(repo, kind):
 
 def read(repo, kind, target):
     if kind == "quotation":
-        return repo.erp.get_quotation(**repo.kw, quotation_id=target)
+        doc = repo.erp.get_quotation(**repo.kw, quotation_id=target)
+        if isinstance(doc, dict):
+            raw_status = str(doc.get("status") or "").strip()
+            lower_status = raw_status.lower()
+            raw_erp = str(doc.get("erpStatus") or "").strip()
+            ds = int(doc["docstatus"]) if doc.get("docstatus") is not None else (
+                2 if lower_status == "cancelled" or raw_erp == "Cancelled" or doc.get("isCancelled") else (
+                    1 if lower_status in ("submitted", "open", "ordered") else 0
+                )
+            )
+            is_cancelled = bool(doc.get("isCancelled")) or ds == 2 or lower_status == "cancelled" or raw_erp == "Cancelled"
+            valid_till = str(doc.get("validTill") or "").strip()
+            is_expired = bool(doc.get("isExpired")) or raw_erp == "Expired" or lower_status == "expired"
+            if not is_expired and valid_till:
+                try:
+                    is_expired = date.fromisoformat(valid_till[:10]) < date.today()
+                except ValueError:
+                    pass
+            is_lost = raw_erp == "Lost" or lower_status == "lost"
+            doc["docstatus"] = 2 if is_cancelled else ds
+            doc["isCancelled"] = is_cancelled
+            doc["isExpired"] = is_expired
+            if is_cancelled:
+                doc["status"] = "cancelled"
+                doc["isEffective"] = False
+                doc["warning"] = doc.get("warning") or "该报价单已撤销，不可作为有效报价引用"
+            elif is_expired:
+                doc["isEffective"] = False
+                doc["warning"] = doc.get("warning") or "该报价单已过期，请重新核价"
+            elif is_lost:
+                doc["isEffective"] = False
+                doc["warning"] = doc.get("warning") or "该报价单已失单失效，不可作为有效报价引用"
+            else:
+                doc["isEffective"] = bool(ds == 1 and raw_erp not in ("Lost", "Expired", "Cancelled"))
+        return doc
     doc = repo.erp.get_order(**repo.kw, order_id=target)
     if doc.get("orderType") != kind:
         forbidden()
@@ -311,6 +345,11 @@ def validate(repo, draft, exclude=""):
         issues.append("请先人工核对英文原单与商品匹配。")
     if draft["action"] == "update":
         old = read(repo, kind, draft["targetDocId"])
+        if old.get("docstatus") == 2 or old.get("status") == "cancelled" or old.get("isCancelled"):
+            msg = "该报价单已撤销，不可作为有效报价修改或引用。" if kind == "quotation" else "原单已撤销，不可修改。"
+            raise ErpAdapterError(409, "DRAFT_NOT_EDITABLE", msg)
+        if kind == "quotation" and (old.get("isExpired") or str(old.get("erpStatus") or "") in ("Expired", "Lost")):
+            raise ErpAdapterError(409, "DRAFT_NOT_EDITABLE", "该报价单已过期或失效，请重新核价并新建报价单。")
         if old.get("docstatus") != 0 or old.get("status") != "draft":
             raise ErpAdapterError(409, "DRAFT_NOT_EDITABLE", "原单已锁定。")
         if str(old.get("revision") or old.get("version")) != str(draft.get("targetVersion")):

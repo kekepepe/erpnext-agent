@@ -1,15 +1,25 @@
 ---
 project: ERPNext-agent
 status: active
-current_phase: v2.2 Reliability & Honesty Hardening (V22-REQ-01/02/03: Separated Stock Adjustment + Own-Lock Shortage Accuracy + Decoupled Honest Approval Analysis)
-current_task: v2.1 CR-008–CR-012 committed locally (ee932e9, 57efd82, 51bcc06, 9737093, 49e061b); v2.2 (V22-REQ-01/02/03) local implementation, automated gates, 12.25 live ERPNext P0 #1/#2/#4 verification, and Orca browser verification COMPLETE on feat/agent-erp-v2 (uncommitted) — awaiting owner live trial and commit decision
+current_phase: v2.2 Batch 2 (V22-REQ-04 to V22-REQ-07)
+current_task: Batch 1 committed locally at 9b733a8; Batch 2 (V22-REQ-04–07) local integration, dual-model audit, and 4-role browser verification COMPLETE and committed locally on feat/agent-erp-v2 — awaiting explicit owner confirmation for remote git push.
 last_updated: 2026-12-26
-updated_by: Antigravity (Gemini Neon XHigh)
+updated_by: Codex
 ---
 
 # AI Project Handoff
 
 ## Current Objective
+
+### 2026-12-26 v2.2 Batch 2 本地集成与验收（V22-REQ-04～07）
+
+- **基线与分工**　`feat/agent-erp-v2`，HEAD `9b733a8`。按 [v2.2 PRD §4.2](01-需求与设计/v2.2-产品需求规格说明书.md) 续接。上轮回执记录了前端 Neon High `task_24d52dfb2727`、后端二审修复 Astra High `task_d63f339ec06b`、独立复审 Neon High `task_e99f5276dbf0`。本轮没有恢复旧会话，集成验收由 Codex 完成。Batch 2 尚未提交或推送，暂存时注意包括新增的 `executive_dashboard.py`、`workbench_dashboard.js` 和 `test_executive_dashboard.py`，排除 output 样本清单。
+- **配置与真实入口**　首次运行 `validate-enterprise-site.py` 在 `Workflow State/Returned` 返回 404。通过本机 `hardware_erp.enterprise_roles.apply_enterprise_configuration` 执行不带人员清单的配置差异检查、应用、复查。仅 9 条工作流需更新，复查所有变更计数均为 0。验证主档 Warning、9 条审批流、4 岗位、8 个账号和 12.25 合成用例。8080 Desk 内嵌页和 8096 独立页均已加载，后者健康检查显示 ERPNext 已连接。未请求外部模型。
+- **库存**　`inventory_control.py`、`business_api.py`、库存台账及报表拆分出入库草稿和待发、在途。实站 12 行 × 5 项核对，列表、接口汇总和钻取合计 60/60 相符。实际下载的 Excel 回读为 24 列、12 行数据，含税库存金额与看板同为 55,370 元。仓管浏览器抽查 610101 锁仓 15、610312 出库草稿 8、610418 入库草稿 20 和采购在途 10（`PUR-ORD-2026-00050`）。`SAL-ORD-2026-00012` 对应行自有锁仓 15、缺口 0、自由量仍为 45。Frappe 站内调用库存服务在同一测试事务验证 10→7 后改名仍为 7、资料与调库冲突 409、未确认清零 422、确认后为 0。末尾主动抛出测试异常阻止提交，REST 复查临时商品及 3 张库存单均不存在。
+- **审批与报价**　`enterprise_roles.py`、`trade_fields.py`、配置/校验脚本和表单列表已接入退回重提。业务员经 ERP API 建临时采购、销售订单，财务采购负责人和主管分别在 Orca 表单填原因退回。两单列表和桌面表单橙标、原因横幅及每单一条原因评论均已核对。业务员改数量 1→2 并保存、重提，两位审批人分别批准，服务端均为 Approved / 1。原生撤销后经站点维护入口 `frappe.client.delete` 清理，未增授岗位删除权。临时报价提交再撤销，详情为 cancelled、isCancelled=true、isEffective=false，默认列表排除，includeCancelled=true 可见。三类临时草稿另行实站回读，行号和行 ID 齐全。Agent 审批分析均为 PENDING_VERIFICATION，注入分析异常后保存成功与分析失败分开返回。另用真实 ERP 会话调用 Agent 适配器，确认已撤销报价附不可引用警告。各轮临时业务单均已清理并验证不存在。
+- **看板**　`executive_dashboard.py`、`workbench.py`、`workbench_dashboard.js` 及挂载、样式文件提供 15 项指标。Orca 四个独立浏览器会话与接口均验证主管和财务各 15 项、仓管仅库存 5 项、业务员 0 项。仓管跨域、业务员全局明细共 4 次直接访问均为 403。主管逐项打开 15 个弹窗，待发货明细成功跳转至 `SAL-ORD-2026-00012`。样本站部分指标无发票或收付款，仅验证空态与待核实提示。未做生产规模性能测试、真实经营数据或财务口径签收。
+- **回归**　PRD §4 全量命令中 `unittest` 186、`pytest` 212、Node 42 项通过。前端语法及生产构建通过，保留 Starlette 弃用和 Vite 大分块提示。隐私检查覆盖 Git 跟踪文件和 3 个新增源文件，按本地员工姓名、邮箱、公司、口令及常见密钥模式比对。仅命中已有测试假密钥和示例占位口令，不含忽略的本地数据、未跟踪样本或 Git 历史。
+- **布局复验**　1440 像素视口发现三个经营区上下堆叠，Neon High `task_418a1fbdcfc9` 仅修正 `workbench.css`。执行 `./scripts/phase0-workbench-start.sh` 重建迁移后，`./scripts/phase0-check.sh` 和 `scripts/validate-enterprise-site.py` 均通过，配置差异仍全为 0。浏览器 CSS 版本 `8fc09e624b4bf482` 与工作区及 HTTP 内容一致。1280 / 1366 / 1440 像素均呈等宽三列，1024 / 480 像素按域换行，均无横向溢出。最终版本 15 个明细弹窗和销售订单跳转复测通过，四岗位和独立入口控制台 0 错误。测试用独立浏览器配置已移除。
 
 ### 2026-12-26 v2.2（三大 P0 可靠性与诚实性加固：库存调库物理分离与乐观锁、AI 订单自有锁仓缺口精准核算、AI 建单回执与诚实审批分析解耦）完成全链路验收
 
@@ -38,7 +48,7 @@ updated_by: Antigravity (Gemini Neon XHigh)
   - **Orca 真实浏览器验收（`http://localhost:8080/desk/hardware-inventory`，应用控制台 0 报错）**：
     - 管理员态：行内「编辑」数量列只读提示「调库请点右侧“调库”」（无 `input[data-field="qty"]`）；点击「调库」弹窗实时展示 `现存 60 / 锁仓 15 / 出库未核算 0 / 可用 45` 及初开中性预览「目标数量与当前实时现存一致，无需调整」，留空拦截、输入 `0` 显示高危清零提醒并弹出二次确认框（测试后取消未改库）；
     - 只读业务员态：顶部显示「当前岗位仅查看库存」，全部 50 行「🔒 编辑」「🔒 调库」与顶部新增/建仓按钮合计 `102/102` 均为 `disabled` 锁定态。
-  - **待所有者确认**：v2.2 Batch 1（`V22-REQ-01～03`）全部变更仅在本地 `feat/agent-erp-v2` 工作区（未执行 `git commit` / `git push`），请实机体验后决定是否执行本地提交；另已于 2026-12-26 完成「下一步优化 1（五项口径/审批/报价问题代码级复核：`V22-REQ-04～06`）」与「下一步优化 2（首页老板经营看板 15 项可点击穿透指标：`V22-REQ-07`）」的需求规格收编入 [v2.2-产品需求规格说明书.md](./01-需求与设计/v2.2-产品需求规格说明书.md)（标记为 Batch 2，**未动代码，待所有者审阅确认后排期实施**）。
+  - **后续状态**：Batch 1 已本地提交为 `9b733a8`。Batch 2 已获批准，见上方集成记录。
 
 ### 2026-12-26 CR-012 方案 A（采销红字账务合并进「采购发票 / 销售发票」，保留实物退货入口）完成全链路验收
 
@@ -1308,6 +1318,11 @@ Do not start:
 during the current task.
 
 ## Next Actions
+
+### v2.2 Batch 2
+
+- [x] V22-REQ-04～07 本地集成、12.25 合成站与浏览器验收完成。可从 [工作台](http://localhost:8080/desk/hardware-workbench) 和 [商品库存](http://localhost:8080/desk/hardware-inventory) 复核。
+- [ ] 所有者试用并决定是否单独提交 Batch 2。正式经营核对仍需有发票、回款、红字及多币种的获授权验收数据和财务签收。
 
 ### 当前 P0 执行队列（下方 P0.5 等为历史检查表）
 

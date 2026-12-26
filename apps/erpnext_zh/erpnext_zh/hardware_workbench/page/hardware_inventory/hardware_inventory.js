@@ -34,10 +34,12 @@
     {key: "uom", labelZh: "单位", labelEn: "UOM", width: 76, group: "main", align: "center"},
     {key: "tax_inclusive_rate", labelZh: "含税单价", labelEn: "Tax-Incl. Rate", width: 108, group: "main", align: "right"},
     {key: "amount", labelZh: "金额", labelEn: "Amount", width: 116, group: "main", align: "right"},
-    // Lock & unsettled control section (4 columns)
+    // Lock & unsettled control section (6 columns)
     {key: "reserved_stock_qty", labelZh: "锁仓数量", labelEn: "Locked Qty", width: 92, group: "control", align: "right"},
     {key: "unsettled_out_qty", labelZh: "已出库未核算", labelEn: "Unsettled Out", width: 110, group: "control", align: "right"},
+    {key: "pending_so_qty", labelZh: "销售待发货", labelEn: "Pending Sales", width: 100, group: "control", align: "right"},
     {key: "unsettled_in_qty", labelZh: "已入库未核算", labelEn: "Unsettled In", width: 110, group: "control", align: "right"},
+    {key: "pending_po_qty", labelZh: "采购在途", labelEn: "Pending Purchase", width: 96, group: "control", align: "right"},
     {key: "free_available_qty", labelZh: "可用数量", labelEn: "Available Qty", width: 92, group: "control", align: "right"},
   ];
 
@@ -51,10 +53,12 @@
   };
 
   const CATEGORY_ZH = {
-    draft_out: "草稿出库待核算",
-    unreserved_so: "销售订单未锁待发",
-    draft_in: "草稿入库待核算",
-    pending_po: "采购订单未到货",
+    draft_out: "出库草稿待核算",
+    unreserved_so: "销售订单待发货",
+    pending_so: "销售订单待发货",
+    draft_in: "入库草稿待核算",
+    pending_po: "采购订单在途未到货",
+    restricted: "权限受限汇总",
   };
 
   function colLabel(col) {
@@ -268,7 +272,41 @@
         error: "",
       };
       this.renderShell();
+      this.applyRouteOptions();
       this.load();
+    }
+
+    applyRouteOptions() {
+      const opts = frappe.route_options;
+      if (!opts || typeof opts !== "object") return false;
+      let changed = false;
+      if (opts.company !== undefined && opts.company !== null) {
+        this.state.filters.company = String(opts.company || "");
+        changed = true;
+      }
+      if (opts.warehouse !== undefined && opts.warehouse !== null) {
+        this.state.filters.warehouse = String(opts.warehouse || "");
+        changed = true;
+      }
+      if (opts.keyword !== undefined || opts.item_code !== undefined) {
+        this.state.filters.keyword = String(opts.keyword ?? opts.item_code ?? "").trim();
+        if (this.$keyword) this.$keyword.value = this.state.filters.keyword;
+        changed = true;
+      }
+      if (changed) {
+        this.state.filters.page = 1;
+        this.editingRowId = null;
+        frappe.route_options = null;
+      }
+      return changed;
+    }
+
+    getPendingSoQty(row) {
+      return parseDecimal(row?.pending_so_qty ?? row?.unsettled_out_breakdown?.unreserved_so_qty) || 0;
+    }
+
+    getPendingPoQty(row) {
+      return parseDecimal(row?.pending_po_qty ?? row?.unsettled_in_breakdown?.pending_po_qty) || 0;
     }
 
     renderShell() {
@@ -671,23 +709,32 @@
       let pageAmount = 0;
       let pageLocked = 0;
       let pageUnsettledOut = 0;
+      let pagePendingSo = 0;
       let pageUnsettledIn = 0;
+      let pagePendingPo = 0;
+      let pageFreeAvail = 0;
       for (const r of rows) {
         pageQty += parseDecimal(r.qty) || 0;
         pageAmount += parseDecimal(r.amount) || 0;
         pageLocked += parseDecimal(r.reserved_stock_qty) || 0;
         pageUnsettledOut += parseDecimal(r.unsettled_out_qty) || 0;
+        pagePendingSo += this.getPendingSoQty(r);
         pageUnsettledIn += parseDecimal(r.unsettled_in_qty) || 0;
+        pagePendingPo += this.getPendingPoQty(r);
+        pageFreeAvail += parseDecimal(r.free_available_qty) || 0;
       }
       const taxRate = this.state.tax_rate || 13;
       this.$kpiStrip.innerHTML = `
         <div class="hw-inv-kpi"><span>${esc(T("总台账行", "Total Rows"))}</span><b>${esc(this.state.total_rows)}</b></div>
         <div class="hw-inv-kpi"><span>${esc(T("本页数量合计", "Page Qty"))}</span><b>${esc(fmtQty(pageQty))}</b></div>
         <div class="hw-inv-kpi"><span>${esc(T("本页含税金额", "Page Amount"))}</span><b>¥${esc(fmtMoney(pageAmount))}</b></div>
-        <div class="hw-inv-kpi is-lock"><span>${esc(T("本页锁仓", "Page Locked"))}</span><b>${esc(fmtQty(pageLocked))}</b></div>
-        <div class="hw-inv-kpi is-out"><span>${esc(T("出库未核算", "Unsettled Out"))}</span><b>${esc(fmtQty(pageUnsettledOut))}</b></div>
-        <div class="hw-inv-kpi is-in"><span>${esc(T("入库未核算", "Unsettled In"))}</span><b>${esc(fmtQty(pageUnsettledIn))}</b></div>
-        <div class="hw-inv-kpi-note">${esc(T("计价口径：默认增值税含税单价", "Pricing Basis: VAT-inclusive rate"))}（${esc(taxRate)}%）· ${esc(T("点击锁仓或未核算数字可钻取明细", "Click lock or unsettled numbers for drilldown"))}</div>
+        <div class="hw-inv-kpi is-lock"><span>${esc(T("锁仓数量", "Locked Qty"))}</span><b>${esc(fmtQty(pageLocked))}</b></div>
+        <div class="hw-inv-kpi is-out"><span>${esc(T("已出库未核算", "Unsettled Out"))}</span><b>${esc(fmtQty(pageUnsettledOut))}</b></div>
+        <div class="hw-inv-kpi is-pending-so"><span>${esc(T("销售待发货", "Pending Sales"))}</span><b>${esc(fmtQty(pagePendingSo))}</b></div>
+        <div class="hw-inv-kpi is-in"><span>${esc(T("已入库未核算", "Unsettled In"))}</span><b>${esc(fmtQty(pageUnsettledIn))}</b></div>
+        <div class="hw-inv-kpi is-pending-po"><span>${esc(T("采购在途", "Pending Purchase"))}</span><b>${esc(fmtQty(pagePendingPo))}</b></div>
+        <div class="hw-inv-kpi is-ok"><span>${esc(T("可用数量", "Available Qty"))}</span><b>${esc(fmtQty(pageFreeAvail))}</b></div>
+        <div class="hw-inv-kpi-note">${esc(T("计价口径：默认增值税含税单价", "Pricing Basis: VAT-inclusive rate"))}（${esc(taxRate)}%）· ${esc(T("点击锁仓、未核算或在途数字可钻取同源明细", "Click lock, unsettled, or in-transit numbers for drilldown"))}</div>
       `;
     }
 
@@ -759,24 +806,45 @@
       if (kind === "out") {
         const val = parseDecimal(row.unsettled_out_qty) || 0;
         const b = row.unsettled_out_breakdown || {};
-        const tip = `${T("草稿出库", "Draft Out")} ${fmtQty(b.draft_out_qty || 0)} + ${T("销售未锁", "Unreserved SO")} ${fmtQty(b.unreserved_so_qty || 0)}`;
+        const draftTotal = parseDecimal(b.draft_out_total_qty ?? b.draft_out_qty ?? val) || 0;
+        const covered = parseDecimal(b.covered_draft_out_qty) || 0;
+        const uncovered = parseDecimal(b.uncovered_draft_out_qty ?? val) || 0;
+        const tip = `${T("出库草稿总计", "Draft Out Total")} ${fmtQty(draftTotal)} · ${T("锁仓已覆盖", "Lock Covered")} ${fmtQty(covered)} · ${T("净占用自由库存", "Net Uncovered")} ${fmtQty(uncovered)}`;
         if (val > 0) {
           return `<button type="button" class="hw-inv-badge is-out" data-action="lock-details" data-row-id="${esc(row.row_id)}" title="${esc(tip)}">${esc(fmtQty(val))}</button>`;
         }
+        if (draftTotal > 0 || covered > 0) {
+          return `<button type="button" class="hw-inv-badge is-muted-badge" data-action="lock-details" data-row-id="${esc(row.row_id)}" title="${esc(tip)}">0</button>`;
+        }
         return `<span class="hw-inv-zero" title="${esc(tip)}">0</span>`;
+      }
+      if (kind === "pending_so") {
+        const val = this.getPendingSoQty(row);
+        const tip = T("点击查看销售待发货订单明细", "Click to view pending sales order details");
+        if (val > 0) {
+          return `<button type="button" class="hw-inv-badge is-pending-so" data-action="lock-details" data-row-id="${esc(row.row_id)}" title="${esc(tip)}">${esc(fmtQty(val))}</button>`;
+        }
+        return `<span class="hw-inv-zero">0</span>`;
       }
       if (kind === "in") {
         const val = parseDecimal(row.unsettled_in_qty) || 0;
-        const b = row.unsettled_in_breakdown || {};
-        const tip = `${T("草稿入库", "Draft In")} ${fmtQty(b.draft_in_qty || 0)} + ${T("采购未到货", "Pending PO")} ${fmtQty(b.pending_po_qty || 0)}`;
+        const tip = T("仅统计已开入库草稿单，点击查看明细", "Draft inbound documents only; click for details");
         if (val > 0) {
           return `<button type="button" class="hw-inv-badge is-in" data-action="lock-details" data-row-id="${esc(row.row_id)}" title="${esc(tip)}">${esc(fmtQty(val))}</button>`;
         }
         return `<span class="hw-inv-zero" title="${esc(tip)}">0</span>`;
       }
+      if (kind === "pending_po") {
+        const val = this.getPendingPoQty(row);
+        const tip = T("点击查看采购在途订单明细", "Click to view pending purchase order details");
+        if (val > 0) {
+          return `<button type="button" class="hw-inv-badge is-pending-po" data-action="lock-details" data-row-id="${esc(row.row_id)}" title="${esc(tip)}">${esc(fmtQty(val))}</button>`;
+        }
+        return `<span class="hw-inv-zero">0</span>`;
+      }
       const avail = parseDecimal(row.free_available_qty) || 0;
       const locked = parseDecimal(row.reserved_stock_qty) || 0;
-      const out = parseDecimal(row.unsettled_out_qty) || 0;
+      const out = parseDecimal(row.unsettled_out_breakdown?.uncovered_draft_out_qty ?? row.unsettled_out_qty) || 0;
       const proj = row.projected_available_qty != null ? fmtQty(row.projected_available_qty) : fmtQty(avail);
       const cls = avail <= 0 && (locked > 0 || out > 0) ? "is-danger" : (avail > 0 ? "is-ok" : "is-muted");
       const tip = `${T("可用数量：", "Free Available: ")}${fmtQty(avail)} · ${T("预计可用：", "Projected Available: ")}${proj}`;
@@ -830,7 +898,9 @@
           <td class="text-right hw-inv-num hw-inv-amount">${esc(fmtMoney(row.amount))}</td>
           <td class="text-right hw-inv-group-start">${this.renderLockCell(row, "reserved")}</td>
           <td class="text-right">${this.renderLockCell(row, "out")}</td>
+          <td class="text-right">${this.renderLockCell(row, "pending_so")}</td>
           <td class="text-right">${this.renderLockCell(row, "in")}</td>
+          <td class="text-right">${this.renderLockCell(row, "pending_po")}</td>
           <td class="text-right">${this.renderLockCell(row, "available")}</td>
           ${tierCells}
           <td class="hw-inv-col-actions text-center"><div class="hw-inv-row-actions">${editBtnHtml}${adjustBtnHtml}</div></td>
@@ -883,7 +953,9 @@
           <td class="text-right hw-inv-num hw-inv-amount hw-inv-live-amount" data-base-qty="${esc(fmtQty(row.qty))}">${esc(fmtMoney(row.amount))}</td>
           <td class="text-right hw-inv-group-start">${this.renderLockCell(row, "reserved")}</td>
           <td class="text-right">${this.renderLockCell(row, "out")}</td>
+          <td class="text-right">${this.renderLockCell(row, "pending_so")}</td>
           <td class="text-right">${this.renderLockCell(row, "in")}</td>
+          <td class="text-right">${this.renderLockCell(row, "pending_po")}</td>
           <td class="text-right">${this.renderLockCell(row, "available")}</td>
           ${tierInputs}
           <td class="hw-inv-col-actions text-center">
@@ -1346,6 +1418,8 @@
       const baselineQty = parseDecimal(latest.qty) ?? 0;
       const reservedQty = parseDecimal(latest.reserved_stock_qty) ?? 0;
       const unsettledOutQty = parseDecimal(latest.unsettled_out_qty) ?? 0;
+      const uncoveredDraftOutQty = parseDecimal(latest.unsettled_out_breakdown?.uncovered_draft_out_qty) ?? 0;
+      const minRequiredStockQty = roundFixed(reservedQty + uncoveredDraftOutQty, 4);
       const freeAvailableQty = parseDecimal(latest.free_available_qty) ?? 0;
       const binModified = latest.bin_modified || "";
       const whLabel = latest.warehouse_name || latest.warehouse || "";
@@ -1553,8 +1627,8 @@
         if (baselineQty > 0 && targetQty === 0) {
           warnings.push(`<div class="hw-inv-adjust-warn is-danger">${esc(T("高危提醒：当前现存将被全部清零出库，提交前需二次确认", "High risk: all current stock will be cleared to zero and requires confirmation"))}</div>`);
         }
-        if (targetQty < reservedQty + unsettledOutQty) {
-          warnings.push(`<div class="hw-inv-adjust-warn">${esc(T("注意：目标数量低于当前已锁仓与未核算已出库之和", "Warning: target quantity is below locked plus unsettled outbound quantity"))}（${esc(fmtQty(reservedQty + unsettledOutQty))}）</div>`);
+        if (targetQty < minRequiredStockQty) {
+          warnings.push(`<div class="hw-inv-adjust-warn">${esc(T("注意：目标数量低于当前已锁仓与未覆盖出库草稿之和", "Warning: target quantity is below locked plus uncovered outbound draft quantity"))}（${esc(fmtQty(minRequiredStockQty))}）</div>`);
         }
         previewWrap.html(`
           <div class="hw-inv-adjust-delta ${cls}">
@@ -1596,10 +1670,111 @@
           const data = resp?.message || {};
           const summary = data.summary || row;
           const reservations = Array.isArray(data.reservations) ? data.reservations : [];
-          const outDocs = Array.isArray(data.unsettled_out_docs) ? data.unsettled_out_docs : [];
-          const inDocs = Array.isArray(data.unsettled_in_docs) ? data.unsettled_in_docs : [];
+          const rawOutDocs = Array.isArray(data.unsettled_out_docs) ? data.unsettled_out_docs : [];
+          const rawInDocs = Array.isArray(data.unsettled_in_docs) ? data.unsettled_in_docs : [];
+          const outDraftDocs = Array.isArray(data.pending_so_docs)
+            ? rawOutDocs
+            : rawOutDocs.filter(d => d.category !== "unreserved_so" && d.category !== "pending_so");
+          const pendingSoDocs = Array.isArray(data.pending_so_docs)
+            ? data.pending_so_docs
+            : rawOutDocs.filter(d => d.category === "unreserved_so" || d.category === "pending_so");
+          const inDraftDocs = Array.isArray(data.pending_po_docs)
+            ? rawInDocs
+            : rawInDocs.filter(d => d.category !== "pending_po");
+          const pendingPoDocs = Array.isArray(data.pending_po_docs)
+            ? data.pending_po_docs
+            : rawInDocs.filter(d => d.category === "pending_po");
 
-          const renderDocTable = (docs, emptyText) => {
+          const sumVal = (list, fn) => roundFixed(list.reduce((acc, item) => acc + (parseDecimal(fn(item)) || 0), 0), 4);
+          const totalResReserved = sumVal(reservations, r => r.reserved_qty);
+          const totalResDelivered = sumVal(reservations, r => r.delivered_qty);
+          const totalResRemaining = sumVal(reservations, r => r.remaining_locked_qty);
+
+          const resolveOutDocQty = d => parseDecimal(d.doc_qty ?? d.stock_qty ?? d.qty) ?? 0;
+          const resolveOutCoveredQty = d => parseDecimal(d.lock_covered_qty ?? d.covered_qty) ?? 0;
+          const resolveOutNetQty = d => {
+            if (d.net_uncovered_qty !== undefined && d.net_uncovered_qty !== null) return parseDecimal(d.net_uncovered_qty) ?? 0;
+            if (d.uncovered_qty !== undefined && d.uncovered_qty !== null) return parseDecimal(d.uncovered_qty) ?? 0;
+            if (d.doc_qty !== undefined && d.doc_qty !== null && d.lock_covered_qty !== undefined && d.lock_covered_qty !== null) {
+              return Math.max(0, roundFixed(resolveOutDocQty(d) - resolveOutCoveredQty(d), 4));
+            }
+            return parseDecimal(d.qty) ?? 0;
+          };
+          const totalOutDoc = sumVal(outDraftDocs, resolveOutDocQty);
+          const totalOutCovered = sumVal(outDraftDocs, resolveOutCoveredQty);
+          const totalOutNet = sumVal(outDraftDocs, resolveOutNetQty);
+          const totalInDraft = sumVal(inDraftDocs, d => d.doc_qty ?? d.qty);
+          const totalPendingSo = sumVal(pendingSoDocs, d => d.qty ?? d.remaining_qty ?? d.doc_qty);
+          const totalPendingPo = sumVal(pendingPoDocs, d => d.qty ?? d.remaining_qty ?? d.doc_qty);
+
+          const renderDocCell = (doc, fallbackDt) => {
+            const label = doc.docname || doc.name || (doc.is_restricted ? T("（权限受限）", "(Restricted)") : "—");
+            if (doc.is_restricted) {
+              return `<span class="hw-inv-restricted-doc" style="color:#64748b;font-style:italic;">${esc(label)}</span>`;
+            }
+            const dt = doc.doctype || fallbackDt || "";
+            return `<button type="button" class="hw-inv-doc-link" data-open-dt="${esc(dt)}" data-open-dn="${esc(label)}">${esc(label)}</button>`;
+          };
+
+          const renderOutDraftTable = (docs, emptyText) => {
+            if (!docs.length) return `<div class="hw-inv-modal-empty">${esc(emptyText)}</div>`;
+            return `
+              <div class="hw-inv-modal-table-wrap">
+                <table class="hw-inv-modal-table">
+                  <thead>
+                    <tr>
+                      <th>${esc(T("单据类型", "Document Type"))}</th>
+                      <th>${esc(T("单号", "Document No."))}</th>
+                      <th>${esc(T("往来单位", "Party"))}</th>
+                      <th>${esc(T("关联销售单", "Linked Sales Order"))}</th>
+                      <th class="text-right">${esc(T("原单数量", "Doc Qty"))}</th>
+                      <th class="text-right">${esc(T("锁仓已覆盖", "Lock Covered"))}</th>
+                      <th class="text-right">${esc(T("净占用自由库存", "Net Uncovered"))}</th>
+                      <th>${esc(T("日期", "Date"))}</th>
+                      <th>${esc(T("说明", "Category"))}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${docs.map(d => {
+                      const docQty = resolveOutDocQty(d);
+                      const coveredQty = resolveOutCoveredQty(d);
+                      const netQty = resolveOutNetQty(d);
+                      const linkedSo = d.is_restricted ? "" : (d.against_sales_order || d.sales_order || "");
+                      const linkedSoHtml = linkedSo
+                        ? `<button type="button" class="hw-inv-doc-link" data-open-dt="Sales Order" data-open-dn="${esc(linkedSo)}">${esc(linkedSo)}</button>`
+                        : "—";
+                      const typeLabel = d.doctype_label || (d.is_restricted ? T("受限单据（无权查看明细）", "Restricted Documents (No Detail Access)") : (d.doctype || ""));
+                      const catLabel = formatCategoryLabel(d.category) || (d.is_restricted ? T("脱敏汇总", "Redacted Summary") : "");
+                      return `
+                        <tr${d.is_restricted ? ' class="hw-inv-restricted-row"' : ""}>
+                          <td>${esc(typeLabel)}</td>
+                          <td>${renderDocCell(d)}</td>
+                          <td>${esc(d.party || "—")}</td>
+                          <td>${linkedSoHtml}</td>
+                          <td class="text-right hw-inv-num">${esc(fmtQty(docQty))}</td>
+                          <td class="text-right hw-inv-num">${coveredQty > 0 ? `<span class="hw-inv-status-pill">${esc(fmtQty(coveredQty))}</span>` : esc(fmtQty(coveredQty))}</td>
+                          <td class="text-right hw-inv-num"><b>${esc(fmtQty(netQty))}</b></td>
+                          <td>${esc(d.date || "—")}</td>
+                          <td>${esc(catLabel)}</td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                  <tfoot>
+                    <tr class="hw-inv-modal-total-row">
+                      <td colspan="4">${esc(T("小计（与主表汇总同源恒等）", "Subtotal (Matches Ledger Summary)"))}</td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalOutDoc))}</b></td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalOutCovered))}</b></td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalOutNet))}</b></td>
+                      <td colspan="2"></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            `;
+          };
+
+          const renderSimpleDocTable = (docs, emptyText, totalQty) => {
             if (!docs.length) return `<div class="hw-inv-modal-empty">${esc(emptyText)}</div>`;
             return `
               <div class="hw-inv-modal-table-wrap">
@@ -1615,17 +1790,28 @@
                     </tr>
                   </thead>
                   <tbody>
-                    ${docs.map(d => `
-                      <tr>
-                        <td>${esc(d.doctype_label || d.doctype || "")}</td>
-                        <td><button type="button" class="hw-inv-doc-link" data-open-dt="${esc(d.doctype)}" data-open-dn="${esc(d.docname)}">${esc(d.docname)}</button></td>
+                    ${docs.map(d => {
+                      const typeLabel = d.doctype_label || (d.is_restricted ? T("受限单据（无权查看明细）", "Restricted Documents (No Detail Access)") : (d.doctype || ""));
+                      const catLabel = formatCategoryLabel(d.category) || (d.is_restricted ? T("脱敏汇总", "Redacted Summary") : "");
+                      return `
+                      <tr${d.is_restricted ? ' class="hw-inv-restricted-row"' : ""}>
+                        <td>${esc(typeLabel)}</td>
+                        <td>${renderDocCell(d)}</td>
                         <td>${esc(d.party || "—")}</td>
-                        <td class="text-right hw-inv-num">${esc(fmtQty(d.qty))}</td>
+                        <td class="text-right hw-inv-num">${esc(fmtQty(d.doc_qty ?? d.qty ?? d.remaining_qty))}</td>
                         <td>${esc(d.date || "—")}</td>
-                        <td>${esc(formatCategoryLabel(d.category))}</td>
+                        <td>${esc(catLabel)}</td>
                       </tr>
-                    `).join("")}
+                    `;
+                    }).join("")}
                   </tbody>
+                  <tfoot>
+                    <tr class="hw-inv-modal-total-row">
+                      <td colspan="3">${esc(T("小计", "Subtotal"))}</td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalQty))}</b></td>
+                      <td colspan="2"></td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             `;
@@ -1648,48 +1834,103 @@
                     </tr>
                   </thead>
                   <tbody>
-                    ${reservations.map(r => `
-                      <tr>
-                        <td>${esc(r.sre_name)}</td>
-                        <td><button type="button" class="hw-inv-doc-link" data-open-dt="Sales Order" data-open-dn="${esc(r.sales_order)}">${esc(r.sales_order)}</button></td>
-                        <td>${esc(r.customer || "—")}</td>
+                    ${reservations.map(r => {
+                      const isRestricted = Boolean(r.is_restricted);
+                      const voucherType = String(r.voucher_type || "Sales Order").trim();
+                      const voucherNo = String(r.voucher_no || r.sales_order || "").trim();
+                      const canReleaseSo = this.canManageLedger() && Boolean(r.can_cancel) && voucherType === "Sales Order" && Boolean(voucherNo) && !isRestricted;
+                      const sreCell = isRestricted
+                        ? `<span class="hw-inv-restricted-doc" style="color:#64748b;font-style:italic;">${esc(r.sre_name || T("（权限受限）", "(Restricted)"))}</span>`
+                        : esc(r.sre_name);
+                      const voucherCell = (isRestricted || !voucherNo)
+                        ? `<span class="hw-inv-restricted-doc" style="color:#64748b;${isRestricted ? "font-style:italic;" : ""}">${esc(isRestricted ? (voucherNo || r.docname || T("（权限受限）", "(Restricted)")) : "—")}</span>`
+                        : `<button type="button" class="hw-inv-doc-link" data-open-dt="${esc(voucherType)}" data-open-dn="${esc(voucherNo)}">${esc(voucherNo)}</button>`;
+                      return `
+                      <tr${isRestricted ? ' class="hw-inv-restricted-row"' : ""}>
+                        <td>${sreCell}</td>
+                        <td>${voucherCell}</td>
+                        <td>${esc(r.customer || r.party || "—")}</td>
                         <td class="text-right hw-inv-num">${esc(fmtQty(r.reserved_qty))}</td>
                         <td class="text-right hw-inv-num">${esc(fmtQty(r.delivered_qty))}</td>
                         <td class="text-right hw-inv-num"><b>${esc(fmtQty(r.remaining_locked_qty))}</b></td>
                         <td><span class="hw-inv-status-pill">${esc(formatStatusLabel(r.status))}</span></td>
                         <td class="text-center">
-                          ${this.canManageLedger() && r.can_cancel
-                            ? `<button type="button" class="btn btn-xs btn-danger hw-inv-cancel-sre" data-so="${esc(r.sales_order)}" data-sre="${esc(r.sre_name)}">${esc(T("释放锁仓", "Release Lock"))}</button>`
+                          ${canReleaseSo
+                            ? `<button type="button" class="btn btn-xs btn-danger hw-inv-cancel-sre" data-voucher-type="${esc(voucherType)}" data-so="${esc(voucherNo)}" data-sre="${esc(r.sre_name)}">${esc(T("释放锁仓", "Release Lock"))}</button>`
                             : `<span class="hw-inv-zero">${esc(T("仅查看", "View Only"))}</span>`}
                         </td>
                       </tr>
-                    `).join("")}
+                    `;
+                    }).join("")}
                   </tbody>
+                  <tfoot>
+                    <tr class="hw-inv-modal-total-row">
+                      <td colspan="3">${esc(T("小计", "Subtotal"))}</td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalResReserved))}</b></td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalResDelivered))}</b></td>
+                      <td class="text-right hw-inv-num"><b>${esc(fmtQty(totalResRemaining))}</b></td>
+                      <td colspan="2"></td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             `
             : `<div class="hw-inv-modal-empty">${esc(T("当前无有效销售订单锁仓记录。", "No active sales order reservations."))}</div>`;
 
+          const summaryPendingSo = summary.pending_so_qty ?? summary.unsettled_out_breakdown?.unreserved_so_qty ?? this.getPendingSoQty(row);
+          const summaryPendingPo = summary.pending_po_qty ?? summary.unsettled_in_breakdown?.pending_po_qty ?? this.getPendingPoQty(row);
+          const restrictedNoticeHtml = data.has_restricted_docs
+            ? `<div class="hw-inv-restricted-notice" style="margin-bottom:10px;padding:7px 11px;border-radius:6px;background:#f8fafc;border:1px solid #cbd5e1;color:#475569;font-size:12px;">${esc(T("部分关联单据受当前岗位权限限制，已以脱敏汇总行展示", "Some related documents are restricted by your role permissions and shown as redacted summary rows"))}</div>`
+            : "";
+
           wrap.html(`
-            <div class="hw-inv-modal-summary">
+            ${restrictedNoticeHtml}
+            <div class="hw-inv-modal-summary is-eight">
               <div class="hw-inv-modal-card"><span>${esc(T("账面数量", "Actual Qty"))}</span><b>${esc(fmtQty(summary.qty ?? summary.actual_qty ?? row.qty))}</b></div>
               <div class="hw-inv-modal-card is-lock"><span>${esc(T("锁仓数量", "Locked Qty"))}</span><b>${esc(fmtQty(summary.reserved_stock_qty ?? row.reserved_stock_qty))}</b></div>
               <div class="hw-inv-modal-card is-out"><span>${esc(T("已出库未核算", "Unsettled Out"))}</span><b>${esc(fmtQty(summary.unsettled_out_qty ?? row.unsettled_out_qty))}</b></div>
+              <div class="hw-inv-modal-card is-pending-so"><span>${esc(T("销售待发货", "Pending Sales"))}</span><b>${esc(fmtQty(summaryPendingSo))}</b></div>
               <div class="hw-inv-modal-card is-in"><span>${esc(T("已入库未核算", "Unsettled In"))}</span><b>${esc(fmtQty(summary.unsettled_in_qty ?? row.unsettled_in_qty))}</b></div>
+              <div class="hw-inv-modal-card is-pending-po"><span>${esc(T("采购在途", "Pending Purchase"))}</span><b>${esc(fmtQty(summaryPendingPo))}</b></div>
               <div class="hw-inv-modal-card is-ok"><span>${esc(T("可用数量", "Available Qty"))}</span><b>${esc(fmtQty(summary.free_available_qty ?? row.free_available_qty))}</b></div>
               <div class="hw-inv-modal-card"><span>${esc(T("预计可用", "Projected Available"))}</span><b>${esc(fmtQty(summary.projected_available_qty ?? row.projected_available_qty))}</b></div>
             </div>
-            <div class="hw-inv-modal-section">
-              <h5>${esc(T("销售订单锁仓明细", "Sales Order Lock Details"))}</h5>
+            <div class="hw-inv-modal-section" data-section="reservations">
+              <div class="hw-inv-modal-sec-head">
+                <h5>${esc(T("一、销售订单锁仓明细", "1. Sales Order Lock Details"))}</h5>
+                <span class="hw-inv-modal-subpill is-lock">${esc(T("小计", "Subtotal"))} ${esc(fmtQty(totalResRemaining))}</span>
+              </div>
               ${resTableHtml}
             </div>
-            <div class="hw-inv-modal-section">
-              <h5>${esc(T("已出库未核算单据", "Unsettled Outbound Documents"))}</h5>
-              ${renderDocTable(outDocs, T("暂无已出库未核算单据。", "No unsettled outbound documents."))}
+            <div class="hw-inv-modal-section" data-section="unsettled-out">
+              <div class="hw-inv-modal-sec-head">
+                <h5>${esc(T("二、已出库未核算（出库草稿单）", "2. Unsettled Outbound (Draft Outbound Docs)"))}</h5>
+                <span class="hw-inv-modal-subpill is-out">${esc(T("原单合计", "Doc Total"))} ${esc(fmtQty(totalOutDoc))} · ${esc(T("锁仓已覆盖", "Lock Covered"))} ${esc(fmtQty(totalOutCovered))} · ${esc(T("净占用", "Net Uncovered"))} ${esc(fmtQty(totalOutNet))}</span>
+              </div>
+              ${renderOutDraftTable(outDraftDocs, T("暂无已出库未核算草稿单。", "No unsettled outbound draft documents."))}
             </div>
-            <div class="hw-inv-modal-section">
-              <h5>${esc(T("已入库未核算单据", "Unsettled Inbound Documents"))}</h5>
-              ${renderDocTable(inDocs, T("暂无已入库未核算单据。", "No unsettled inbound documents."))}
+            <div class="hw-inv-modal-section" data-section="unsettled-in">
+              <div class="hw-inv-modal-sec-head">
+                <h5>${esc(T("三、已入库未核算（入库草稿单）", "3. Unsettled Inbound (Draft Inbound Docs)"))}</h5>
+                <span class="hw-inv-modal-subpill is-in">${esc(T("小计", "Subtotal"))} ${esc(fmtQty(totalInDraft))}</span>
+              </div>
+              ${renderSimpleDocTable(inDraftDocs, T("暂无已入库未核算草稿单。", "No unsettled inbound draft documents."), totalInDraft)}
+            </div>
+            <div class="hw-inv-modal-section" data-section="pending-orders">
+              <div class="hw-inv-modal-sec-head">
+                <h5>${esc(T("四、销售待发货与采购在途单据", "4. Pending Sales & In-Transit Purchase Orders"))}</h5>
+                <span class="hw-inv-modal-subpill is-pending-so">${esc(T("销售待发货", "Pending Sales"))} ${esc(fmtQty(totalPendingSo))} · ${esc(T("采购在途", "Pending Purchase"))} ${esc(fmtQty(totalPendingPo))}</span>
+              </div>
+              <div class="hw-inv-modal-subgrid">
+                <div class="hw-inv-modal-subblock">
+                  <h6>${esc(T("销售待发货单据", "Pending Sales Orders"))}（${esc(T("小计", "Subtotal"))} ${esc(fmtQty(totalPendingSo))}）</h6>
+                  ${renderSimpleDocTable(pendingSoDocs, T("暂无销售待发货单据。", "No pending sales orders."), totalPendingSo)}
+                </div>
+                <div class="hw-inv-modal-subblock">
+                  <h6>${esc(T("采购在途单据", "Pending Purchase Orders"))}（${esc(T("小计", "Subtotal"))} ${esc(fmtQty(totalPendingPo))}）</h6>
+                  ${renderSimpleDocTable(pendingPoDocs, T("暂无采购在途单据。", "No pending purchase orders."), totalPendingPo)}
+                </div>
+              </div>
             </div>
           `);
 
@@ -1706,8 +1947,10 @@
           wrap.find(".hw-inv-cancel-sre").on("click", function (ev) {
             if (!self.canManageLedger()) return;
             const btn = ev.currentTarget;
-            const so = btn.dataset.so;
-            const sre = btn.dataset.sre;
+            const voucherType = String(btn.dataset.voucherType || "Sales Order").trim();
+            const so = String(btn.dataset.so || "").trim();
+            const sre = String(btn.dataset.sre || "").trim();
+            if (voucherType !== "Sales Order" || !so) return;
             frappe.confirm(
               `${T("确定释放销售订单的此条锁仓记录吗？释放后库存将重新变为可用。", "Release this sales order stock reservation? Stock will become available immediately.")}<br><b>${esc(so)}</b>（${esc(sre)}）`,
               async () => {
@@ -1752,6 +1995,7 @@
 
   frappe.pages["hardware-inventory"].on_page_show = function (wrapper) {
     if (wrapper.hwInventoryApp) {
+      wrapper.hwInventoryApp.applyRouteOptions();
       wrapper.hwInventoryApp.load();
     }
   };
